@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main, e2e-main]
+    branches: [main]
+    tags: ["v*"]
   pull_request:
   merge_group:
   workflow_dispatch:
@@ -31,6 +32,13 @@ jobs:
         run: |
           uvx --from ruff==0.17.4 ruff format --check .
           uvx --from ruff==0.17.4 ruff check .
+      - name: Check release versions
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            python3 .github/scripts/check_versions.py "$GITHUB_REF_NAME"
+          else
+            python3 .github/scripts/check_versions.py
+          fi
       - name: Check workflows
         run: |
           curl --fail --silent --show-error --location \
@@ -188,7 +196,7 @@ jobs:
         run: |
           source /opt/ros/humble/setup.bash
           MAKEFLAGS=-j2 colcon build --base-paths . --symlink-install --packages-up-to t4scene_generation \
-            --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
+            --cmake-args -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3
           source install/local_setup.bash
           cmake -S ros2/t4scene_generation/cpp/tests -B build-consumer
           cmake --build build-consumer -j2

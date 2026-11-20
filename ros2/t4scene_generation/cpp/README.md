@@ -25,7 +25,7 @@ generator with its C++ interface.
 vcs import src < workspace.repos
 rosdep install --from-paths src --ignore-src --rosdistro "$ROS_DISTRO" -y
 colcon build --symlink-install --packages-up-to t4scene_generation \
-  --cmake-args -DT4SCENE_GENERATION_PYTHON=OFF
+  --cmake-args -DCMAKE_BUILD_TYPE=Release -DT4SCENE_GENERATION_PYTHON=OFF
 source install/setup.bash
 ```
 

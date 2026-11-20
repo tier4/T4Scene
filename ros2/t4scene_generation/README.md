@@ -30,10 +30,10 @@ Choose an install prefix outside any colcon workspace.
 ```bash
 source /opt/ros/humble/setup.bash
 prefix="$HOME/.local/t4scene"
-cmake -S t4scene -B build -DCMAKE_INSTALL_PREFIX="$prefix"
+cmake -S t4scene -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix"
 cmake --build build --parallel && cmake --install build
 export CMAKE_PREFIX_PATH="$prefix:$CMAKE_PREFIX_PATH"
-cmake -S ros2/t4scene_generation -B build-generation \
+cmake -S ros2/t4scene_generation -B build-generation -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$prefix" -DPython3_EXECUTABLE=/usr/bin/python3
 cmake --build build-generation --parallel && cmake --install build-generation
 source "$prefix/share/t4scene_generation/local_setup.bash"
