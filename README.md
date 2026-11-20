@@ -72,4 +72,9 @@ checks and all test jobs. Set `ci` as the required status check in the GitHub
 ruleset for the protected branch. Test jobs upload any generated JUnit reports.
 Required exchange and ROS2 Python suites fail if any selected test skips.
 
+## Releases
+
+See [Versioning and releases](VERSIONING.md) for compatibility and release
+procedures, and [Changelog](CHANGELOG.md) for changes that affect callers.
+
 Copyright TIER IV, Inc. Distributed under the [Apache License 2.0](LICENSE).

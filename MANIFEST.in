@@ -1,4 +1,4 @@
-include LICENSE README.md core/CMakeLists.txt core/package.xml core/conftest.py
+include LICENSE README.md VERSIONING.md CHANGELOG.md core/CMakeLists.txt core/package.xml core/conftest.py
 recursive-include core/proto *.proto *.md
 recursive-include core/python *.py *.pyi *.typed *.md
 recursive-include core/cpp *.hpp *.cpp *.cmake.in *.md CMakeLists.txt
