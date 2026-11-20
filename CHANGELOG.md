@@ -26,3 +26,6 @@ compatibility.
   `t4scene_exchange.proto`. Existing binary payloads with the current field
   layout remain readable. Regenerate bindings, rebuild consumers of generated
   C++ types, and update any stored Protobuf type names or type URLs.
+- The ROS2 online preset omits polygon footprint vertices and retains the
+  tracked objects. Set `resampling.annotations.options.polygon_footprints`
+  to `true` to include the footprints.
