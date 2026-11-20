@@ -22,7 +22,7 @@ The examples use `configs_dir` for the installed package's
 
 Keep one builder as a member of the node. Use its `topic(component)` to
 look up the configured subscription name, for example `topic("odometry")`.
-See the [supported ROS inputs](../README.md#ros2-inputs) for the message types.
+See the [supported ROS inputs](../configs/README.md#ros2-inputs) for the message types.
 
 ```cpp
 #include <t4scene_ros2/generator.hpp>
@@ -78,7 +78,7 @@ auto whole = recording->build_range({"drive-01"});
 ```
 
 Pass start and end nanoseconds after the metadata in `build_range()` for a
-[bounded interval](../README.md#time-grids-and-missing-observations).
+[bounded interval](../configs/README.md#range).
 `window_anchors(500'000'000)` requests anchors every 500 ms and matches them
 to odometry measurements. Each window still uses the 100 ms Scene grid.
 
