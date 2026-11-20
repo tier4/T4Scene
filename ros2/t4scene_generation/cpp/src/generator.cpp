@@ -421,7 +421,8 @@ struct SceneBuilder::Impl {
       mask_row(acc, missing, 3);
       mask_row(stamps, missing, 1);
     }
-    scene.validate();
+    if (config.validate_scene)
+      scene.validate();
     return scene;
   }
 };

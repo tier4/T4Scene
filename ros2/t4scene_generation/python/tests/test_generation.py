@@ -99,6 +99,8 @@ class InstalledGenerationTest(unittest.TestCase):
                 ("history_steps: 36", "history_steps: 4294967296"),
                 ("future_steps: 0", "future_steps: 0, future_steps: 3"),
                 ("mode: window", "mode: range"),
+                ("validate_scene: false", "validate_scene: null"),
+                ("validate_scene: false", "validate_scene: invalid"),
                 ("polygon_footprints: false", "polygon_footprints: null"),
                 ("polygon_footprints: false", "polygon_footprints: invalid"),
                 (

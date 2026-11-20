@@ -4,6 +4,7 @@
 #include <iostream>
 #include <rclcpp/time.hpp>
 #include <rosbag2_cpp/writer.hpp>
+#include <string_view>
 #include <t4_scene/protobuf/scene.hpp>
 #include <t4scene_generation/generator.hpp>
 
@@ -33,7 +34,7 @@ autoware_vehicle_msgs::msg::SteeringReport steer(int64_t time, float angle) {
   return msg;
 }
 
-void check_polygon_footprints(const fs::path &configs) {
+void check_polygon_footprints(const fs::path &configs, const fs::path &work) {
   autoware_perception_msgs::msg::TrackedObjects msg;
   msg.header.frame_id = "map";
   msg.header.stamp = rclcpp::Time(36 * step);
@@ -91,6 +92,19 @@ void check_polygon_footprints(const fs::path &configs) {
   check(offline.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
   check(offline.ingest(msg, 36 * step), "polygon objects rejected");
   check_row(offline.build_range({"polygons"}), 0);
+
+  std::ifstream input(configs / "online.yaml");
+  std::string cfg((std::istreambuf_iterator<char>(input)), {});
+  constexpr std::string_view omit_footprints = "polygon_footprints: false";
+  cfg.replace(cfg.find(omit_footprints), omit_footprints.size(),
+              "polygon_footprints: true");
+  const auto online_config = work / "online_with_footprints.yaml";
+  std::ofstream(online_config) << cfg;
+  SceneBuilder online(online_config);
+  check(online.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
+  check(online.ingest(msg, 36 * step), "polygon objects rejected");
+  const auto online_scene = online.build_latest_window({"polygons"});
+  check_row(online_scene, online_scene.current_index);
 }
 
 int main(int argc, char **argv) {
@@ -98,11 +112,11 @@ int main(int argc, char **argv) {
     if (argc != 3)
       return 2;
     fs::path configs = argv[1];
-    check_polygon_footprints(configs);
     auto pattern = (fs::path(argv[2]) / "generation-test-XXXXXX").string();
     if (!mkdtemp(pattern.data()))
       throw std::runtime_error("cannot create test directory");
     fs::path work = pattern, bag = work / "test_bag";
+    check_polygon_footprints(configs, work);
     SceneBuilder live(configs / "online.yaml");
     {
       rosbag2_cpp::Writer writer;
@@ -130,6 +144,18 @@ int main(int argc, char **argv) {
               !window.ego->tire_steering_angles->masked(36) &&
               window.ego->tire_steering_angles->at(36) == 0.25,
           "rows before the first admitted steering measurement must be missing");
+    const SceneMetadata invalid_tags{"invalid", std::nullopt, {"invalid-tag"}};
+    const auto rejects_invalid_tag = [](auto &&operation) {
+      try {
+        operation();
+      } catch (const std::invalid_argument &error) {
+        return std::string_view(error.what()) == "expected key:value tag";
+      }
+      return false;
+    };
+    const auto unchecked = live.build_latest_window(invalid_tags);
+    check(rejects_invalid_tag([&] { unchecked.validate(); }),
+          "online scene must still be checked by explicit validation");
     const auto replay =
         generation::open_bag(bag, configs / "online.yaml");
     check(protobuf::to_proto(replay->build_window(36 * step, {"window"}))
@@ -144,14 +170,22 @@ int main(int argc, char **argv) {
       std::string cfg((std::istreambuf_iterator<char>(input)), {});
       cfg.replace(cfg.find("decision_snapshot"),
                   std::string("decision_snapshot").size(), "at_anchor");
+      constexpr std::string_view skip_validation = "validate_scene: false";
+      cfg.replace(cfg.find(skip_validation), skip_validation.size(),
+                  "validate_scene: true");
       std::ofstream(work / "strict.yaml") << cfg;
       auto strict = generation::open_bag(bag, work / "strict.yaml");
       check(strict->build_latest_window({"strict"})
                 .ego->tire_steering_angles->masked(36),
             "late message leaked into at_anchor");
+      check(rejects_invalid_tag(
+                [&] { strict->build_latest_window(invalid_tags); }),
+            "enabled validation must reject invalid scene metadata");
     }
     auto offline =
         generation::open_bag(bag, configs / "range.yaml");
+    check(rejects_invalid_tag([&] { offline->build_range(invalid_tags); }),
+          "validation must be enabled when the setting is absent");
     auto range = offline->build_range({"range"}, 34 * step + 1, 36 * step + 1);
     check(range.current_index == 0 && range.size() == 2 &&
               range.timestamps_ns.at(0) == 35 * step,

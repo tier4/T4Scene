@@ -18,6 +18,16 @@ as the body frame. The offline presets read acceleration in
 | [window.yaml](window.yaml) | 36 history rows, the current row, and 80 future rows | `sorted` | `decision_snapshot` |
 | [range.yaml](range.yaml) | A whole recording or a bounded interval | `sorted` | `all_observations` |
 
+## Validate generated Scenes
+
+`validate_scene` controls the final Scene validation pass in
+`build_latest_window()`, `build_window()`, and `build_range()`. It defaults to
+`true` when omitted. The online preset uses `false` to return each window
+without this pass.
+
+ROS message checks and footprint validation run during import. Call
+`validate()` on a returned Scene to check it explicitly.
+
 ## Set the time grid
 
 Use a positive integer for `grid.interval_ns`. It controls the time between

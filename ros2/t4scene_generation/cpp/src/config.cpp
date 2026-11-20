@@ -74,13 +74,19 @@ Config load_config(const std::filesystem::path &path) {
   if (docs.size() != 1)
     throw std::invalid_argument("expected one generation document");
   const auto &root = docs.front();
-  keys(root,
-       {"mode", "frames", "inputs", "grid", "observations", "resampling"});
+  keys(root, {"mode", "validate_scene", "frames", "inputs", "grid",
+              "observations", "resampling"});
   Config c;
   const auto mode = text(root, "mode");
   if (mode != "window" && mode != "range")
     throw std::invalid_argument("mode must be window or range");
   c.window = mode == "window";
+  if (root["validate_scene"]) {
+    const auto value = text(root, "validate_scene");
+    if (value != "true" && value != "false")
+      throw std::invalid_argument("validate_scene must be true or false");
+    c.validate_scene = value == "true";
+  }
   keys(root["frames"], {"scene", "body"});
   c.scene_frame = frame_name(text(root["frames"], "scene"));
   c.body_frame = frame_name(text(root["frames"], "body"));
