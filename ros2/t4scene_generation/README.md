@@ -64,8 +64,9 @@ topic types to the caller.
 
 The [standalone C++ consumer](cpp/tests/generator_test.cpp) and the
 [Python tests](python/tests/test_generation.py) exercise installed packages.
-To compare live-style ingest with bag replay on a six-topic recording, run
-from the repository root after sourcing the installed generator.
+To compare live-style ingest with replay of an uncompressed recording, run
+from the repository root after sourcing the installed generator. The recording
+must contain the odometry topic from the online preset.
 
 ```bash
 .venv/bin/python ros2/t4scene_generation/python/tests/check_recording.py /path/to/bag

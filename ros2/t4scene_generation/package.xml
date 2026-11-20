@@ -26,6 +26,5 @@
   <exec_depend>rosbag2_compression_zstd</exec_depend>
   <test_depend>ros2bag</test_depend>
   <test_depend>rosbag2_py</test_depend>
-  <test_depend>rosidl_runtime_py</test_depend>
   <export><build_type>ament_cmake</build_type></export>
 </package>
