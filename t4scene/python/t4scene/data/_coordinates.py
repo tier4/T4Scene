@@ -61,12 +61,20 @@ def _planar_matrix(pose):
     )
 
 
+def _floating_registration(origin):
+    # Rigid transforms need signed arithmetic even for integer-valued source coordinates.
+    if is_tensor(origin):
+        return origin if origin.is_floating_point() else origin.to(dtype=torch.float64)
+    origin = np.asanyarray(origin)
+    return origin.astype(np.float64) if origin.dtype.kind in "biu" else origin
+
+
 def _registration_matrix(record):
     if record.global_origin_3d is not None:
-        return record.global_origin_3d
+        return _floating_registration(record.global_origin_3d)
     if record.global_origin is None:
         raise ValueError("map_to_scene requires known map and Scene registrations")
-    return _planar_matrix(record.global_origin)
+    return _planar_matrix(_floating_registration(record.global_origin))
 
 
 def relative_registration(scene, map_data):
@@ -174,7 +182,7 @@ def reanchor(scene, origin, reanchor_model_data):
         goal = _join(change.xy(goal[..., :2], point=True), change.xy(goal[..., 2:]))
     reg = scene.global_origin
     if reg is not None:
-        old, new = _paired(_planar_matrix(reg), change.to_old)
+        old, new = _paired(_planar_matrix(_floating_registration(reg)), change.to_old)
         result = old @ new
         reg = _stack(result[0, 3], result[1, 3], result[0, 0], result[1, 0])
     reg3 = scene.global_origin_3d

@@ -13,6 +13,15 @@ import numpy as np
 from .array_ops import array_mask, validate_shape
 
 
+def as_int64(value, name: str) -> int:
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)):
+        raise ValueError(f"{name} must be an integer")
+    result = int(value)
+    if not -(1 << 63) <= result < (1 << 63):
+        raise ValueError(f"{name} must fit in int64")
+    return result
+
+
 def validate_timestamp(value, shape: tuple[int, ...], name: str) -> None:
     """Accept signed integer times, with masks for unknown array entries."""
     if value is None:

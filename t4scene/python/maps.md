@@ -81,6 +81,12 @@ C++, use the default `lanelet2_osm` encoding. For Python workers using
 compatible `simple-lanelet2` versions, select
 `MapResourceStore(map_encoding="simple_lanelet2_snapshot")` on the sender.
 
+In a ROS2 Humble shell, sourcing ROS can put its system `lanelet2` bindings
+ahead of the Python environment's `simple-lanelet2` package. Check the active
+binding with `python -c "import lanelet2.core; print(lanelet2.core.__file__)"`.
+Use the default OSM encoding with the ROS bindings. For snapshot encoding,
+run the worker in the Python environment that provides `simple-lanelet2`.
+
 If a new worker already has the loaded geometry **and** the resource previously
 exported from that geometry, call `store.adopt(scene.map, saved_resource)`.
 The store checks the encoding, projection and digest and reuses the loaded

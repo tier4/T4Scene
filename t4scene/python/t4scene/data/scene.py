@@ -36,7 +36,7 @@ from .model_data import ModelData, validate_model_data
 from .objects import AnnotationSequence
 from .route import RouteData, RouteSequence
 from .tags import normalize_tags
-from .timestamps import scene_interval_ns, validate_current_index
+from .timestamps import as_int64, scene_interval_ns, validate_current_index
 from .traffic_light import TrafficLightSequence
 
 if TYPE_CHECKING:
@@ -244,7 +244,7 @@ class T4Scene:
         return replace(
             self,
             timestamps_ns=cut(self.timestamps_ns),
-            current_index=self.current_index - start,
+            current_index=integer_index(self.current_index) - start,
             model_data=model_data,
             frame_indices=cut(self.frame_indices),
             ego=ego,
@@ -296,11 +296,14 @@ class T4Scene:
     @property
     def frames(self) -> list[T4Frame]:
         """History/current views for existing consumers; no Frames are stored."""
-        return [self.frame_at(i) for i in range(self.current_index + 1)]
+        return [self.frame_at(i) for i in range(integer_index(self.current_index) + 1)]
 
     @property
     def future_frames(self) -> list[T4Frame]:
-        return [self.frame_at(i) for i in range(self.current_index + 1, len(self.timestamps_ns))]
+        return [
+            self.frame_at(i)
+            for i in range(integer_index(self.current_index) + 1, len(self.timestamps_ns))
+        ]
 
     @classmethod
     def from_frames(
@@ -322,7 +325,9 @@ class T4Scene:
         current = frames[-1]
         current_index = len(frames) - 1
         frames = [*frames, *(future_frames or ())]
-        timestamps_ns = np.array([frame.timestamp_ns for frame in frames], dtype=np.int64)
+        timestamps_ns = np.array(
+            [as_int64(frame.timestamp_ns, "timestamp_ns") for frame in frames], dtype=np.int64
+        )
         scene_interval_ns(timestamps_ns)
         registrations = {
             name: to_numpy(getattr(current, name), detach=True, copy_arrays=False)
@@ -356,7 +361,9 @@ class T4Scene:
             scene_metadata,
             timestamps_ns,
             current_index,
-            frame_indices=np.array([frame.frame_index for frame in frames], dtype=np.int64),
+            frame_indices=np.array(
+                [as_int64(frame.frame_index, "frame_index") for frame in frames], dtype=np.int64
+            ),
             ego=EgoSequence.from_statuses(statuses)
             if any(s is not None for s in statuses)
             else None,
