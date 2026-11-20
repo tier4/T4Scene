@@ -186,10 +186,11 @@ T4Scene observation(int64_t measured) {
 }
 Accel read_acceleration(const geometry_msgs::msg::AccelWithCovarianceStamped &m,
                         const Config &c) {
-  if (!c.acceleration_frame)
-    throw std::invalid_argument("acceleration needs frames.acceleration");
+  if (!c.acceleration_options.axes)
+    throw std::invalid_argument(
+        "acceleration needs resampling.acceleration.options.axes");
   const auto &v = m.accel.accel.linear;
-  Accel a{{v.x, v.y, v.z}, *c.acceleration_frame == AccelerationFrame::Body};
+  Accel a{{v.x, v.y, v.z}, *c.acceleration_options.axes == AccelerationFrame::Body};
   if (!a.vector.allFinite())
     throw std::invalid_argument("invalid acceleration");
   return a;

@@ -109,7 +109,7 @@ class InstalledGenerationTest(unittest.TestCase):
         # Autoware's /localization/acceleration carries body-axis values under
         # the odometry frame, so the declared axes decide whether to rotate.
         template = (CONFIGS / "window.yaml").read_text()
-        declared = "acceleration: body}"
+        declared = "    options: {axes: body}\n"
         self.assertIn(declared, template)
         with TemporaryDirectory() as directory:
             config = Path(directory) / "axes.yaml"
@@ -118,7 +118,9 @@ class InstalledGenerationTest(unittest.TestCase):
                 ("scene", "base_link", (2.0, 0.0)),
             ):
                 with self.subTest(axes=axes, frame_id=frame_id):
-                    config.write_text(template.replace(declared, f"acceleration: {axes}}}"))
+                    config.write_text(
+                        template.replace(declared, f"    options: {{axes: {axes}}}\n")
+                    )
                     builder = SceneBuilder(config)
                     motion = odometry(10)
                     motion.pose.pose.orientation.z = 2**-0.5
@@ -135,10 +137,10 @@ class InstalledGenerationTest(unittest.TestCase):
                     self.assertAlmostEqual(float(value[1]), expected[1])
                     single = builder.convert(accel).ego.accelerations_3d[0]
                     self.assertAlmostEqual(float(single[1]), expected[1])
-            for invalid in ("acceleration: header}", "}"):
+            for invalid in ("    options: {axes: header}\n", "    options: {}\n", ""):
                 with self.subTest(invalid=invalid):
-                    config.write_text(template.replace(declared, invalid).replace(", }", "}"))
-                    with self.assertRaises(ValueError):
+                    config.write_text(template.replace(declared, invalid))
+                    with self.assertRaisesRegex(ValueError, "resampling.acceleration.options.axes"):
                         SceneBuilder(config)
 
     def test_window_acceleration_holds_only_fresh_previous_measurements(self):
@@ -146,9 +148,7 @@ class InstalledGenerationTest(unittest.TestCase):
             # Scene-axis samples need no odometry, which isolates the hold rule.
             config = Path(directory) / "scene_axes.yaml"
             config.write_text(
-                (CONFIGS / "window.yaml")
-                .read_text()
-                .replace("acceleration: body}", "acceleration: scene}")
+                (CONFIGS / "window.yaml").read_text().replace("axes: body", "axes: scene")
             )
             builder = SceneBuilder(config)
         for index, value in ((9, 2.0), (11, 4.0)):

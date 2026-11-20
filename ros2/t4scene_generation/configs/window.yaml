@@ -1,6 +1,6 @@
 mode: window
 grid: {interval_ns: 100000000, history_steps: 36, future_steps: 80}
-frames: {scene: map, body: base_link, acceleration: body}
+frames: {scene: map, body: base_link}
 inputs:
   odometry: /localization/kinematic_state
   steering: /vehicle/status/steering_status
@@ -17,4 +17,7 @@ resampling:
   annotations: {method: previous, max_age_ns: 200000000}
   traffic_lights: {method: previous, max_age_ns: 200000000}
   route: {method: previous}
-  acceleration: {method: interpolate_or_hold_previous, max_delta_ns: 200000000}
+  acceleration:
+    method: interpolate_or_hold_previous
+    max_delta_ns: 200000000
+    options: {axes: body}

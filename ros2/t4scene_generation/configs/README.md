@@ -10,7 +10,7 @@ as a complete configuration and rejects unknown or duplicate keys.
 
 All three presets use a 100 ms grid, `map` as the Scene frame, and `base_link`
 as the body frame. The offline presets read acceleration in
-[body axes](#choose-frames).
+[body axes](#acceleration-axes).
 
 | Preset | Output | Observation order | Visibility |
 | --- | --- | --- | --- |
@@ -51,9 +51,10 @@ outside the interval can still support resampling near its edges.
 
 Each enabled input needs a distinct topic under `inputs` and a matching entry
 under `resampling`. Odometry is required and supplies the reference clock.
+Each resampling entry has a `method` and the limits that apply to that method.
+Input-specific settings belong under its `options` mapping.
 To disable an optional input, remove both entries. The offline presets bind
-acceleration in addition to the six inputs in the online preset. A bound
-acceleration input also needs `frames.acceleration`.
+acceleration in addition to the six inputs in the online preset.
 
 | Input key | ROS message | Scene data |
 | --- | --- | --- |
@@ -76,8 +77,10 @@ Scene frame as its parent and the body frame as its child. The builder stores
 the body-to-Scene pose and rotates both twist vectors into Scene axes. Tracked
 objects and route goals must already be expressed in the Scene frame.
 
-When you bind an acceleration input, set `frames.acceleration` to state the
-axes of its vector.
+### Acceleration axes
+
+When you bind an acceleration input, declare its vector axes under
+`resampling.acceleration.options.axes`.
 
 Use `body` for body axes or `scene` for Scene axes. The builder follows this
 setting and ignores the message's `header.frame_id`.
