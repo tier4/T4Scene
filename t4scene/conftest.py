@@ -1,4 +1,3 @@
-# Scene slicing fixture extracted from tier4/e2e-devkit eff9d2391332f3e96c8d3c42293e5e19a8cf9298.
 """Shared inputs for Python API and Python/C++ exchange tests."""
 
 import numpy as np

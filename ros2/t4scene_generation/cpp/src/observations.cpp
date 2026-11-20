@@ -325,15 +325,20 @@ read_route(const autoware_planning_msgs::msg::LaneletRoute &msg) {
   result.route.timestamp_ns = measurement_time(msg.header.stamp);
   for (const auto &s : msg.segments) {
     RouteSegment segment;
+    const auto &preferred = s.preferred_primitive;
+    bool preferred_area_present = false;
     for (const auto &primitive : s.primitives) {
-      if (primitive.primitive_type == "area")
+      if (primitive.primitive_type == "area") {
+        preferred_area_present |= primitive.id == preferred.id;
         continue;
-      if (primitive.primitive_type != "lane")
-        throw std::invalid_argument(
-            "route primitive needs an explicit lane or area type");
+      }
+      if (!primitive.primitive_type.empty() && primitive.primitive_type != "lane")
+        throw std::invalid_argument("unsupported route primitive type");
       segment.lane_ids.push_back(primitive.id);
     }
-    const auto &preferred = s.preferred_primitive;
+    if (segment.lane_ids.empty() && preferred.primitive_type == "area" &&
+        preferred_area_present)
+      continue;
     if (!preferred.primitive_type.empty() && preferred.primitive_type != "lane")
       throw std::invalid_argument("preferred route primitive must be a lane");
     if (std::find(segment.lane_ids.begin(), segment.lane_ids.end(),

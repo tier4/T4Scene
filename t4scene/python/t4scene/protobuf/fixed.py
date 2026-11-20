@@ -17,7 +17,7 @@ def cast_numeric(data, dtype, name):
     if data.dtype.kind in "iu" and dtype.kind == "i":
         # uint64 -> int64 is not a safe cast in general, only for values in range.
         limits = np.iinfo(dtype)
-        if data.size and (data.min() < limits.min or data.max() > limits.max):
+        if int(data.min()) < limits.min or int(data.max()) > limits.max:
             raise ValueError(f"{name} has values outside {dtype.name}")
         return data.astype(dtype)
     if np.can_cast(data.dtype, dtype, "safe"):
@@ -35,6 +35,11 @@ def cast_numeric(data, dtype, name):
                 f"{name} cannot be stored as {dtype.name} without loss ({data.dtype.name})"
             )
         return converted
+    if data.dtype.kind == dtype.kind == "f":
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            converted = data.astype(dtype)
+        if np.array_equal(data, converted, equal_nan=True):
+            return converted
     raise ValueError(f"{name} cannot be stored as {dtype.name} without loss ({data.dtype.name})")
 
 

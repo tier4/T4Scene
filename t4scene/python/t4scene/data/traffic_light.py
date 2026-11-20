@@ -201,10 +201,15 @@ class TrafficLightSequence:
                     value = np.full(count, int(frame.timestamp_ns), dtype=np.int64)
                 rows.append(value)
             setattr(values, name, concatenate_optional(rows, elements))
+        available = np.array([f is not None for f in frames], dtype=bool)
+        if available.any() and values.group_ids is None:
+            values.group_ids = np.empty(0, dtype=np.int64)
+            values.element_offsets = np.zeros(1, dtype=np.int64)
+            values.element_colors = np.empty(0, dtype=np.uint8)
         return cls(
             values,
             np.cumsum([0, *groups], dtype=np.int64),
-            np.array([f is not None for f in frames], dtype=bool),
+            available,
             stack_optional([None if f is None else f.timestamp_ns for f in frames]),
         )
 

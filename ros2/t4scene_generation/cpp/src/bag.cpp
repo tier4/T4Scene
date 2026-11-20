@@ -1,11 +1,66 @@
+#include <cstdlib>
 #include <map>
+#include <optional>
 #include <rclcpp/logging.hpp>
 #include <rclcpp/serialization.hpp>
+#include <rosbag2_compression/compression_options.hpp>
+#include <rosbag2_compression/sequential_compression_reader.hpp>
 #include <rosbag2_cpp/reader.hpp>
+#include <rosbag2_storage/metadata_io.hpp>
 #include <t4scene_ros2/generator.hpp>
 
 namespace t4::scene::ros2 {
 namespace {
+class TemporaryBagDirectory {
+public:
+  TemporaryBagDirectory() {
+    std::string pattern =
+        (std::filesystem::temp_directory_path() / "t4scene-bag-XXXXXX")
+            .string();
+    if (!mkdtemp(pattern.data()))
+      throw std::runtime_error("cannot create temporary directory for rosbag");
+    path_ = std::move(pattern);
+  }
+
+  TemporaryBagDirectory(const TemporaryBagDirectory &) = delete;
+  TemporaryBagDirectory &operator=(const TemporaryBagDirectory &) = delete;
+  ~TemporaryBagDirectory() {
+    std::error_code ignored;
+    std::filesystem::remove_all(path_, ignored);
+  }
+
+  const auto &path() const { return path_; }
+
+private:
+  std::filesystem::path path_;
+};
+
+// Humble's file decompressor writes beside each source file. Point it to
+// temporary links so the original recording can be opened read-only.
+void stage_file_compressed_bag(const std::filesystem::path &bag,
+                               const std::filesystem::path &staging,
+                               rosbag2_storage::BagMetadata metadata,
+                               rosbag2_storage::MetadataIo &metadata_io) {
+  const auto bag_path = std::filesystem::absolute(bag).lexically_normal();
+  const auto base = metadata.version < 4 ? bag_path.parent_path() : bag_path;
+  std::map<std::string, std::string> staged_paths;
+  for (auto &file : metadata.relative_file_paths) {
+    auto source = base / file;
+    if (metadata.version == 4 && !std::filesystem::exists(source))
+      source = bag_path / source.filename();
+    const auto link = staging / (std::to_string(staged_paths.size()) + "-" +
+                                 source.stem().string() + ".compressed");
+    const auto [it, inserted] = staged_paths.emplace(file, link.string());
+    if (inserted)
+      std::filesystem::create_symlink(source, link);
+    file = it->second;
+  }
+  for (auto &file : metadata.files)
+    if (const auto it = staged_paths.find(file.path); it != staged_paths.end())
+      file.path = it->second;
+  metadata_io.write_metadata(staging.string(), metadata);
+}
+
 template <class Msg>
 void ingest(SceneBuilder &b, const rosbag2_storage::SerializedBagMessage &m) {
   Msg msg;
@@ -26,11 +81,33 @@ void ingest(SceneBuilder &b, const rosbag2_storage::SerializedBagMessage &m) {
   b.ingest(msg, m.time_stamp);
 }
 } // namespace
-std::unique_ptr<SceneBuilder>
-open_bag(const std::filesystem::path &bag, const std::filesystem::path &config) {
+std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
+                                       const std::filesystem::path &config) {
   auto builder = std::make_unique<SceneBuilder>(config);
-  rosbag2_cpp::Reader reader;
-  reader.open(bag.string());
+  auto uri = bag.string();
+  rosbag2_storage::MetadataIo metadata_io;
+  auto compression = rosbag2_compression::CompressionMode::NONE;
+  std::optional<TemporaryBagDirectory> staging;
+  if (metadata_io.metadata_file_exists(uri)) {
+    auto metadata = metadata_io.read_metadata(uri);
+    if (!metadata.compression_mode.empty())
+      compression = rosbag2_compression::compression_mode_from_string(
+          metadata.compression_mode);
+    if (compression == rosbag2_compression::CompressionMode::FILE) {
+      staging.emplace();
+      stage_file_compressed_bag(bag, staging->path(), std::move(metadata),
+                                metadata_io);
+      uri = staging->path().string();
+    }
+  }
+  std::unique_ptr<rosbag2_cpp::reader_interfaces::BaseReaderInterface> backend;
+  if (compression == rosbag2_compression::CompressionMode::NONE)
+    backend = std::make_unique<rosbag2_cpp::readers::SequentialReader>();
+  else
+    backend =
+        std::make_unique<rosbag2_compression::SequentialCompressionReader>();
+  rosbag2_cpp::Reader reader(std::move(backend));
+  reader.open(uri);
   rosbag2_storage::StorageFilter filter;
   using Read =
       void (*)(SceneBuilder &, const rosbag2_storage::SerializedBagMessage &);

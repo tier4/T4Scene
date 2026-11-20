@@ -162,7 +162,7 @@ def concatenate_optional(rows, lengths):
                 if np.ma.getmaskarray(row).any():
                     raise ValueError("masked tensor rows require explicit values and availability")
                 row = row.data
-            packed.append(torch.as_tensor(row, device=tensor.device, dtype=tensor.dtype))
+            packed.append(torch.as_tensor(row, device=tensor.device))
         return torch.cat(packed)
     if len(known) == len(rows) and not any(np.ma.isMaskedArray(row) for row in known):
         return np.concatenate(known)

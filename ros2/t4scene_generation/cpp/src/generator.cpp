@@ -3,6 +3,7 @@
 #include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <mutex>
 #include <rclcpp/logging.hpp>
@@ -614,25 +615,35 @@ void SceneBuilder::discard_before(int64_t cutoff) {
   drop(impl_->annotations);
   drop(impl_->traffic_lights);
   drop(impl_->acceleration);
-  // Keep the last persistent route before the cutoff as support for future
-  // rows.
+  auto &routes = impl_->route;
   if (auto it = impl_->config.additional.find("route");
       it != impl_->config.additional.end() && !it->second.rule.limit_ns &&
       it->second.rule.method == Method::Previous) {
-    auto &rows = impl_->route;
-    auto last = rows.end();
-    for (auto row = rows.begin(); row != rows.end(); ++row)
-      if (row->measured < cutoff &&
-          (last == rows.end() || std::tie(row->measured, row->received) >=
-                                     std::tie(last->measured, last->received)))
-        last = row;
-    if (last != rows.end()) {
-      auto keep = *last;
-      drop(rows);
-      rows.insert(rows.begin(), std::move(keep));
-    }
+    // Keep the winning persistent route for each possible receipt cutoff.
+    Samples<std::shared_ptr<const RouteObservation>> prior;
+    for (auto &route : routes)
+      if (route.measured < cutoff)
+        prior.push_back(std::move(route));
+    drop(routes);
+    std::stable_sort(prior.begin(), prior.end(), [](const auto &a, const auto &b) {
+      return std::tie(a.received, a.measured) < std::tie(b.received, b.measured);
+    });
+    auto end = std::unique(prior.rbegin(), prior.rend(),
+                           [](const auto &a, const auto &b) {
+                             return a.received == b.received;
+                           });
+    prior.erase(prior.begin(), end.base());
+    std::optional<int64_t> best_measurement;
+    auto superseded = std::remove_if(prior.begin(), prior.end(), [&](const auto &route) {
+      if (best_measurement && route.measured < *best_measurement)
+        return true;
+      best_measurement = route.measured;
+      return false;
+    });
+    routes.insert(routes.begin(), std::make_move_iterator(prior.begin()),
+                  std::make_move_iterator(superseded));
   } else
-    drop(impl_->route);
+    drop(routes);
 }
 void SceneBuilder::reset() {
   std::lock_guard lock(impl_->mutex);

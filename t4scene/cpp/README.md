@@ -93,7 +93,7 @@ with `ParseFromIstream`, check the returned boolean, then call
 | Align map geometry, find a lane's lights, or send maps between workers | Follow the [C++ map guide](maps.md) for the headers, encoding choice and resource lifetime. |
 | Validate Scene data | Call `scene.validate()` for structural checks. Use [consumer requirements](#declare-the-scene-inputs-a-consumer-needs) for required blocks and frame counts. |
 | Work with xtensor | Include `<t4_scene/xtensor.hpp>` in a consumer with xtensor installed. See [borrowing, copying and adapting arrays](tests/xtensor_test.cpp). |
-| Generate a Scene from ROS2 | Use the [ROS2 Scene generator](../../ros2/t4scene_generation/cpp/README.md) for bags and live message buffers. |
+| Generate a Scene from ROS2 | Use the [ROS2 Scene generator](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/cpp/README.md) for bags and live message buffers. |
 
 After editing public records, call `scene.validate()` once before iterating.
 `frame_at` and `slice_time` check the ranges they access. An entirely masked

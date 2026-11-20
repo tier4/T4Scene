@@ -12,7 +12,7 @@ import pkgutil
 import sys
 
 forbidden = (
-    "t4_e2e_devkit", "torch", "lanelet2", "shapely", "scipy", "rclpy",
+    "torch", "lanelet2", "shapely", "scipy", "rclpy",
     "rosbag2_py", "sensor_msgs", "geometry_msgs", "nav_msgs",
 )
 

@@ -97,9 +97,9 @@ IDs and groups objects by shape. Keep the original ROS traversal order
 separately if a consumer uses it to break ties. Polygon rings are normalized
 to counterclockwise order, and unusable footprints are masked.
 
-Route segment primitives need explicit `lane` or `area` types. The builder
-skips areas, and the preferred lane must belong to the segment. Resolve
-untyped IDs against the map before passing them to the builder.
+The builder retains lane primitives and skips area primitives and area-only
+segments. A primitive with an empty type is treated as a lane. The preferred
+lane must belong to its segment.
 
 ## Select visible observations
 
@@ -167,7 +167,8 @@ The presets use a 200 ms `max_delta_ns` with `interpolate_or_hold_previous`
 for odometry and steering, and for acceleration in the offline presets. They
 use a 200 ms `max_age_ns` for turn indicators, tracked objects, and traffic
 lights. Routes use `previous` without an age limit so the last route can
-persist until a new one arrives, including across `discard_before()`.
+persist until a new one arrives. `discard_before()` retains preceding route
+updates that can still be selected at different receipt cutoffs.
 
 ## Example with odometry only
 

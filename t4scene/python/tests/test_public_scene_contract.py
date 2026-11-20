@@ -1,4 +1,3 @@
-# Extracted from tier4/e2e-devkit eff9d2391332f3e96c8d3c42293e5e19a8cf9298.
 """Public data can represent partial sources without allocating model-shaped tensors."""
 
 import numpy as np
@@ -64,6 +63,23 @@ def test_scene_rejects_irregular_or_masked_reference_times(timestamps_ns, messag
     scene = T4Scene(SceneMetadata("invalid-grid"), timestamps_ns, current_index=1)
     with pytest.raises(ValueError, match=message):
         scene.validate()
+
+
+def test_frame_indices_must_be_integers_and_fit_in_wire_type():
+    metadata = SceneMetadata("indices")
+    timestamps = np.array([10])
+    scene = T4Scene(metadata, timestamps, 0, frame_indices=np.array([1.75]))
+    with pytest.raises(ValueError, match="known integers"):
+        scene.validate()
+
+    scene.frame_indices = np.array([2**63], dtype=np.uint64)
+    with pytest.raises(ValueError, match="fit in int64"):
+        scene.validate()
+    with pytest.raises(ValueError, match="outside int64"):
+        scene.to_proto(validate=False)
+
+    scene.frame_indices[0] -= np.uint64(1)
+    assert T4Scene.from_proto(scene.to_proto()).current_frame.frame_index == 2**63 - 1
 
 
 def test_missing_empty_and_masked_categories_differ():

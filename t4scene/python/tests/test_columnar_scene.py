@@ -1,4 +1,3 @@
-# Extracted from tier4/e2e-devkit eff9d2391332f3e96c8d3c42293e5e19a8cf9298.
 """Columnar contracts preserve missing data and expose shared single-frame views."""
 
 import numpy as np

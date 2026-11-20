@@ -1,4 +1,3 @@
-# Extracted from tier4/e2e-devkit eff9d2391332f3e96c8d3c42293e5e19a8cf9298.
 """Public model boundaries preserve tensor gradients without changing NumPy records."""
 
 import numpy as np
@@ -8,7 +7,10 @@ torch = pytest.importorskip("torch")
 
 from t4scene.data.array_ops import detach, to_numpy, to_torch
 from t4scene.data.ego import EgoSequence, EgoStatus, planar_pose_3d
+from t4scene.data.frame import T4Frame
+from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
+from t4scene.data.objects import Annotations, BoxAnnotations
 from t4scene.data.scene import SceneMetadata, T4Scene
 
 DEVICES = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
@@ -195,6 +197,30 @@ def test_tensor_frames_repack_without_detaching(device, packed_scene):
     assert scene.annotations.values.boxes.positions.grad is not None
 
 
+@pytest.mark.parametrize("second", [np.array, torch.tensor])
+def test_object_packing_preserves_fractional_coordinates(second):
+    frames = [
+        T4Frame(0, 10, annotations=Annotations(boxes=BoxAnnotations(torch.tensor([[0, 0, 0]])))),
+        T4Frame(1, 20, annotations=Annotations(boxes=BoxAnnotations(second([[1.75, 2.25, 0.25]])))),
+    ]
+    scene = T4Scene.from_frames(SceneMetadata("mixed-dtypes"), frames)
+    restored = T4Scene.from_proto(scene.to_proto())
+    np.testing.assert_array_equal(
+        restored.current_frame.annotations.boxes.positions, [[1.75, 2.25, 0.25]]
+    )
+
+
+def test_float64_lidar_serializes_only_when_float32_preserves_values():
+    points = np.array([[1.0, 2.0, 3.0, 0.5, 0.0]], dtype=np.float32)
+    frame = T4Frame(0, 10, lidar=Lidar(points))
+    scene = to_torch(T4Scene.from_frames(SceneMetadata("lidar"), [frame]), dtype=torch.float64)
+    restored = T4Scene.from_proto(scene.to_proto())
+    np.testing.assert_array_equal(restored.current_frame.lidar.lidar_pc, points)
+    scene.lidar[0].lidar_pc[0, 0] = 1.0 + 2**-30
+    with pytest.raises(ValueError, match="without loss"):
+        scene.to_proto()
+
+
 @pytest.mark.parametrize("validate", [True, False])
 @pytest.mark.parametrize("device", DEVICES)
 def test_protobuf_snapshots_tensor_recording_without_mutating_graph(validate, device):
@@ -255,8 +281,6 @@ def test_array_mask_retains_tensor_device_without_converting(device):
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("requires_grad", [False, True])
 def test_lidar_constructor_preserves_live_tensor(device, requires_grad):
-    from t4scene.data.lidar import Lidar
-
     points = torch.arange(10, dtype=torch.float64, device=device).reshape(2, 5)
     points.requires_grad_(requires_grad)
     lidar = Lidar(points, timestamp_ns=123)

@@ -53,7 +53,7 @@ print(restored.current_frame.ego_status.ego_velocity_3d.tolist())
 | --- | --- |
 | Install a wheel or declare a Python dependency, use Torch arrays or exchange native maps | [Python package](t4scene/python/README.md) |
 | Install the C++ SDK and build a standalone application with `find_package(t4scene)` | [C++ package](t4scene/cpp/README.md) |
-| Build within Autoware, convert ROS2 messages or read a rosbag | [Autoware workspace](ros2/t4scene_generation/cpp/README.md#build-in-an-autoware-workspace) · [ROS2 Scene generation](ros2/t4scene_generation/README.md) |
+| Build within Autoware, convert ROS2 messages or read a rosbag | [Autoware workspace](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/cpp/README.md#build-in-an-autoware-workspace) · [ROS2 Scene generation](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/README.md) |
 | Interpret timestamps, coordinates, missing values and map references on the wire | [Protobuf format](t4scene/proto/README.md) |
 | Run tests or find executable examples | [Python](t4scene/python/README.md#run-the-tests) · [C++](t4scene/cpp/README.md#run-the-tests) · [Python/C++ exchange](t4scene/tests/README.md) |
 
@@ -67,7 +67,7 @@ pre-commit install
 pre-commit run --all-files
 ```
 
-The [CI workflow](.github/workflows/ci.yml) runs static checks and tests and
+The [CI workflow](https://github.com/tier4/T4Scene/blob/main/.github/workflows/ci.yml) runs static checks and tests and
 uploads JUnit test reports.
 
 ## Releases

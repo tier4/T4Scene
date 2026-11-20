@@ -1,6 +1,7 @@
 """Consume the installed generator using ROS messages and a recorded CDR stream."""
 
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -263,9 +264,9 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertTrue(builder.ingest(route, 0))
 
         route.header.stamp.nanosec = STEP
-        route.segments[0].primitives[0].primitive_type = ""
+        route.segments[0].primitives[0].primitive_type = "unsupported"
         self.assertFalse(builder.ingest(route, STEP))
-        with self.assertRaisesRegex(ValueError, "explicit lane or area"):
+        with self.assertRaisesRegex(ValueError, "unsupported route primitive"):
             builder.convert(route)
 
         obj = TrackedObject()
@@ -277,6 +278,43 @@ class InstalledGenerationTest(unittest.TestCase):
         scene = builder.build_latest_window("valid")
         self.assertEqual(scene.current_frame.route.segments[0].preferred_lane_id, 42)
         self.assertIsNone(scene.current_frame.annotations)
+
+    def test_route_with_legacy_lanes_and_an_area_segment(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        primitives = [
+            LaneletPrimitive(id=11),
+            LaneletPrimitive(id=22, primitive_type="area"),
+            LaneletPrimitive(id=33, primitive_type="lane"),
+        ]
+        route = LaneletRoute(
+            segments=[LaneletSegment(preferred_primitive=p, primitives=[p]) for p in primitives]
+        )
+        route.header.frame_id = "map"
+        route.goal_pose.orientation.w = 1.0
+        route.goal_pose.position.x = 57.0
+        self.assertTrue(builder.ingest(odometry(0), 0))
+        self.assertTrue(builder.ingest(route, 0))
+        frame = builder.build_latest_window("mixed-route").current_frame
+        self.assertEqual([s.preferred_lane_id for s in frame.route.segments], [11, 33])
+        self.assertEqual(frame.goal_pose_3d[0, 3], 57.0)
+
+    def test_pruning_preserves_routes_at_different_receipt_cutoffs(self):
+        builder = SceneBuilder(CONFIGS / "window.yaml")
+        for measured, received, lane_id in ((1, 1, 11), (2, 11, 22), (2, 12, 33)):
+            lane = LaneletPrimitive(id=lane_id, primitive_type="lane")
+            route = LaneletRoute(
+                segments=[LaneletSegment(preferred_primitive=lane, primitives=[lane])]
+            )
+            route.header.frame_id = "map"
+            route.header.stamp = odometry(measured).header.stamp
+            route.goal_pose.orientation.w = 1.0
+            self.assertTrue(builder.ingest(route, received * STEP))
+        self.assertTrue(builder.ingest(odometry(10), 10 * STEP))
+        builder.discard_before(9 * STEP)
+        for cutoff, expected in ((10, 11), (11, 22), (12, 33)):
+            with self.subTest(cutoff=cutoff):
+                scene = builder.build_window(10 * STEP, "replay", received_through_ns=cutoff * STEP)
+                self.assertEqual(scene.current_frame.route.segments[0].preferred_lane_id, expected)
 
     def test_object_orientation_uses_the_reported_quaternion(self):
         builder = SceneBuilder(CONFIGS / "online.yaml")
@@ -442,6 +480,51 @@ class InstalledGenerationTest(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 builder.build_range("empty", start_ns=STEP, end_ns=STEP)
+
+    def test_standard_zstd_rosbags(self):
+        with TemporaryDirectory() as directory:
+            work = Path(directory)
+            raw = work / "raw"
+            writer = rosbag2_py.SequentialWriter()
+            writer.open(
+                rosbag2_py.StorageOptions(uri=str(raw), storage_id="sqlite3"),
+                rosbag2_py.ConverterOptions("", ""),
+            )
+            topic = "/localization/kinematic_state"
+            writer.create_topic(
+                rosbag2_py.TopicMetadata(
+                    name=topic, type="nav_msgs/msg/Odometry", serialization_format="cdr"
+                )
+            )
+            writer.write(topic, serialize_message(odometry(0)), 0)
+            writer.write(topic, serialize_message(odometry(1)), STEP)
+            del writer
+
+            for mode in ("FILE", "MESSAGE"):
+                with self.subTest(mode=mode):
+                    compressed = work / mode.lower()
+                    options = work / "convert.yaml"
+                    options.write_text(
+                        "output_bags:\n"
+                        f"- uri: {compressed}\n"
+                        "  storage_id: sqlite3\n"
+                        "  all: true\n"
+                        f"  compression_mode: {mode}\n"
+                        "  compression_format: zstd\n"
+                    )
+                    subprocess.run(
+                        ["ros2", "bag", "convert", "-i", str(raw), "-o", str(options)],
+                        check=True,
+                        capture_output=True,
+                    )
+                    original = {p.name: p.read_bytes() for p in compressed.iterdir()}
+                    builder = SceneBuilder.open_bag(compressed, CONFIGS / "range.yaml")
+                    scene = builder.build_range("compressed")
+                    self.assertEqual(scene.timestamps_ns.tolist(), [0, STEP])
+                    self.assertEqual(scene.frame_at(1).ego_status.ego_pose_3d[0, 3], 1.0)
+                    self.assertEqual(
+                        {p.name: p.read_bytes() for p in compressed.iterdir()}, original
+                    )
 
 
 if __name__ == "__main__":

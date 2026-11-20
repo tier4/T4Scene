@@ -13,6 +13,8 @@ find_package(autoware_planning_msgs REQUIRED)
 find_package(autoware_perception_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rosbag2_cpp REQUIRED)
+find_package(rosbag2_compression REQUIRED)
+find_package(rosbag2_storage REQUIRED)
 
 add_library(scene_generation SHARED cpp/src/generator.cpp cpp/src/config.cpp cpp/src/bag.cpp cpp/src/observations.cpp)
 target_compile_features(scene_generation PUBLIC cxx_std_17)
@@ -21,7 +23,8 @@ target_include_directories(scene_generation PUBLIC
   $<INSTALL_INTERFACE:include>)
 target_link_libraries(scene_generation PUBLIC t4scene::data
   ${nav_msgs_TARGETS} ${autoware_vehicle_msgs_TARGETS} ${geometry_msgs_TARGETS} ${autoware_planning_msgs_TARGETS} ${autoware_perception_msgs_TARGETS}
-  PRIVATE Eigen3::Eigen Boost::boost rclcpp::rclcpp rosbag2_cpp::rosbag2_cpp)
+  PRIVATE Eigen3::Eigen Boost::boost rclcpp::rclcpp rosbag2_cpp::rosbag2_cpp
+  rosbag2_compression::rosbag2_compression rosbag2_storage::rosbag2_storage)
 if(TARGET yaml-cpp::yaml-cpp)
   target_link_libraries(scene_generation PRIVATE yaml-cpp::yaml-cpp)
 else()

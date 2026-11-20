@@ -386,8 +386,12 @@ class T4Scene:
         count = len(self.timestamps_ns)
         scene_interval_ns(self.timestamps_ns)
         validate_shape(self.frame_indices, (count,), "frame_indices")
-        if self.frame_indices is not None and array_mask(self.frame_indices).any():
-            raise ValueError("frame_indices must be fully known when provided")
+        if self.frame_indices is not None:
+            indices = np.asarray(self.frame_indices)
+            if indices.dtype.kind not in "iu" or array_mask(self.frame_indices).any():
+                raise ValueError("frame_indices must contain known integers")
+            if int(indices.max()) > np.iinfo(np.int64).max:
+                raise ValueError("frame_indices must fit in int64")
         validate_origin(self.global_origin)
         validate_transform(self.global_origin_3d, "global_origin_3d")
         validate_shape(self.goal_poses, (count, 4), "goal_poses")

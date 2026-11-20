@@ -1,9 +1,9 @@
-# Extracted from tier4/e2e-devkit eff9d2391332f3e96c8d3c42293e5e19a8cf9298.
 """Public signal semantics, masks and column views."""
 
 import numpy as np
 import pytest
 
+from t4scene.data.frame import T4Frame
 from t4scene.data.scene import SceneMetadata, T4Scene
 from t4scene.data.traffic_light import SignalState as S
 from t4scene.data.traffic_light import TrafficLights, TrafficLightSequence
@@ -31,6 +31,16 @@ def test_packed_signals_preserve_missing_empty_and_view_storage():
     assert len(sequence.at(1).group_ids) == 0
     assert sequence.at(2).group_ids[0] == 100
     assert np.shares_memory(sequence.at(2).group_ids, sequence.values.group_ids)
+
+
+def test_empty_signal_batch_round_trip_preserves_observation_time():
+    frame = T4Frame(1, 20, traffic_lights=TrafficLights(timestamp_ns=19))
+    frame.validate()
+    scene = T4Scene.from_frames(SceneMetadata("empty-signals"), [T4Frame(0, 10), frame])
+    restored = T4Scene.from_proto(scene.to_proto())
+    assert restored.frame_at(0).traffic_lights is None
+    assert restored.current_frame.traffic_lights.group_ids.size == 0
+    assert restored.current_frame.traffic_lights.timestamp_ns == 19
 
 
 def test_raw_elements_cannot_claim_no_signal_or_populate_missing_batches():
