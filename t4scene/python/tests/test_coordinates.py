@@ -125,3 +125,18 @@ def test_reanchor_with_unsigned_quarter_turn_registration():
     )
     shifted = scene.reanchor((0.0, 1.0, 0.0))
     np.testing.assert_array_equal(shifted.global_origin, [99, 0, 0, 1])
+
+
+def test_map_displacement_between_adjacent_wide_integer_origins():
+    scene_origin = np.eye(4, dtype=np.int64)
+    scene_origin[0, 3] = 2**54
+    map_origin = scene_origin.copy()
+    map_origin[0, 3] -= 1
+    scene = T4Scene(
+        SceneMetadata("nearby"),
+        np.array([0]),
+        0,
+        map=MapReference("a" * 64, scope="full", has_elevation=True, global_origin_3d=map_origin),
+        global_origin_3d=scene_origin,
+    )
+    assert map_to_scene(scene)[0, 3] == -1

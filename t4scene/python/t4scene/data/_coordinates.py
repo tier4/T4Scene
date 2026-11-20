@@ -69,20 +69,38 @@ def _floating_registration(origin):
     return origin.astype(np.float64) if origin.dtype.kind in "biu" else origin
 
 
-def _registration_matrix(record):
+def _registration_parts(record):
     if record.global_origin_3d is not None:
-        return _floating_registration(record.global_origin_3d)
-    if record.global_origin is None:
+        pose = record.global_origin_3d
+        if not is_tensor(pose):
+            pose = np.asanyarray(pose)
+        return _floating_registration(pose[:3, :3]), pose[:3, 3]
+    origin = record.global_origin
+    if origin is None:
         raise ValueError("map_to_scene requires known map and Scene registrations")
-    return _planar_matrix(_floating_registration(record.global_origin))
+    if not is_tensor(origin):
+        origin = np.asanyarray(origin)
+    pose = _planar_matrix(_floating_registration(origin))
+    return pose[:3, :3], _join(origin[:2], origin[:1] * 0)
 
 
 def relative_registration(scene, map_data):
-    world_scene, world_map = _paired(_registration_matrix(scene), _registration_matrix(map_data))
-    # A rigid registration's inverse rotation is its transpose.
-    rotation = world_scene[:3, :3].T
-    axes = rotation @ world_map[:3, :3]
-    offset = rotation @ (world_map[:3, 3] - world_scene[:3, 3])
+    scene_axes, scene_position = _registration_parts(scene)
+    map_axes, map_position = _registration_parts(map_data)
+    scene_axes, map_axes = _paired(scene_axes, map_axes)
+    if (
+        not is_tensor(scene_axes)
+        and scene_position.dtype.kind in "biu"
+        and map_position.dtype.kind in "biu"
+    ):
+        # Subtract as integers first so nearby int64 origins retain their displacement.
+        delta = np.subtract(map_position, scene_position, dtype=object).astype(np.float64)
+    else:
+        scene_position, map_position = _paired(scene_position, map_position)
+        delta = map_position - scene_position
+    rotation = scene_axes.T
+    axes = rotation @ map_axes
+    offset = rotation @ delta
     zero = axes[0, 0] * 0
     return _matrix(
         (*axes[0], offset[0]),
