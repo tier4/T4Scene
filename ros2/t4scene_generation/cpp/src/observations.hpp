@@ -3,8 +3,7 @@
 namespace t4::scene::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &);
 Annotations read_annotations(
-    const autoware_perception_msgs::msg::TrackedObjects &,
-    bool polygon_footprints);
+    const autoware_perception_msgs::msg::TrackedObjects &);
 void check_observation(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &);
 

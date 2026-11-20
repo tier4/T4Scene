@@ -34,7 +34,7 @@ autoware_vehicle_msgs::msg::SteeringReport steer(int64_t time, float angle) {
   return msg;
 }
 
-void check_polygon_footprints(const fs::path &configs, const fs::path &work) {
+void check_polygon_footprints(const fs::path &configs) {
   autoware_perception_msgs::msg::TrackedObjects msg;
   msg.header.frame_id = "map";
   msg.header.stamp = rclcpp::Time(36 * step);
@@ -93,14 +93,7 @@ void check_polygon_footprints(const fs::path &configs, const fs::path &work) {
   check(offline.ingest(msg, 36 * step), "polygon objects rejected");
   check_row(offline.build_range({"polygons"}), 0);
 
-  std::ifstream input(configs / "online.yaml");
-  std::string cfg((std::istreambuf_iterator<char>(input)), {});
-  constexpr std::string_view omit_footprints = "polygon_footprints: false";
-  cfg.replace(cfg.find(omit_footprints), omit_footprints.size(),
-              "polygon_footprints: true");
-  const auto online_config = work / "online_with_footprints.yaml";
-  std::ofstream(online_config) << cfg;
-  SceneBuilder online(online_config);
+  SceneBuilder online(configs / "online.yaml");
   check(online.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
   check(online.ingest(msg, 36 * step), "polygon objects rejected");
   const auto online_scene = online.build_latest_window({"polygons"});
@@ -155,7 +148,7 @@ int main(int argc, char **argv) {
     if (!mkdtemp(pattern.data()))
       throw std::runtime_error("cannot create test directory");
     fs::path work = pattern, bag = work / "test_bag";
-    check_polygon_footprints(configs, work);
+    check_polygon_footprints(configs);
     check_annotation_reuse(configs);
     SceneBuilder live(configs / "online.yaml");
     {

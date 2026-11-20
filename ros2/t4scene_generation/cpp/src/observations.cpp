@@ -131,7 +131,7 @@ void append_footprint(const geometry_msgs::msg::Polygon &footprint,
 template <class G>
 void group(
     const std::vector<const autoware_perception_msgs::msg::TrackedObject *> &os,
-    G *g, bool polygon_footprints) {
+    G *g) {
   const uint64_t n = os.size();
   auto allocate = [](auto &column, std::vector<uint64_t> shape) {
     return column.emplace(std::move(shape)).mutable_data();
@@ -154,10 +154,8 @@ void group(
   std::vector<double> vertices;
   std::vector<int64_t> offsets;
   if constexpr (std::is_same_v<G, PolygonAnnotations>) {
-    if (polygon_footprints) {
-      offsets.reserve(n + 1);
-      offsets.push_back(0);
-    }
+    offsets.reserve(n + 1);
+    offsets.push_back(0);
   }
 
   std::vector<uint8_t> unknown_heading, unknown_orientation, unknown_width;
@@ -219,8 +217,6 @@ void group(
     track_ids.emplace_back(uuid(o->object_id.uuid));
     if constexpr (std::is_same_v<G, PolygonAnnotations>) {
       shape_values[i] = dim.z;
-      if (!polygon_footprints)
-        continue;
       if (has_rotation)
         append_footprint(o->shape.footprint, rotation, pose.position, vertices);
       offsets.push_back(vertices.size() / 2);
@@ -248,8 +244,6 @@ void group(
   if constexpr (std::is_same_v<G, CylinderAnnotations>)
     apply_mask(g->dimensions, unknown_width);
   if constexpr (std::is_same_v<G, PolygonAnnotations>) {
-    if (!polygon_footprints)
-      return;
     const auto vertex_count = vertices.size() / 2;
     g->vertices =
         Array<double>::from_values(std::move(vertices), {vertex_count, 2});
@@ -345,8 +339,6 @@ void pack_groups(const std::vector<const Annotations *> &rows,
     ids.insert(ids.end(), group->track_ids->begin(), group->track_ids->end());
   if constexpr (std::is_same_v<G, PolygonAnnotations>) {
     out.heights = pack_column(groups, &G::heights, {n});
-    if (!groups.front()->vertices)
-      return;
     auto *vertex_offsets = out.offsets.emplace(std::vector<uint64_t>{n + 1})
                                .mutable_data();
     size_t next = 1;
@@ -377,8 +369,7 @@ void check_observation(
 }
 
 Annotations read_annotations(
-    const autoware_perception_msgs::msg::TrackedObjects &msg,
-    bool polygon_footprints) {
+    const autoware_perception_msgs::msg::TrackedObjects &msg) {
   check_observation(msg);
   Annotations out;
   out.timestamp_ns = measurement_time(msg.header.stamp);
@@ -389,7 +380,7 @@ Annotations read_annotations(
     groups[object.shape.type].push_back(&object);
   auto emit = [&](size_t k, auto &field) {
     if (!groups[k].empty())
-      group(groups[k], &field.emplace(), polygon_footprints);
+      group(groups[k], &field.emplace());
   };
   emit(0, out.boxes);
   emit(1, out.cylinders);

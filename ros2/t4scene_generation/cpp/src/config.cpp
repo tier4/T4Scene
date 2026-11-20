@@ -106,9 +106,7 @@ Config load_config(const std::filesystem::path &path) {
                                 "route"}) {
     if (!root["inputs"][key] && !root["resampling"][key])
       continue;
-    auto binding = key == "annotations"
-                       ? input(root, key.c_str(), {"polygon_footprints"})
-                       : input(root, key.c_str());
+    auto binding = input(root, key.c_str());
     if (!topics.insert(binding.topic).second)
       throw std::invalid_argument("topics must be distinct");
     if (binding.rule.method != Method::Previous &&
@@ -171,17 +169,6 @@ Config load_config(const std::filesystem::path &path) {
   c.interval_ns = limit(grid, "interval_ns").value_or(0);
   if (c.interval_ns == 0)
     throw std::invalid_argument("interval_ns must be positive");
-  const auto annotations_rule = root["resampling"]["annotations"];
-  if (annotations_rule) {
-    const auto options = annotations_rule["options"];
-    if (options && options["polygon_footprints"]) {
-      const auto value = text(options, "polygon_footprints");
-      if (value != "true" && value != "false")
-        throw std::invalid_argument(
-            "resampling.annotations.options.polygon_footprints must be true or false");
-      c.annotation_options.polygon_footprints = value == "true";
-    }
-  }
   return c;
 }
 } // namespace t4::scene::generation

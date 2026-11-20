@@ -122,15 +122,9 @@ x, z order. A nonfinite cylinder width is masked. The builder retains track
 IDs and groups objects by shape. Keep the original ROS traversal order
 separately if a consumer uses it to break ties.
 
-Set `resampling.annotations.options.polygon_footprints` to control whether Scene
-generation and `convert()` include polygon footprints. The default is `true`,
-which normalizes rings to counterclockwise order in Scene axes. An unusable
-footprint is marked unavailable while the tracked object is retained.
-`online.yaml` sets it to `false` for online planning. Polygon objects still
-carry their pose, motion, category, track ID, and height. The footprint
-`vertices`, `offsets`, and `footprint_available` columns are absent. Set the
-option to `true` in a copy of the online preset when a consumer needs these
-columns.
+Scene generation and `convert()` include usable polygon footprints and
+normalize their rings to counterclockwise order in Scene axes. The builder
+marks an unusable footprint as unavailable and retains the tracked object.
 
 The builder retains lane primitives and skips area primitives and area-only
 segments. A primitive with an empty type is treated as a lane. The preferred
