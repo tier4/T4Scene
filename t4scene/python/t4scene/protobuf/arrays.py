@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ._generated import t4_scene_pb2 as pb
+from ._generated import t4scene_exchange_pb2 as pb
 from .fixed import FIXED, cast_numeric
 
 _DTYPES = {
@@ -67,7 +67,7 @@ _ANNOTATIONS = {
     "orientations": _spec(_F64, (None, 4)),
 }
 # The wire contract of every NumericArray and ArrayRows field, keyed by the
-# enclosing message. It mirrors the field comments in proto/t4_scene.proto;
+# enclosing message. It mirrors the field comments in proto/t4scene_exchange.proto;
 # writers cast losslessly to these dtypes and readers reject anything else.
 SPECS = {
     "T4Scene": {
@@ -80,12 +80,7 @@ SPECS = {
         "velocities_3d": _spec(_F64, (None, 3)),
         "accelerations_3d": _spec(_F64, (None, 3)),
         "angular_velocities_3d": _spec(_F64, (None, 3)),
-        "poses": _spec(_F64, (None, 3)),
-        "velocities": _spec(_F64, (None, 2)),
-        "accelerations": _spec(_F64, (None, 2)),
         "available": _spec("?", (None,), allow_mask=False),
-        "longitudinal_speeds": _spec(_F64, (None,)),
-        "angular_velocities": _spec(_F64, (None, 3)),
         "tire_steering_angles": _spec(_F64, (None,)),
         "steering_wheel_angles": _spec(_F64, (None,)),
         "turn_indicators": _spec(_I64, (None,)),

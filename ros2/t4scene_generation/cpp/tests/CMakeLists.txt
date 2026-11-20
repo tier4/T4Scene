@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.17)
 project(t4scene_generation_consumer LANGUAGES CXX)
 
-find_package(t4scene_generation CONFIG REQUIRED)
 find_package(rosbag2_cpp REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(t4scene_generation CONFIG REQUIRED)
 
 enable_testing()
 add_executable(generator_test generator_test.cpp)

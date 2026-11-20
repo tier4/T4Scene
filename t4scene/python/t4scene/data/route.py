@@ -7,7 +7,7 @@ from typing import Sequence
 import numpy as np
 
 from .array_ops import Array, array_mask, contains_tensor, is_tensor, to_numpy, validate_snapshot
-from .timestamps import validate_timestamp
+from .timestamps import optional_timestamp, validate_timestamp
 
 
 @dataclass(slots=True)
@@ -95,7 +95,7 @@ class RouteSequence:
                     )
                     snapshot.validate()
                     key = (
-                        None if snapshot.timestamp_ns is None else int(snapshot.timestamp_ns),
+                        optional_timestamp(snapshot.timestamp_ns, "route timestamp_ns"),
                         tuple(
                             (tuple(segment.lane_ids), segment.preferred_lane_id)
                             for segment in snapshot.segments

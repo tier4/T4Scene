@@ -60,6 +60,16 @@ time, and reason and keeps previously accepted observations. The bag reader
 also skips unreadable messages. It reports bag I/O errors and incompatible
 topic types to the caller.
 
+The live builder serializes access to its observation buffers. The caller
+supplies subscriptions and QoS. When a publisher uses transient-local
+durability for the route, request compatible QoS to receive the retained
+route on a late subscription.
+
+`open_bag()` retains the accepted observations from the configured topics
+in memory. File-compressed recordings also need temporary disk space for the
+decompressed files. On Linux this staging uses `TMPDIR` when set, and is
+removed when the read completes.
+
 ## Verify a recording
 
 The [standalone C++ consumer](cpp/tests/generator_test.cpp) and the

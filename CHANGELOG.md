@@ -19,3 +19,10 @@ compatibility.
   recording ranges.
 - Standalone C++ builds with `cmake -S t4scene` and Autoware workspace builds with
   `vcs import` and `colcon`.
+
+### Changed
+
+- The Protobuf package is now `t4scene` and the schema is
+  `t4scene_exchange.proto`. Existing binary payloads with the current field
+  layout remain readable. Regenerate bindings, rebuild consumers of generated
+  C++ types, and update any stored Protobuf type names or type URLs.

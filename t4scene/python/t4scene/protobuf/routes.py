@@ -3,7 +3,7 @@
 import numpy as np
 
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
-from t4scene.data.timestamps import validate_timestamp
+from t4scene.data.timestamps import optional_timestamp
 
 from .arrays import array_from_proto, array_to_proto, spec_for
 
@@ -16,9 +16,9 @@ def write_routes(routes, count, target):
     )
     for route in routes.rows:
         record = target.rows.add()
-        validate_timestamp(route.timestamp_ns, (), "route timestamp_ns")
-        if route.timestamp_ns is not None:
-            record.timestamp_ns = int(route.timestamp_ns)
+        timestamp_ns = optional_timestamp(route.timestamp_ns, "route timestamp_ns")
+        if timestamp_ns is not None:
+            record.timestamp_ns = timestamp_ns
         for segment in route.segments:
             if any(isinstance(lane_id, (bool, np.bool_)) for lane_id in segment.lane_ids):
                 raise ValueError("route lane IDs must be integers")

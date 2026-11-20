@@ -2,7 +2,6 @@ cmake_minimum_required(VERSION 3.17)
 project(t4scene_generation LANGUAGES CXX)
 
 find_package(ament_cmake REQUIRED)
-find_package(t4scene CONFIG REQUIRED)
 find_package(yaml-cpp REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(nav_msgs REQUIRED)
@@ -14,6 +13,8 @@ find_package(rclcpp REQUIRED)
 find_package(rosbag2_cpp REQUIRED)
 find_package(rosbag2_compression REQUIRED)
 find_package(rosbag2_storage REQUIRED)
+# Let Humble initialize its XML vendor before a maps-enabled SDK finds Lanelet2.
+find_package(t4scene CONFIG REQUIRED)
 
 add_library(t4scene_generation SHARED cpp/src/generator.cpp cpp/src/config.cpp cpp/src/bag.cpp cpp/src/observations.cpp)
 target_compile_features(t4scene_generation PUBLIC cxx_std_17)

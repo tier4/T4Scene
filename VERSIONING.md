@@ -1,11 +1,16 @@
 # Versioning and releases
 
-A release ties a Python wheel and a source commit to the same version. Python
-projects pin the package version. Autoware workspaces pin the commit behind
-the corresponding tag in their `.repos` file. For example, `t4scene==0.1.0`
-and the commit tagged `v0.1.0` identify the same release. The wheel is
-published on the GitHub Release, so install it from that release asset before
-pinning its version.
+A release ties a Python wheel and a source commit to the same version.
+Python projects pin the wheel from the project's GitHub Release or a
+trusted internal mirror. See [install in another project](t4scene/python/README.md#install-in-another-project)
+for direct dependencies and private assets. A bare `t4scene==0.1.0` pin
+asks the package resolver to use its configured index. Use that pin only
+when your resolver is configured to use an index that hosts your trusted
+copy of the release wheel.
+
+Autoware workspaces pin the commit behind the corresponding tag in their
+`.repos` file. For example, the `0.1.0` wheel and the commit tagged
+`v0.1.0` identify the same release.
 
 T4Scene uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 In the `0.x` series, use patches for compatible fixes and minor releases for

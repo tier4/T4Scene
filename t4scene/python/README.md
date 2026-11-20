@@ -49,10 +49,13 @@ print(frame.timestamp_ns, frame.ego_status.ego_velocity_3d.tolist())
 # 1000000000 [5.0, 0.0, 0.0]
 ```
 
-Call `scene.validate()` after editing public fields. Selecting a frame or a
-window checks the selected rows. An entirely masked goal or ego vector becomes
-`None` on a frame. A partly known vector retains its component mask. A window
-keeps only routes selected by its rows, and omits routes if all are missing.
+Call `scene.validate()` after editing public fields. `frame_at` and `slice_time`
+select existing records without revalidating them; validate explicitly before
+selection when inputs may be invalid. An entirely masked goal or ego vector
+becomes `None` on a frame. A partly known vector retains its component mask. A
+window keeps only routes selected by its rows, and omits routes if all are missing.
+Known planar goal components must be finite. When both heading components are
+known, the cosine and sine must have unit length together.
 NumPy time-column slices share storage and reject writes through the view.
 Treat shared sensor payloads and Torch views as read-only.
 
@@ -130,6 +133,13 @@ the callback. Dense Torch geometry retains its gradient graph. When combining
 masked NumPy observations with a Torch origin, supply a fixed origin.
 
 ## Install in another project
+
+For a release, use the tested wheel and checksum from the project's GitHub
+Release. If the asset is accessible to your package resolver, pin it as the
+direct dependency `t4scene @ WHEEL_URL`, replacing `WHEEL_URL` with the
+version-specific asset URL. For a private release, download the wheel with an
+authenticated client, verify its SHA-256 checksum, and install the local file.
+Teams can also mirror it in a trusted internal package index.
 
 To build a wheel, run `python -m pip install build` and `python -m build --wheel`
 at the repository root. Copy the resulting `.whl` from `dist/` and install it

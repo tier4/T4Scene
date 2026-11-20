@@ -12,8 +12,9 @@ using generation::SceneBuilder;
 namespace {
 template <class Msg> Msg decode(const py::bytes &data) {
   std::string bytes = data;
-  if (bytes.empty())
-    throw std::invalid_argument("empty serialized ROS message");
+  // CDR begins with four bytes of encapsulation metadata.
+  if (bytes.size() < 4)
+    throw std::invalid_argument("truncated CDR header");
   rclcpp::SerializedMessage buffer(bytes.size());
   auto &raw = buffer.get_rcl_serialized_message();
   std::memcpy(raw.buffer, bytes.data(), bytes.size());

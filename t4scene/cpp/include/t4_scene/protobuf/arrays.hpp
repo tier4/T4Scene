@@ -1,6 +1,6 @@
 #pragma once
 #include "t4_scene/array.hpp"
-#include "t4_scene/protobuf/t4_scene.pb.h"
+#include "t4_scene/protobuf/t4scene_exchange.pb.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace t4::scene::protobuf {
-namespace wire = t4::devkit::experimental::v1;
+namespace wire = ::t4scene;
 template <typename T> constexpr wire::NumericArray::DType dtype();
 #define T4_DTYPE(T, D)                                                         \
   template <> constexpr auto dtype<T>()->wire::NumericArray::DType {           \

@@ -1,5 +1,5 @@
 #pragma once
-#include "t4_scene/protobuf/t4_scene.pb.h"
+#include "t4_scene/protobuf/t4scene_exchange.pb.h"
 #include <stdexcept>
 #include <string>
 namespace t4::scene::protobuf {

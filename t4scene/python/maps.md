@@ -5,6 +5,11 @@ route names lane IDs and traffic light observations name regulatory element IDs.
 The Lanelet2 map connects those two sets of IDs. Install the `maps` extra to
 work with loaded geometry. See the [Python installation guide](README.md#install-the-sdk).
 
+The maps extra uses the `lanelet2` module provided by `simple-lanelet2`.
+If a sourced ROS installation exposes its own `lanelet2` first, use a
+separate SDK environment or process for map exchange. The ROS2 generator
+can still write Scenes that the SDK reads in that environment.
+
 ## Attach geometry and locate it in Scene coordinates
 
 The following steps use an existing `scene` and a `native_map` loaded by your

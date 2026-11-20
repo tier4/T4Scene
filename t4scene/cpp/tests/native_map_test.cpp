@@ -2,7 +2,7 @@
 #include <t4_scene/protobuf/maps.hpp>
 
 namespace codec = t4::scene::protobuf;
-namespace wire = t4::devkit::experimental::v1;
+namespace wire = ::t4scene;
 using namespace t4::scene;
 
 static void check_map_exchange(wire::MapResource::Encoding encoding) {

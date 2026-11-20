@@ -22,6 +22,7 @@ from .array_ops import (
     stack_optional,
     to_numpy,
     validate_origin,
+    validate_planar_goal_poses,
     validate_shape,
     validate_snapshot,
     validate_transform,
@@ -395,6 +396,7 @@ class T4Scene:
         validate_origin(self.global_origin)
         validate_transform(self.global_origin_3d, "global_origin_3d")
         validate_shape(self.goal_poses, (count, 4), "goal_poses")
+        validate_planar_goal_poses(self.goal_poses)
         validate_shape(self.goal_poses_3d, (count, 4, 4), "goal_poses_3d")
         validate_transforms(self.goal_poses_3d, "goal_poses_3d")
         if self.ego is not None:

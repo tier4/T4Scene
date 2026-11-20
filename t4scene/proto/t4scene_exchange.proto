@@ -1,7 +1,7 @@
-// Experimental public Scene exchange contract, not a dataset storage format.
+// Public Scene exchange contract.
 // See README.md for the wire contract.
 syntax = "proto3";
-package t4.devkit.experimental.v1;
+package t4scene;
 
 // Component timestamps identify the time represented by the accompanying data.
 // Raw samples use measurement time; interpolated or motion-compensated results
@@ -85,6 +85,9 @@ message EgoShape {
   optional double base_link_to_rear_axle = 5;
 }
 message EgoSequence {
+  reserved 1 to 3, 6, 7;
+  reserved "poses", "velocities", "accelerations", "longitudinal_speeds",
+      "angular_velocities";
   EgoShape shape = 4;
   NumericArray available = 5; // bool [T], no masked elements; absent means every time present.
   NumericArray tire_steering_angles = 8; // float64 [T], rad.
@@ -203,6 +206,7 @@ message MapResource {
   Projection projection = 4; // Required explicit coordinate interpretation.
 }
 message MapReference {
+  reserved 6;
   string sha256 = 1; // Must resolve in a caller-owned resource store.
   optional string map_id = 2; // Source provenance, e.g. original OSM + projection hash.
   Pose2D global_origin = 3; // Map-to-world registration, not part of geometry bytes.

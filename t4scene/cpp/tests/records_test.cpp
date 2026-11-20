@@ -242,6 +242,26 @@ void validation_distinguishes_invalid_missing_and_empty() {
                                   {2});
   rejects<std::invalid_argument>([&] { scene.validate(); });
 }
+
+void planar_goals_require_finite_values_and_unit_headings() {
+  auto scene = make_scene();
+  const auto nan = std::numeric_limits<double>::quiet_NaN();
+  scene.goal_poses = Array<double>::from_values(
+      {1, 2, 0.6, 0.8, nan, 2, 0.5, nan, nan, nan, nan, nan}, {3, 4});
+  scene.goal_poses->set_mask({0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 1});
+  scene.validate();
+  {
+    const auto partial = scene.frame_at(1).goal_pose;
+    check(partial && partial->masked(3), "keep partial goal masks");
+  }
+  check(!scene.frame_at(2).goal_pose, "fully masked goal is unavailable");
+
+  scene.goal_poses->set(2, 0.7);
+  rejects<std::invalid_argument>([&] { scene.validate(); });
+  scene.goal_poses->set(2, 0.6);
+  scene.goal_poses->set(6, nan);
+  rejects<std::invalid_argument>([&] { scene.validate(); });
+}
 } // namespace
 
 int main() {
@@ -253,6 +273,7 @@ int main() {
     slice_model_data_callback();
     spatial_origin_defaults_to_current_ego();
     validation_distinguishes_invalid_missing_and_empty();
+    planar_goals_require_finite_values_and_unit_headings();
     std::cout
         << "Native data ownership, selection and validation scenarios passed\n";
     return 0;

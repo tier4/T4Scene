@@ -21,7 +21,7 @@ from nav_msgs.msg import Odometry
 from rclpy.serialization import serialize_message
 import rosbag2_py
 
-from t4scene_generation import SceneBuilder
+from t4scene_generation import SceneBuilder, _native
 
 
 CONFIGS = Path(get_package_share_directory("t4scene_generation")) / "configs"
@@ -67,6 +67,12 @@ def test_monotonic_odometry_warns_after_pruning_the_buffer(capfd):
 
 
 class InstalledGenerationTest(unittest.TestCase):
+    def test_native_binding_checks_cdr_header_length(self):
+        builder = _native.Builder(CONFIGS / "online.yaml")
+        for size in range(4):
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, "truncated CDR"):
+                builder.ingest_odometry(bytes(size), 0)
+
     def test_unconfigured_input_is_discarded(self):
         builder = SceneBuilder(CONFIGS / "online.yaml")
         self.assertTrue(builder.topic("odometry"))

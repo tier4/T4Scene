@@ -2,8 +2,8 @@ find_package(Protobuf REQUIRED)
 
 set(t4scene_schema_dir "${CMAKE_CURRENT_SOURCE_DIR}/../proto")
 set(t4scene_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/t4_scene/protobuf")
-set(schema_file "${t4scene_schema_dir}/t4_scene.proto")
-set(output "${t4scene_generated_dir}/t4_scene.pb")
+set(schema_file "${t4scene_schema_dir}/t4scene_exchange.proto")
+set(output "${t4scene_generated_dir}/t4scene_exchange.pb")
 add_custom_command(
   OUTPUT "${output}.cc" "${output}.h"
   COMMAND ${CMAKE_COMMAND} -E make_directory "${t4scene_generated_dir}"
@@ -12,7 +12,7 @@ add_custom_command(
   DEPENDS "${schema_file}"
   VERBATIM)
 
-# Protobuf registers t4_scene.proto once per process. A shared library lets
+# Protobuf registers the exchange schema once per process. A shared library lets
 # every module in a process use that single registration.
 add_library(t4scene_protobuf SHARED "${output}.cc")
 add_library(t4scene::protobuf ALIAS t4scene_protobuf)

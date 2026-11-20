@@ -11,7 +11,7 @@ from t4scene.data.array_ops import contains_tensor, to_numpy
 from t4scene.data.map import MapData, MapReference
 from t4scene.protobuf._lanelet import load_osm, osm_bytes
 
-from ._generated import t4_scene_pb2 as pb
+from ._generated import t4scene_exchange_pb2 as pb
 from .arrays import read_numeric, write_numeric
 
 if TYPE_CHECKING:

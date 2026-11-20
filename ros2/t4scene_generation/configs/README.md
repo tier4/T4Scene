@@ -146,6 +146,13 @@ presets select 9.9 s at a 10.0 s anchor. The training preset can still use the
 10.1 s measurement in future rows. `sorted` also lets training retain late
 observations measured at or before the anchor.
 
+On topics with interleaved publishers, the online preset can drop a message
+whose stamp is older than a message already accepted for that input. This
+includes traffic-light observations. The offline presets use sorted
+measurements and may select different observations for the same grid rows.
+The shipped online preset has no acceleration input. Bind acceleration and
+declare its axes in your profile when the online consumer needs it.
+
 ## Resample each input
 
 The builder selects from eligible measurements for each row. Odometry,

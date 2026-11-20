@@ -88,7 +88,7 @@ cmake --build build
 ```
 
 Expected output is `1000000000 ns, 5 m/s`. The file `drive-01.pb` is in the
-working directory. To read it back, parse a `t4::devkit::experimental::v1::T4Scene`
+working directory. To read it back, parse a `t4scene::T4Scene`
 with `ParseFromIstream`, check the returned boolean, then call
 `t4::scene::protobuf::from_proto(message)`. For a complete reader, see the
 [installed C++ exchange example](../tests/scene_exchange.cpp).
@@ -149,7 +149,7 @@ Back at the repository root, build the tests as a consumer of the installed SDK:
 ```bash
 cmake -S t4scene/cpp/tests -B build-cpp-tests -DCMAKE_PREFIX_PATH="$T4SCENE_PREFIX"
 cmake --build build-cpp-tests --parallel
-ctest --test-dir build-cpp-tests --output-on-failure
+(cd build-cpp-tests && ctest --output-on-failure)
 ```
 
 Map cases run when the map target is installed. For xtensor

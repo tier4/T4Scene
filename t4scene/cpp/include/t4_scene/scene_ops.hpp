@@ -386,6 +386,17 @@ inline void check_pose(const double *m, const Array<double> *column = nullptr,
                      m[2] * (m[4] * m[9] - m[5] * m[8]);
   require(close(det, 1), "rotation must be right-handed");
 }
+inline void check_planar_goal_poses(const Array<double> &poses) {
+  for (std::size_t i = 0; i < poses.size(); i += 4) {
+    for (std::size_t j = 0; j < 4; ++j)
+      if (const auto value = poses.get(i + j))
+        require(std::isfinite(*value),
+                "goal_poses must contain finite values or masks");
+    const auto cosine = poses.get(i + 2), sine = poses.get(i + 3);
+    require(!cosine || !sine || close(std::hypot(*cosine, *sine), 1, 1e-8),
+            "goal_poses must contain unit cos/sin headings where known");
+  }
+}
 inline void check_registration(const std::optional<Pose2D> &planar,
                                const std::optional<Transform3D> &spatial) {
   if (planar) {
@@ -485,6 +496,8 @@ inline void T4Scene::validate() const {
   check_column(goal_poses_3d, count, {4, 4});
   normalized_tags(scene_metadata.tags);
   check_registration(global_origin, global_origin_3d);
+  if (goal_poses)
+    check_planar_goal_poses(*goal_poses);
   if (goal_poses_3d)
     for (std::size_t i = 0; i < count; ++i)
       check_pose(goal_poses_3d->data() + 16 * i, &*goal_poses_3d, 16 * i);

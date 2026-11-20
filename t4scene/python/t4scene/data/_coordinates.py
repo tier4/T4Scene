@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from .array_ops import is_tensor, torch
+from .array_ops import is_tensor, to_numpy, torch
 from .ego import planar_pose
 
 
@@ -30,7 +30,7 @@ def _paired(left, right):
         # live graph cannot cross into NumPy implicitly.
         if tensor.requires_grad:
             raise ValueError("masked NumPy geometry requires a fixed origin")
-        return tuple(v.detach().cpu().numpy() if is_tensor(v) else v for v in (left, right))
+        return tuple(to_numpy(v, copy_arrays=False) for v in (left, right))
     dtype = tensor.dtype if tensor.is_floating_point() else torch.float64
     return tuple(torch.as_tensor(v, dtype=dtype, device=tensor.device) for v in (left, right))
 
@@ -50,6 +50,11 @@ def _join(*parts):
         return torch.cat(parts, dim=-1)
     cat = np.ma.concatenate if any(np.ma.isMaskedArray(v) for v in parts) else np.concatenate
     return cat(parts, axis=-1)
+
+
+def _transform_xy(values, transform, *, point):
+    xy = _linear(values[..., :2], transform[:2, :2])
+    return xy + transform[:2, 3] if point else xy
 
 
 def _planar_matrix(pose):
@@ -94,6 +99,8 @@ class _PlanarChange:
         ops = torch if is_tensor(origin) else np
         if not ops.isfinite(origin).all():
             raise ValueError("origin must contain finite x, y and yaw")
+        self.origin = origin
+        self._double_precision = None
         x, y, self.yaw = origin
         c, s = ops.cos(self.yaw), ops.sin(self.yaw)
         self.to_old = _planar_matrix((x, y, c, s))
@@ -103,19 +110,41 @@ class _PlanarChange:
         z = b * 0
         self.quaternion = _matrix((a, b, z, z), (-b, a, z, z), (z, z, a, -b), (z, z, b, a))
 
+    def for_field(self, values):
+        # Form the transform at double precision before applying it to a
+        # double-precision field. Widening the finished matrix would retain
+        # rounding in the rotated origin, which can be large in map axes.
+        if not is_tensor(self.origin) or self.origin.dtype == torch.float64:
+            return self
+        dtype = getattr(values, "dtype", None)
+        if dtype != np.float64 and dtype != torch.float64:
+            return self
+        if self._double_precision is None:
+            self._double_precision = _PlanarChange(self.origin.to(dtype=torch.float64))
+        return self._double_precision
+
     def xy(self, values, *, point=False):
         if values is None:
             return None
-        values, transform = _paired(values, self.to_new)
-        xy = _linear(values[..., :2], transform[:2, :2])
-        if point:
-            xy = xy + transform[:2, 3]
+        values, transform = _paired(values, self.for_field(values).to_new)
+        xy = _transform_xy(values, transform, point=point)
         return _join(xy, values[..., 2:])
+
+    def planar_poses(self, values):
+        if values is None:
+            return None
+        # Select a backend and dtype for the entire field. A mask confined to
+        # position or heading still requires a NumPy result for both halves.
+        values, transform = _paired(values, self.for_field(values).to_new)
+        return _join(
+            _transform_xy(values[..., :2], transform, point=True),
+            _transform_xy(values[..., 2:], transform, point=False),
+        )
 
     def poses(self, values):
         if values is None:
             return None
-        result = _linear(values.swapaxes(-1, -2), self.to_new).swapaxes(-1, -2)
+        result = _linear(values.swapaxes(-1, -2), self.for_field(values).to_new).swapaxes(-1, -2)
         if np.ma.isMaskedArray(result):
             # The data contract represents an unknown rotation as one missing block.
             rotation = result.mask[..., :3, :3]
@@ -125,7 +154,7 @@ class _PlanarChange:
     def objects(self, group):
         headings = group.headings
         if headings is not None:
-            headings, yaw = _paired(headings, self.yaw)
+            headings, yaw = _paired(headings, self.for_field(headings).yaw)
             headings = (headings - yaw + np.pi) % (2 * np.pi) - np.pi
         changes = dict(
             positions=self.xy(group.positions, point=True),
@@ -134,7 +163,7 @@ class _PlanarChange:
             accelerations=self.xy(group.accelerations),
             orientations=None
             if group.orientations is None
-            else _linear(group.orientations, self.quaternion),
+            else _linear(group.orientations, self.for_field(group.orientations).quaternion),
         )
         if hasattr(group, "vertices"):
             changes["vertices"] = self.xy(group.vertices, point=True)
@@ -169,17 +198,15 @@ def reanchor(scene, origin, reanchor_model_data):
     if annotations is not None:
         groups = {name: change.objects(group) for name, group in annotations.values.iter_groups()}
         annotations = replace(annotations, values=replace(annotations.values, **groups))
-    goal = scene.goal_poses
-    if goal is not None:
-        goal = _join(change.xy(goal[..., :2], point=True), change.xy(goal[..., 2:]))
+    goal = change.planar_poses(scene.goal_poses)
     reg = scene.global_origin
     if reg is not None:
-        old, new = _paired(_planar_matrix(reg), change.to_old)
+        old, new = _paired(_planar_matrix(reg), change.for_field(reg).to_old)
         result = old @ new
         reg = _stack(result[0, 3], result[1, 3], result[0, 0], result[1, 0])
     reg3 = scene.global_origin_3d
     if reg3 is not None:
-        old, new = _paired(reg3, change.to_old)
+        old, new = _paired(reg3, change.for_field(reg3).to_old)
         reg3 = old @ new
     if model_data:
         model_data = reanchor_model_data(model_data, change.to_new)

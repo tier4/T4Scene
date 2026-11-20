@@ -22,6 +22,14 @@ def validate_timestamp(value, shape: tuple[int, ...], name: str) -> None:
         raise ValueError(f"{name} must contain signed integer nanoseconds")
 
 
+def optional_timestamp(value, name: str) -> int | None:
+    """Return one known timestamp, mapping a masked scalar to field absence."""
+    validate_timestamp(value, (), name)
+    if value is None or array_mask(value).any():
+        return None
+    return int(value)
+
+
 def validate_current_index(current_index, row_count: int) -> None:
     if (
         isinstance(current_index, (bool, np.bool_))

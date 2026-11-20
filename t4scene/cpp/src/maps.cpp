@@ -19,7 +19,7 @@
 #include <unistd.h>
 
 namespace t4::scene::protobuf {
-namespace pb = t4::devkit::experimental::v1;
+namespace pb = ::t4scene;
 namespace pt = boost::property_tree;
 namespace {
 struct TemporaryMapFile {

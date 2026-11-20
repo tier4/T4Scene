@@ -91,7 +91,7 @@ auto restored = codec::from_proto(message, receiver);
 
 The default encoding is OSM for C++/Python exchange. For C++ workers with
 compatible Lanelet2 and Boost versions, pass
-`t4::devkit::experimental::v1::MapResource::LANELET2_BIN` to the sender’s constructor.
+`t4scene::MapResource::LANELET2_BIN` to the sender’s constructor.
 The receiver reads the encoding from the resource. Both endpoints need support
 for the map's regulatory element types.
 
