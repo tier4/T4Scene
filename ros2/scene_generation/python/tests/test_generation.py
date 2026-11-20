@@ -1,0 +1,448 @@
+"""Consume the installed generator using ROS messages and a recorded CDR stream."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from ament_index_python.packages import get_package_share_directory
+from autoware_vehicle_msgs.msg import SteeringReport, TurnIndicatorsReport
+from autoware_perception_msgs.msg import (
+    ObjectClassification,
+    TrackedObjects,
+    TrackedObject,
+    TrafficLightGroupArray,
+    TrafficLightGroup,
+    TrafficLightElement,
+)
+from autoware_planning_msgs.msg import LaneletRoute, LaneletSegment, LaneletPrimitive
+from geometry_msgs.msg import AccelWithCovarianceStamped
+from nav_msgs.msg import Odometry
+from rclpy.serialization import serialize_message
+import rosbag2_py
+
+from t4scene_scene_generation import SceneBuilder
+
+
+CONFIGS = Path(get_package_share_directory("t4scene_scene_generation")) / "configs"
+STEP = 100_000_000
+
+
+def odometry(index):
+    msg = Odometry()
+    msg.header.frame_id = "map"
+    msg.child_frame_id = "base_link"
+    msg.header.stamp.sec, msg.header.stamp.nanosec = divmod(index * STEP, 10**9)
+    msg.pose.pose.orientation.w = 1.0
+    msg.pose.pose.position.x = float(index)
+    return msg
+
+
+class InstalledGenerationTest(unittest.TestCase):
+    def test_custom_grid(self):
+        template = (CONFIGS / "online.yaml").read_text()
+        with TemporaryDirectory() as directory:
+            config = Path(directory) / "custom.yaml"
+            config.write_text(template.replace("history_steps: 36", "history_steps: 0"))
+            builder = SceneBuilder(config)
+            builder.ingest(odometry(2), 2 * STEP)
+            times = builder.build_latest_window("single").timestamps_ns
+            self.assertEqual(times.tolist(), [2 * STEP])
+            for original, invalid in (
+                ("interval_ns: 100000000", "interval_ns: 0"),
+                ("history_steps: 36", "history_steps: -1"),
+                ("history_steps: 36", "history_steps: 4294967296"),
+                ("future_steps: 0", "future_steps: 0, future_steps: 3"),
+                ("mode: window", "mode: range"),
+            ):
+                with self.subTest(invalid=invalid):
+                    config.write_text(template.replace(original, invalid))
+                    with self.assertRaises(ValueError):
+                        SceneBuilder(config)
+
+    def test_window_presets_interpolate_observed_history(self):
+        for preset in ("online.yaml", "window.yaml"):
+            with self.subTest(preset=preset):
+                builder = SceneBuilder(CONFIGS / preset)
+                for index, angle in ((10, 0.0), (14, 0.5)):
+                    motion = odometry(index)
+                    steer = SteeringReport(steering_tire_angle=angle)
+                    steer.stamp = motion.header.stamp
+                    builder.ingest(motion, index * STEP)
+                    builder.ingest(steer, index * STEP)
+                scene = builder.build_latest_window("observed")
+                before_first = scene.current_index - 5
+                self.assertTrue(scene.ego.tire_steering_angles.mask[before_first])
+                self.assertTrue(scene.ego.tire_steering_timestamps_ns.mask[before_first])
+                after_last = builder.build_window(16 * STEP, "held")
+                held = after_last.current_index
+                self.assertAlmostEqual(float(after_last.ego.tire_steering_angles[held]), 0.5)
+                self.assertEqual(int(after_last.ego.tire_steering_timestamps_ns[held]), 14 * STEP)
+                row = scene.current_index - 2
+                self.assertEqual(int(scene.timestamps_ns[row]), 12 * STEP)
+                self.assertAlmostEqual(float(scene.ego.poses_3d[row, 0, 3]), 12.0)
+                self.assertAlmostEqual(float(scene.ego.tire_steering_angles[row]), 0.25)
+                self.assertEqual(int(scene.ego.tire_steering_timestamps_ns[row]), 12 * STEP)
+
+    def test_window_anchor_visibility_and_late_arrivals(self):
+        for preset in ("online", "window"):
+            with self.subTest(preset=preset):
+                builder = SceneBuilder(CONFIGS / f"{preset}.yaml")
+                for index in (9, 11):
+                    builder.ingest(odometry(index), index * STEP)
+                anchor = 10 * STEP
+                scene = builder.build_window(anchor, "anchor")
+                row = scene.current_index
+                self.assertEqual(int(scene.ego.odometry_timestamps_ns[row]), 9 * STEP)
+                self.assertEqual(float(scene.ego.poses_3d[row, 0, 3]), 9.0)
+                self.assertTrue(scene.ego.odometry_timestamps_ns.mask[row - 2])
+                if preset == "window":
+                    self.assertEqual(int(scene.ego.odometry_timestamps_ns[row + 1]), 11 * STEP)
+
+                accepted = builder.ingest(odometry(10), 12 * STEP)
+                self.assertEqual(accepted, preset == "window")
+                rebuilt = builder.build_window(anchor, "late")
+                expected_stamp = anchor if accepted else 9 * STEP
+                self.assertEqual(int(rebuilt.ego.odometry_timestamps_ns[row]), expected_stamp)
+
+    def test_window_acceleration_holds_only_fresh_previous_measurements(self):
+        builder = SceneBuilder(CONFIGS / "window.yaml")
+        for index, value in ((9, 2.0), (11, 4.0)):
+            msg = AccelWithCovarianceStamped()
+            msg.header.frame_id = "map"
+            msg.header.stamp = odometry(index).header.stamp
+            msg.accel.accel.linear.x = value
+            self.assertTrue(builder.ingest(msg, index * STEP))
+
+        scene = builder.build_window(10 * STEP, "decision")
+        row = scene.current_index
+        stamps = scene.ego.acceleration_timestamps_ns
+        self.assertTrue(stamps.mask[row - 2])
+        self.assertEqual(int(stamps[row]), 9 * STEP)
+        self.assertEqual(float(scene.ego.accelerations_3d[row, 0]), 2.0)
+        self.assertEqual(int(stamps[row + 1]), 11 * STEP)
+
+        scene = builder.build_window(13 * STEP, "hold-limit")
+        row = scene.current_index
+        self.assertEqual(int(scene.ego.acceleration_timestamps_ns[row]), 11 * STEP)
+        self.assertEqual(float(scene.ego.accelerations_3d[row, 0]), 4.0)
+        self.assertEqual(int(scene.ego.acceleration_timestamps_ns[row - 3]), 10 * STEP)
+        self.assertEqual(float(scene.ego.accelerations_3d[row - 3, 0]), 3.0)
+        self.assertTrue(scene.ego.acceleration_timestamps_ns.mask[row + 1])
+        self.assertTrue(scene.ego.accelerations_3d.mask[row + 1].all())
+
+    def test_live_window(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        for index in range(37):
+            self.assertTrue(builder.ingest(odometry(index), index * STEP))
+        steer = SteeringReport(steering_tire_angle=0.5)
+        steer.stamp.sec, steer.stamp.nanosec = divmod(36 * STEP, 10**9)
+        self.assertTrue(builder.ingest(steer, 36 * STEP + 1))
+        window = builder.build_latest_window("live")
+        self.assertEqual((len(window.timestamps_ns), window.current_index), (37, 36))
+        self.assertEqual(window.current_frame.ego_status.tire_steering_angle, 0.5)
+        window.validate()
+        replay = builder.build_window(36 * STEP, "live", received_through_ns=36 * STEP)
+        self.assertIsNone(replay.current_frame.ego_status.tire_steering_angle)
+
+    def test_discrete_streams_and_acceleration(self):
+        builder = SceneBuilder(CONFIGS / "range.yaml")
+        motion = odometry(0)
+        motion.pose.pose.orientation.z = 2**-0.5
+        motion.pose.pose.orientation.w = 2**-0.5
+        accel = AccelWithCovarianceStamped()
+        accel.header.frame_id = "base_link"
+        accel.accel.accel.linear.x = 2.0
+        turn = TurnIndicatorsReport(report=TurnIndicatorsReport.ENABLE_LEFT)
+        obj = TrackedObject()
+        obj.shape.dimensions.x = 4.0
+        obj.shape.dimensions.y = 2.0
+        obj.shape.dimensions.z = 1.0
+        obj.kinematics.pose_with_covariance.pose.orientation.w = 1.0
+        uncertain = TrackedObject(
+            classification=[
+                ObjectClassification(label=ObjectClassification.CAR, probability=float("nan")),
+            ]
+        )
+        uncertain.object_id.uuid[0] = 1
+        objects = TrackedObjects(objects=[obj, uncertain])
+        objects.header.frame_id = "map"
+        lights = TrafficLightGroupArray(
+            traffic_light_groups=[
+                TrafficLightGroup(
+                    traffic_light_group_id=17,
+                    elements=[TrafficLightElement(color=3, shape=1, status=2, confidence=0.75)],
+                )
+            ]
+        )
+        lane = LaneletPrimitive(id=42, primitive_type="lane")
+        route = LaneletRoute(segments=[LaneletSegment(preferred_primitive=lane, primitives=[lane])])
+        route.header.frame_id = "map"
+        route.goal_pose.orientation.w = 1.0
+        route.goal_pose.position.x = 9.0
+        empty = TrackedObjects()
+        empty.header.frame_id = "map"
+        empty.header.stamp.nanosec = STEP
+        observations = [
+            ("odometry", motion, 0),
+            ("acceleration", accel, 1),
+            ("indicator", turn, 2),
+            ("annotations", objects, 2),
+            ("traffic_lights", lights, 2),
+            ("route", route, 2),
+            ("steering", SteeringReport(steering_tire_angle=0.5), 2),
+            ("annotations", empty, STEP),
+            ("odometry", odometry(4), 4 * STEP),
+        ]
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "all_inputs"
+            writer = rosbag2_py.SequentialWriter()
+            writer.open(
+                rosbag2_py.StorageOptions(uri=str(path), storage_id="sqlite3"),
+                rosbag2_py.ConverterOptions("", ""),
+            )
+            topics = set()
+            for component, msg, received_ns in observations:
+                topic = builder.topic(component)
+                if topic not in topics:
+                    ros_type = type(msg).__module__.split(".")[0] + "/msg/" + type(msg).__name__
+                    writer.create_topic(
+                        rosbag2_py.TopicMetadata(
+                            name=topic, type=ros_type, serialization_format="cdr"
+                        )
+                    )
+                    topics.add(topic)
+                writer.write(topic, serialize_message(msg), received_ns)
+                self.assertTrue(builder.ingest(msg, received_ns))
+                row = builder.convert(msg)
+                if msg is objects:
+                    self.assertEqual(row.current_frame.annotations.boxes.labels.tolist(), [0, 0])
+                stamp = msg.header.stamp if hasattr(msg, "header") else msg.stamp
+                self.assertEqual(row.timestamps_ns.tolist(), [stamp.sec * 10**9 + stamp.nanosec])
+            del writer
+            scene = builder.build_range("sample")
+            replay = SceneBuilder.open_bag(path, CONFIGS / "range.yaml")
+            self.assertEqual(scene.to_proto(), replay.build_range("sample").to_proto())
+        # Row 1 is observed and empty, while row 4 has no fresh batch.
+        self.assertEqual(scene.annotations.available.tolist(), [True, True, True, True, False])
+        self.assertEqual(scene.annotations.box_offsets.tolist(), [0, 2, 2, 2, 2, 2])
+        self.assertEqual(scene.annotations.values.boxes.labels.tolist(), [0, 0])
+        self.assertEqual(
+            scene.annotations.values.boxes.dimensions.tolist(), [[2.0, 4.0, 1.0], [0.0, 0.0, 0.0]]
+        )
+        self.assertEqual(scene.traffic_lights.values.group_ids.tolist(), [17, 17, 17])
+        self.assertEqual(scene.traffic_lights.values.element_colors.tolist(), [3, 3, 3])
+        self.assertEqual(scene.routes.indices.tolist(), [0] * 5)
+        self.assertEqual(scene.routes.rows[0].segments[0].preferred_lane_id, 42)
+        self.assertEqual(float(scene.goal_poses_3d[4, 0, 3]), 9.0)
+        self.assertEqual(int(scene.ego.turn_indicators[0]), 2)
+        self.assertEqual(scene.ego.acceleration_timestamps_ns.tolist(), [0, 0, 0, None, None])
+        for row in range(3):
+            self.assertAlmostEqual(float(scene.ego.accelerations_3d[row, 1]), 2.0)
+        self.assertTrue(scene.ego.accelerations_3d.mask[3:].all())
+
+    def test_training_window_centers(self):
+        builder = SceneBuilder(CONFIGS / "window.yaml")
+        for i in (0, 1, 4, 7):
+            builder.ingest(odometry(i), i * STEP)
+        self.assertEqual(builder.window_anchors(2 * STEP), [0, STEP, 4 * STEP])
+        from t4scene import SceneMetadata
+
+        meta = SceneMetadata("train", recording_id="bag-1", tags=("weather:rain",))
+        scene = builder.build_window(STEP, meta)
+        self.assertEqual(scene.scene_metadata, meta)
+        self.assertEqual((len(scene.timestamps_ns), scene.current_index), (117, 36))
+        scene.validate()
+
+    def test_bad_observations_do_not_replace_valid_route(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        self.assertTrue(builder.ingest(odometry(0), 0))
+        lane = LaneletPrimitive(id=42, primitive_type="lane")
+        route = LaneletRoute(segments=[LaneletSegment(preferred_primitive=lane, primitives=[lane])])
+        route.header.frame_id = "map"
+        route.goal_pose.orientation.w = 1.0
+        self.assertTrue(builder.ingest(route, 0))
+
+        route.header.stamp.nanosec = STEP
+        route.segments[0].primitives[0].primitive_type = ""
+        self.assertFalse(builder.ingest(route, STEP))
+        with self.assertRaisesRegex(ValueError, "explicit lane or area"):
+            builder.convert(route)
+
+        obj = TrackedObject()
+        obj.shape.type = 9
+        objects = TrackedObjects(objects=[obj])
+        objects.header.frame_id = "map"
+        self.assertFalse(builder.ingest(objects, STEP))
+        self.assertTrue(builder.ingest(odometry(2), 2 * STEP))
+        scene = builder.build_latest_window("valid")
+        self.assertEqual(scene.current_frame.route.segments[0].preferred_lane_id, 42)
+        self.assertIsNone(scene.current_frame.annotations)
+
+    def test_object_orientation_uses_the_reported_quaternion(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        obj = TrackedObject()
+        k = obj.kinematics
+        q = k.pose_with_covariance.pose.orientation
+        q.z = 1.0
+        q.w = 0.0
+        k.twist_with_covariance.twist.linear.x = 5.0
+        k.acceleration_with_covariance.accel.linear.x = 2.0
+        obj.shape.dimensions.x = 4.0
+        msg = TrackedObjects(objects=[obj])
+        msg.header.frame_id = "map"
+
+        for availability in (k.UNAVAILABLE, k.SIGN_UNKNOWN, k.AVAILABLE, 255):
+            k.orientation_availability = availability
+            boxes = builder.convert(msg).current_frame.annotations.boxes
+            self.assertEqual(boxes.orientations.tolist(), [[0.0, 0.0, 1.0, 0.0]])
+            self.assertAlmostEqual(float(boxes.velocities[0, 0]), -5.0)
+            self.assertAlmostEqual(float(boxes.accelerations[0, 0]), -2.0)
+
+        for invalid_z in (0.0, float("nan"), 2.0):
+            q.z = invalid_z
+            boxes = builder.convert(msg).current_frame.annotations.boxes
+            self.assertEqual(float(boxes.dimensions[0, 1]), 4.0)
+            for field in (
+                boxes.headings,
+                boxes.orientations,
+                boxes.velocities,
+                boxes.accelerations,
+            ):
+                self.assertTrue(field.mask.all())
+
+    def test_classification_uses_finite_scores_and_preserves_objects(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        car = ObjectClassification.CAR
+        pedestrian = ObjectClassification.PEDESTRIAN
+        scores = [
+            [(pedestrian, float("nan")), (car, 0.8), (pedestrian, 0.8)],
+            [(car, float("inf")), (pedestrian, 0.0)],
+            [(255, 0.8), (car, 0.4)],
+            [(255, 0.0), (car, 0.4)],
+        ]
+        objects = []
+        for index, classifications in enumerate(scores):
+            obj = TrackedObject(
+                classification=[
+                    ObjectClassification(label=label, probability=score)
+                    for label, score in classifications
+                ]
+            )
+            obj.object_id.uuid[0] = index
+            objects.append(obj)
+        msg = TrackedObjects(objects=objects)
+        msg.header.frame_id = "map"
+        self.assertTrue(builder.ingest(odometry(0), 0))
+        self.assertTrue(builder.ingest(msg, 0))
+        for scene in (builder.convert(msg), builder.build_latest_window("categories")):
+            self.assertEqual(scene.current_frame.annotations.boxes.labels.tolist(), [2, 7, 0, 2])
+
+    def test_nonfinite_motion_masks_only_the_affected_object_field(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        objects = [TrackedObject() for _ in range(3)]
+        for index, obj in enumerate(objects):
+            obj.object_id.uuid[0] = index
+            obj.shape.dimensions.x = 4.0
+            obj.kinematics.pose_with_covariance.pose.position.x = float(index)
+            obj.kinematics.pose_with_covariance.pose.orientation.w = 1.0
+            obj.kinematics.twist_with_covariance.twist.linear.x = 5.0
+            obj.kinematics.acceleration_with_covariance.accel.linear.x = 2.0
+        objects[1].kinematics.twist_with_covariance.twist.linear.x = float("nan")
+        objects[2].kinematics.acceleration_with_covariance.accel.linear.x = float("inf")
+        msg = TrackedObjects(objects=objects)
+        msg.header.frame_id = "map"
+
+        self.assertTrue(builder.ingest(odometry(0), 0))
+        self.assertTrue(builder.ingest(msg, 0))
+        for scene in (builder.convert(msg), builder.build_latest_window("partial-motion")):
+            boxes = scene.current_frame.annotations.boxes
+            self.assertEqual(boxes.positions[:, 0].tolist(), [0.0, 1.0, 2.0])
+            self.assertEqual(boxes.dimensions[:, 1].tolist(), [4.0] * 3)
+            self.assertEqual(boxes.orientations.tolist(), [[0.0, 0.0, 0.0, 1.0]] * 3)
+            self.assertEqual(boxes.velocities.tolist(), [[5.0, 0.0], [None, None], [5.0, 0.0]])
+            self.assertEqual(boxes.accelerations.tolist(), [[2.0, 0.0], [2.0, 0.0], [None, None]])
+
+    def test_cylinder_dimensions_follow_box_column_order(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        obj = TrackedObject()
+        obj.shape.type = obj.shape.CYLINDER
+        obj.shape.dimensions.x = 0.6
+        obj.shape.dimensions.y = 0.9
+        obj.shape.dimensions.z = 1.8
+        msg = TrackedObjects(objects=[obj])
+        msg.header.frame_id = "map"
+
+        self.assertTrue(builder.ingest(odometry(0), 0))
+        self.assertTrue(builder.ingest(msg, 0))
+        for scene in (builder.convert(msg), builder.build_latest_window("cylinder")):
+            cylinder = scene.current_frame.annotations.cylinders
+            self.assertEqual(cylinder.dimensions.tolist(), [[0.9, 0.6, 1.8]])
+
+        obj.shape.dimensions.y = float("nan")
+        cylinder = builder.convert(msg).current_frame.annotations.cylinders
+        self.assertEqual(cylinder.dimensions.tolist(), [[None, 0.6, 1.8]])
+
+    def test_polygon_uses_height_from_shape_dimensions(self):
+        from geometry_msgs.msg import Point32
+
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        obj = TrackedObject()
+        obj.kinematics.orientation_availability = obj.kinematics.AVAILABLE
+        obj.shape.type = obj.shape.POLYGON
+        obj.shape.dimensions.x = float("nan")
+        obj.shape.dimensions.y = float("nan")
+        obj.shape.dimensions.z = 2.0
+        obj.shape.footprint.points = [
+            Point32(x=0.0, y=0.0),
+            Point32(x=1.0, y=0.0),
+            Point32(x=0.0, y=1.0),
+        ]
+        msg = TrackedObjects(objects=[obj])
+        msg.header.frame_id = "map"
+        self.assertTrue(builder.ingest(odometry(0), 0))
+        self.assertTrue(builder.ingest(msg, 0))
+        scene = builder.build_latest_window("polygon")
+        polygons = scene.current_frame.annotations.polygons
+        self.assertTrue(polygons.footprint_available[0])
+        self.assertEqual(float(polygons.heights[0]), 2.0)
+
+    def test_recording_without_steering(self):
+        with TemporaryDirectory() as directory:
+            bag = Path(directory) / "recording"
+            writer = rosbag2_py.SequentialWriter()
+            writer.open(
+                rosbag2_py.StorageOptions(uri=str(bag), storage_id="sqlite3"),
+                rosbag2_py.ConverterOptions("", ""),
+            )
+            topic = "/localization/kinematic_state"
+            writer.create_topic(
+                rosbag2_py.TopicMetadata(
+                    name=topic, type="nav_msgs/msg/Odometry", serialization_format="cdr"
+                )
+            )
+            writer.write(topic, serialize_message(odometry(0)), 0)
+            bad_motion = odometry(1)
+            bad_motion.header.frame_id = "unexpected_frame"
+            writer.write(topic, serialize_message(bad_motion), STEP)
+            writer.write(topic, b"\x00", STEP + 1)
+            writer.write(topic, serialize_message(odometry(2)), 2 * STEP)
+            del writer  # Humble closes the recording on writer destruction.
+            builder = SceneBuilder.open_bag(bag, CONFIGS / "range.yaml")
+            scene = builder.build_range("drive")
+            self.assertEqual(scene.timestamps_ns.tolist(), [0, STEP, 2 * STEP])
+            self.assertEqual(float(scene.ego.poses_3d[1, 0, 3]), 1.0)
+            self.assertIsNone(scene.current_frame.ego_status.tire_steering_angle)
+            section = builder.build_range("section", start_ns=STEP, end_ns=2 * STEP + 1)
+            self.assertEqual(section.timestamps_ns.tolist(), [2 * STEP])
+            self.assertEqual(
+                builder.build_range("tail", start_ns=1).timestamps_ns.tolist(), [2 * STEP]
+            )
+            self.assertEqual(
+                builder.build_range("head", end_ns=2 * STEP).timestamps_ns.tolist(), [0, STEP]
+            )
+            with self.assertRaises(ValueError):
+                builder.build_range("empty", start_ns=STEP, end_ns=STEP)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,27 @@
+#pragma once
+#include <t4scene_ros2/generator.hpp>
+namespace t4::scene::ros2 {
+int64_t measurement_time(const builtin_interfaces::msg::Time &);
+void check_observation(const autoware_perception_msgs::msg::TrackedObjects &);
+void check_observation(
+    const autoware_perception_msgs::msg::TrafficLightGroupArray &);
+
+struct RouteObservation {
+  RouteData route;
+  Transform3D goal;
+};
+RouteObservation read_route(const autoware_planning_msgs::msg::LaneletRoute &);
+void pack(
+    T4Scene &,
+    const std::vector<const autoware_vehicle_msgs::msg::TurnIndicatorsReport *>
+        &);
+void pack(
+    T4Scene &,
+    const std::vector<const autoware_perception_msgs::msg::TrackedObjects *> &);
+void pack(T4Scene &,
+          const std::vector<
+              const autoware_perception_msgs::msg::TrafficLightGroupArray *> &);
+void pack(
+    T4Scene &,
+    const std::vector<const RouteObservation *> &);
+} // namespace t4::scene::ros2

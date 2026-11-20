@@ -1,0 +1,346 @@
+"""Python and an installed C++ consumer exchange the same physical data contract."""
+
+import os
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from t4scene import T4Scene
+from t4scene.data.camera import Camera, Cameras
+from t4scene.data.lidar import Lidar
+from t4scene.data.map import MapReference
+from t4scene.data.objects import CylinderAnnotations
+from t4scene.data.route import RouteData, RouteSegment, RouteSequence
+from t4scene.data.ego import EgoShape
+from t4scene.protobuf import t4_scene_pb2 as pb
+from t4scene.requirements import SceneRequirements
+
+
+@pytest.fixture
+def cpp_exchange():
+    path = os.environ.get("T4SCENE_CPP_EXCHANGE")
+    if not path:
+        pytest.skip(
+            "set T4SCENE_CPP_EXCHANGE to the installed-consumer executable; required in C++ CI"
+        )
+    executable = Path(path)
+    assert executable.is_file(), f"missing C++ consumer: {executable}"
+    return str(executable.resolve())
+
+
+@pytest.fixture
+def rich_scene(packed_scene):
+    scene = packed_scene
+    scene.ego.shape = EgoShape(4.0, 2.0, 2.8, 3.0, 0.8)
+    scene.ego.available = np.ones(5, dtype=bool)
+    for name in ["velocities_3d", "accelerations_3d", "angular_velocities_3d"]:
+        setattr(scene.ego, name, np.ma.array(np.ones((5, 3)), mask=False))
+    for name in ["tire_steering_angles", "steering_wheel_angles"]:
+        setattr(scene.ego, name, np.linspace(0, 0.2, 5))
+    scene.ego.turn_indicators = np.array([0, 1, 2, 3, 4], dtype=np.int64)
+    for name in [
+        "odometry_timestamps_ns",
+        "acceleration_timestamps_ns",
+        "tire_steering_timestamps_ns",
+        "steering_wheel_timestamps_ns",
+        "turn_indicator_timestamps_ns",
+    ]:
+        setattr(scene.ego, name, scene.timestamps_ns.copy())
+    scene.global_origin = np.array([1.0, 2.0, 1.0, 0.0])
+    scene.global_origin_3d = np.eye(4)
+    scene.goal_poses = np.tile([1.0, 2.0, 1.0, 0.0], (5, 1))
+    scene.map = MapReference(
+        sha256="a" * 64,
+        map_id="",
+        global_origin=np.array([0.0, 0.0, 1.0, 0.0]),
+        global_origin_3d=np.eye(4),
+        scope="local",
+        has_elevation=False,
+    )
+    route = RouteData([RouteSegment(np.array([42, 43]), 42)], timestamp_ns=1)
+    scene.routes = RouteSequence.from_samples([route, None, route, RouteData([]), route])
+    cam = Camera(
+        "front",
+        image=np.arange(18, dtype=np.uint8).reshape(2, 3, 3),
+        camera2ego_rotation=np.eye(3),
+        camera2ego_translation=np.zeros(3),
+        intrinsics=np.eye(3),
+        distortion=np.zeros(5),
+        timestamp_ns=7,
+    )
+    scene.cameras = [Cameras({"front": cam}), None, Cameras({}), Cameras({"front": cam}), None]
+    scene.lidar = [
+        Lidar(lidar_pc=np.zeros((2, 5), dtype=np.float32), timestamp_ns=9),
+        None,
+        Lidar(lidar_pc=np.zeros((0, 5), dtype=np.float32)),
+        None,
+        None,
+    ]
+    # Exercise the remaining group and all nullable common object columns.
+    b = scene.annotations.values.boxes
+    n = len(b.positions)
+    b.headings = np.zeros(n)
+    b.orientations = np.tile([0.0, 0.0, 0.0, 1.0], (n, 1))
+    b.velocities = np.zeros((n, 2))
+    b.accelerations = np.zeros((n, 2))
+    b.labels = np.zeros(n, dtype=np.int64)
+    b.dimensions = np.ones((n, 3))
+    scene.annotations.values.cylinders = CylinderAnnotations(
+        positions=np.zeros((1, 3)),
+        dimensions=np.ma.array([[2.5, 2.0, 3.0]], mask=[[False, False, True]]),
+        track_ids=[None],
+    )
+    scene.annotations.cylinder_offsets = np.array([0, 1, 1, 1, 1, 1])
+    v = scene.traffic_lights.values
+    e = len(v.element_colors)
+    v.element_shapes = np.zeros(e, dtype=np.int64)
+    v.element_statuses = np.ones(e, dtype=np.int64)
+    v.element_confidences = np.ones(e)
+    v.element_timestamps_ns = np.arange(e, dtype=np.int64)
+    scene.model_data = {
+        "text": "hello",
+        "scalar": np.array(3.0),
+        "masked": np.ma.array([3.0, 4.0], mask=[0, 1]),
+        "empty": np.ma.array(np.zeros((0, 2), np.float32), mask=False),
+    }
+    for dtype in [
+        np.bool_,
+        np.int8,
+        np.int16,
+        np.int32,
+        np.int64,
+        np.uint8,
+        np.uint16,
+        np.uint32,
+        np.uint64,
+        np.float16,
+        np.float32,
+        np.float64,
+    ]:
+        scene.model_data[np.dtype(dtype).name] = np.array([0, 1], dtype=dtype)
+    scene.model_data["uint64"] = np.array([0, np.iinfo(np.uint64).max], dtype=np.uint64)
+    scene.validate()
+    return scene
+
+
+def test_consumer_requirements_match_on_the_same_scene(cpp_exchange, rich_scene, tmp_path):
+    required = {
+        "ego",
+        "annotations",
+        "map",
+        "route",
+        "traffic_lights",
+        "cameras",
+        "lidar",
+        "goal",
+        "model_data",
+    }
+    req = SceneRequirements(fields=required)
+    source = tmp_path / "coverage.pb"
+
+    def check_cpp():
+        source.write_bytes(rich_scene.to_proto().SerializeToString())
+        return subprocess.run(
+            [cpp_exchange, str(source), "--require", *sorted(required)],
+            capture_output=True,
+            text=True,
+        )
+
+    for goal in ("goal_poses", "goal_poses_3d"):
+        rich_scene.goal_poses = rich_scene.goal_poses_3d = None
+        value = [1.0, 2.0, 1.0, 0.0] if goal == "goal_poses" else np.eye(4)
+        setattr(rich_scene, goal, np.stack([value] * len(rich_scene.timestamps_ns)))
+        req.validate(rich_scene)
+        check_cpp().check_returncode()
+
+    rich_scene.goal_poses_3d = rich_scene.routes = None
+    with pytest.raises(ValueError, match="missing Scene fields: goal, route") as error:
+        req.validate(rich_scene)
+    result = check_cpp()
+    assert result.returncode != 0
+    assert result.stderr.strip() == str(error.value)
+
+
+def test_all_components_and_numeric_types_roundtrip(cpp_exchange, rich_scene, tmp_path):
+    wire = rich_scene.to_proto()
+    source, output = tmp_path / "input.pb", tmp_path / "output.pb"
+    source.write_bytes(wire.SerializeToString())
+    subprocess.run([cpp_exchange, str(source), str(output)], check=True)
+    actual = pb.T4Scene.FromString(output.read_bytes())
+    assert actual == wire
+    T4Scene.from_proto(actual).validate()
+
+
+@pytest.mark.parametrize(("start", "stop"), [(0, 4), (1, 4)])
+def test_packed_time_slice_matches_python(cpp_exchange, rich_scene, tmp_path, start, stop):
+    source, output = tmp_path / "input.pb", tmp_path / "slice.pb"
+    source.write_bytes(rich_scene.to_proto().SerializeToString())
+    subprocess.run([cpp_exchange, str(source), str(output), str(start), str(stop)], check=True)
+    expected = rich_scene.slice_time(start, stop, slice_model_data=lambda *args: None).to_proto()
+    actual = pb.T4Scene.FromString(output.read_bytes())
+    assert actual == expected
+    T4Scene.from_proto(actual).validate()
+
+
+def test_native_construction_and_independent_edit_decode_in_python(cpp_exchange, tmp_path):
+    output = tmp_path / "native.pb"
+    subprocess.run([cpp_exchange, "--make", str(output)], check=True)
+    scene = T4Scene.from_proto(pb.T4Scene.FromString(output.read_bytes()))
+    assert scene.scene_metadata.scene_id == "native-computation"
+    np.testing.assert_array_equal(scene.timestamps_ns, [100, 200])
+    assert scene.ego.velocities_3d[1, 0] == 40
+    assert np.ma.getmaskarray(scene.ego.velocities_3d)[0, 2]
+    np.testing.assert_array_equal(scene.model_data["features"], [[1, 2]])
+
+
+@pytest.mark.parametrize(
+    "invalid", ["missing_time", "bytes", "masked_offsets", "route_index", "dtype"]
+)
+def test_invalid_wire_is_rejected(cpp_exchange, rich_scene, tmp_path, invalid):
+    wire = rich_scene.to_proto()
+    if invalid == "missing_time":
+        wire.ClearField("timestamps_ns")
+    elif invalid == "bytes":
+        wire.timestamps_ns.data = b"x"
+    elif invalid == "masked_offsets":
+        wire.annotations.box_offsets.mask = b"\1" * 6
+    elif invalid == "route_index":
+        wire.routes.indices.data = b"\x7f" * 40
+    elif invalid == "dtype":
+        wire.ego.poses_3d.dtype = pb.NumericArray.FLOAT32
+    source, output = tmp_path / "invalid.pb", tmp_path / "output.pb"
+    source.write_bytes(wire.SerializeToString())
+    result = subprocess.run([cpp_exchange, str(source), str(output)], capture_output=True)
+    assert result.returncode != 0
+    assert result.stderr
+    assert not output.exists()
+
+
+def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
+    from t4scene.data.map import map_to_scene
+
+    rich_scene.ego.velocities_3d.mask[0, 1] = True
+    poses = np.ma.array(
+        rich_scene.ego.poses_3d, mask=np.ma.getmaskarray(rich_scene.ego.poses_3d).copy()
+    )
+    poses.mask[0, 3, 3] = True
+    poses.mask[1, 3, 0] = True
+    rich_scene.ego.poses_3d = poses
+    rich_scene.goal_poses_3d = np.broadcast_to(np.eye(4), (5, 4, 4)).copy()
+    origin = (3, -4, 0.7)
+    source, output = tmp_path / "input.pb", tmp_path / "anchored.pb"
+    source.write_bytes(rich_scene.to_proto().SerializeToString())
+    subprocess.run([cpp_exchange, str(source), str(output), *map(str, origin)], check=True)
+    actual = T4Scene.from_proto(pb.T4Scene.FromString(output.read_bytes()))
+    expected = rich_scene.reanchor(origin, reanchor_model_data=lambda _, m: {"old_to_new": m})
+    expected.validate()
+    for a, b in [
+        (actual.ego.poses_3d, expected.ego.poses_3d),
+        (actual.ego.velocities_3d, expected.ego.velocities_3d),
+        (actual.goal_poses, expected.goal_poses),
+        (actual.goal_poses_3d, expected.goal_poses_3d),
+        (
+            actual.annotations.values.polygons.vertices,
+            expected.annotations.values.polygons.vertices,
+        ),
+        (
+            actual.annotations.values.boxes.orientations,
+            expected.annotations.values.boxes.orientations,
+        ),
+        (map_to_scene(actual), map_to_scene(expected)),
+        (actual.model_data["old_to_new"], expected.model_data["old_to_new"]),
+    ]:
+        np.testing.assert_array_equal(np.ma.getmaskarray(a), np.ma.getmaskarray(b))
+        np.testing.assert_allclose(np.ma.compressed(a), np.ma.compressed(b), atol=1e-12)
+
+
+@pytest.mark.parametrize("row", [1, 3])
+def test_single_row_route_table(cpp_exchange, rich_scene, tmp_path, row):
+    rich_scene.current_index = row
+    source, output = tmp_path / "in", tmp_path / "out"
+    source.write_bytes(rich_scene.to_proto().SerializeToString())
+    subprocess.run([cpp_exchange, source, output, str(row), str(row + 1)], check=True)
+    expected = rich_scene.slice_time(row, row + 1, slice_model_data=lambda *_: None)
+    assert pb.T4Scene.FromString(output.read_bytes()) == expected.to_proto()
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "scale",
+        "planar",
+        "goal",
+        "ego",
+        "indicator",
+        "color",
+        "shape",
+        "status",
+        "confidence",
+        "signal-columns",
+        "label",
+        "quaternion",
+        "track-id",
+        "polygon",
+        "tag",
+        "tag-space",
+    ],
+)
+def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path, case):
+    scene = rich_scene
+    signals = scene.traffic_lights.values
+    boxes = scene.annotations.values.boxes
+    if case == "scale":
+        scene.global_origin_3d[0, 0] = 2
+    elif case == "planar":
+        scene.global_origin[2:] = 0
+    elif case == "goal":
+        scene.goal_poses_3d = np.tile(np.diag([-1.0, 1.0, 1.0, 1.0]), (5, 1, 1))
+    elif case == "ego":
+        scene.ego.poses_3d[0, 0, 0] = 2
+    elif case == "indicator":
+        scene.ego.turn_indicators[0] = -1
+    elif case in ("color", "shape", "status", "confidence"):
+        field = {
+            "color": "element_colors",
+            "shape": "element_shapes",
+            "status": "element_statuses",
+            "confidence": "element_confidences",
+        }[case]
+        getattr(signals, field)[0] = 99
+    elif case == "signal-columns":
+        from t4scene.data.traffic_light import TrafficLights
+
+        scene.traffic_lights.values = TrafficLights()
+        scene.traffic_lights.group_offsets = np.zeros(6, dtype=np.int64)
+    elif case == "label":
+        boxes.labels[0] = 99
+    elif case == "quaternion":
+        boxes.orientations[0, 3] = 2
+    elif case == "track-id":
+        scene.annotations.values.cylinders.track_ids = [boxes.track_ids[0]]
+    elif case == "polygon":
+        points = scene.annotations.values.polygons.vertices
+        points[[0, 1]] = points[[1, 0]]
+    wire = scene.to_proto(validate=False)
+    if case.startswith("tag"):
+        wire.scene_metadata.tags.append("rain" if case == "tag" else "rain:\u3000heavy")
+    with pytest.raises(ValueError):
+        T4Scene.from_proto(wire)
+    source = tmp_path / "invalid.pb"
+    source.write_bytes(wire.SerializeToString())
+    result = subprocess.run([cpp_exchange, source, tmp_path / "out"], capture_output=True)
+    assert result.returncode != 0, case
+
+
+def test_tags_normalized_in_both_decoders(cpp_exchange, rich_scene, tmp_path):
+    wire = rich_scene.to_proto()
+    wire.scene_metadata.ClearField("tags")
+    wire.scene_metadata.tags.extend(["road:wet", "road:wet", "season:winter"])
+    source, output = tmp_path / "in", tmp_path / "out"
+    source.write_bytes(wire.SerializeToString())
+    subprocess.run([cpp_exchange, source, output], check=True)
+    expected = T4Scene.from_proto(wire).scene_metadata.tags
+    assert expected == ("road:wet", "season:winter")
+    assert tuple(pb.T4Scene.FromString(output.read_bytes()).scene_metadata.tags) == expected

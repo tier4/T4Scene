@@ -1,0 +1,220 @@
+#pragma once
+
+#include <cmath>
+#include <t4_scene/scene_ops.hpp>
+
+namespace t4::scene {
+namespace coordinate_detail {
+inline Transform3D planar_matrix(const Pose2D &p) {
+  return {p[2], -p[3], 0, p[0], p[3], p[2], 0, p[1], 0, 0, 1, 0, 0, 0, 0, 1};
+}
+
+inline Transform3D compose(const Transform3D &a, const Transform3D &b) {
+  Transform3D result{};
+  for (std::size_t i = 0; i < 4; ++i)
+    for (std::size_t j = 0; j < 4; ++j)
+      for (std::size_t k = 0; k < 4; ++k)
+        result[4 * i + j] += a[4 * i + k] * b[4 * k + j];
+  return result;
+}
+
+inline Transform3D inverse_rigid(const Transform3D &m) {
+  Transform3D inverse{};
+  inverse[15] = 1;
+  for (std::size_t i = 0; i < 3; ++i) {
+    for (std::size_t j = 0; j < 3; ++j) {
+      inverse[4 * i + j] = m[4 * j + i];
+      inverse[4 * i + 3] -= m[4 * j + i] * m[4 * j + 3];
+    }
+  }
+  return inverse;
+}
+
+template <class Record> Transform3D registration(const Record &record) {
+  if (record.global_origin_3d)
+    return *record.global_origin_3d;
+  if (record.global_origin)
+    return planar_matrix(*record.global_origin);
+  throw std::invalid_argument(
+      "map_to_scene requires known map and Scene registrations");
+}
+
+template <class Record> Transform3D map_transform(const Record &record) {
+  if (!record.map)
+    throw std::invalid_argument("map_to_scene requires a map registration");
+  return compose(inverse_rigid(registration(record)),
+                 registration(*record.map));
+}
+
+// Rotate one pair of coordinates or components. Unknown inputs affect only
+// outputs with a nonzero coefficient. Keep masks of all other components.
+struct Rotation {
+  double c, s;
+  void apply(const Array<double> &input, Array<double> &out,
+             std::vector<uint8_t> &mask, std::size_t i, std::size_t j,
+             double dx = 0, double dy = 0) const {
+    double x = input.get(i).value_or(0), y = input.get(j).value_or(0);
+    out.set(i, c * x + s * y + dx);
+    out.set(j, -s * x + c * y + dy);
+    if (!mask.empty()) {
+      mask[i] = (std::abs(c) > 1e-12 && input.masked(i)) ||
+                (std::abs(s) > 1e-12 && input.masked(j));
+      mask[j] = (std::abs(s) > 1e-12 && input.masked(i)) ||
+                (std::abs(c) > 1e-12 && input.masked(j));
+    }
+  }
+};
+
+enum class Geometry { point, vector, pose, flat_pose, quaternion, heading };
+
+struct PlanarChange {
+  double yaw;
+  Transform3D to_old, to_new;
+  Rotation rotation, half_rotation;
+  explicit PlanarChange(const Vector3 &origin)
+      : yaw(origin[2]), to_old(planar_matrix({origin[0], origin[1],
+                                              std::cos(yaw), std::sin(yaw)})),
+        to_new(inverse_rigid(to_old)), rotation{to_old[0], to_old[4]},
+        half_rotation{std::cos(yaw / 2), std::sin(yaw / 2)} {
+    for (double v : origin)
+      if (!std::isfinite(v))
+        throw std::invalid_argument("origin requires finite x, y and yaw");
+  }
+
+  void transform(std::optional<Array<double>> &field, Geometry kind) const {
+    if (!field || field->size() == 0)
+      return;
+    const auto &in = *field;
+    auto out = in.clone();
+    std::vector<uint8_t> mask;
+    if (in.has_mask()) {
+      mask.resize(in.size());
+      for (std::size_t i = 0; i < in.size(); ++i)
+        mask[i] = in.masked(i);
+    }
+    const auto stride = in.size() / in.shape().front();
+    const double pi = std::acos(-1.);
+    for (std::size_t i = 0; i < in.size(); i += stride) {
+      switch (kind) {
+      case Geometry::heading: {
+        double angle = std::remainder(in.get(i).value_or(0) - yaw, 2 * pi);
+        out.set(i, angle == pi ? -pi : angle);
+        break;
+      }
+      case Geometry::pose:
+        for (std::size_t j = 0; j < 4; ++j) {
+          const auto w = in.get(i + 12 + j);
+          rotation.apply(in, out, mask, i + j, i + 4 + j,
+                         to_new[3] * w.value_or(0), to_new[7] * w.value_or(0));
+          if (!w) {
+            mask[i + j] |= std::abs(to_new[3]) > 1e-12;
+            mask[i + 4 + j] |= std::abs(to_new[7]) > 1e-12;
+          }
+        }
+        if (!mask.empty()) {
+          bool missing_rotation = false;
+          for (unsigned r = 0; r < 3; ++r)
+            for (unsigned col = 0; col < 3; ++col)
+              missing_rotation |= mask[i + 4 * r + col] != 0;
+          if (missing_rotation)
+            for (unsigned r = 0; r < 3; ++r)
+              std::fill_n(mask.begin() + i + 4 * r, 3, 1);
+        }
+        break;
+      case Geometry::quaternion:
+        half_rotation.apply(in, out, mask, i, i + 1);
+        Rotation{half_rotation.c, -half_rotation.s}.apply(in, out, mask, i + 2,
+                                                          i + 3);
+        break;
+      case Geometry::flat_pose:
+        rotation.apply(in, out, mask, i + 2, i + 3);
+        [[fallthrough]];
+      case Geometry::point:
+        rotation.apply(in, out, mask, i, i + 1, to_new[3], to_new[7]);
+        break;
+      case Geometry::vector:
+        rotation.apply(in, out, mask, i, i + 1);
+        break;
+      }
+    }
+    if (in.has_mask())
+      out.set_mask(std::move(mask));
+    field = std::move(out);
+  }
+
+  template <class Group> void objects(std::optional<Group> &group) const {
+    if (!group)
+      return;
+    scene_detail::check_columns(*group, scene_detail::object_count(*group));
+    transform(group->positions, Geometry::point);
+    transform(group->headings, Geometry::heading);
+    transform(group->velocities, Geometry::vector);
+    transform(group->accelerations, Geometry::vector);
+    transform(group->orientations, Geometry::quaternion);
+    if constexpr (std::is_same_v<Group, PolygonAnnotations>) {
+      if (group->vertices) {
+        const auto &shape = group->vertices->shape();
+        scene_detail::require(shape.size() == 2 && shape[1] == 2,
+                              "polygon vertices require shape [V,2]");
+        transform(group->vertices, Geometry::point);
+      }
+    }
+  }
+};
+} // namespace coordinate_detail
+
+inline Transform3D map_to_scene(const T4Scene &scene) {
+  return coordinate_detail::map_transform(scene);
+}
+inline Transform3D map_to_scene(const T4Frame &frame) {
+  return coordinate_detail::map_transform(frame);
+}
+
+inline T4Scene
+T4Scene::reanchor(std::optional<Vector3> origin,
+                  const ReanchorModelData &reanchor_model_data) const {
+  using namespace coordinate_detail;
+  if (ego)
+    scene_detail::check_columns(*ego, size());
+  scene_detail::check_column(goal_poses, size(), {4});
+  scene_detail::check_column(goal_poses_3d, size(), {4, 4});
+  if (!origin) {
+    if (!ego || !ego->poses_3d ||
+        (ego->available && !ego->available->at(current_index)))
+      throw std::invalid_argument(
+          "reanchor requires an origin or a known current ego pose");
+    const auto pose = ego->poses_3d->row(current_index);
+    origin =
+        Vector3{pose.at(3), pose.at(7), std::atan2(pose.at(4), pose.at(0))};
+  }
+  const PlanarChange change(*origin);
+  auto out = *this;
+  if (model_data && !model_data->empty()) {
+    if (!reanchor_model_data)
+      throw std::invalid_argument(
+          "nonempty model_data requires a reanchor_model_data callback");
+    out.model_data = reanchor_model_data(*model_data, change.to_new);
+  }
+  if (out.ego) {
+    change.transform(out.ego->poses_3d, Geometry::pose);
+    change.transform(out.ego->velocities_3d, Geometry::vector);
+    change.transform(out.ego->accelerations_3d, Geometry::vector);
+    change.transform(out.ego->angular_velocities_3d, Geometry::vector);
+  }
+  if (out.annotations) {
+    auto &groups = out.annotations->values;
+    change.objects(groups.boxes);
+    change.objects(groups.cylinders);
+    change.objects(groups.polygons);
+  }
+  change.transform(out.goal_poses, Geometry::flat_pose);
+  change.transform(out.goal_poses_3d, Geometry::pose);
+  if (global_origin) {
+    const auto m = compose(planar_matrix(*global_origin), change.to_old);
+    out.global_origin = Pose2D{m[3], m[7], m[0], m[4]};
+  }
+  if (global_origin_3d)
+    out.global_origin_3d = compose(*global_origin_3d, change.to_old);
+  return out;
+}
+} // namespace t4::scene

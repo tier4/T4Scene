@@ -1,0 +1,687 @@
+#include "config.hpp"
+#include "observations.hpp"
+#include <Eigen/Geometry>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <mutex>
+#include <rclcpp/logging.hpp>
+#include <t4_scene/scene.hpp>
+#include <t4scene_ros2/generator.hpp>
+#include <tuple>
+
+namespace t4::scene::ros2 {
+namespace {
+using Vec = Eigen::Vector3d;
+struct Motion {
+  Vec position;
+  Eigen::Quaterniond rotation;
+  Vec velocity, angular;
+};
+Motion blend(const Motion &a, const Motion &b, double t) {
+  return {a.position + t * (b.position - a.position),
+          a.rotation.slerp(t, b.rotation),
+          a.velocity + t * (b.velocity - a.velocity),
+          a.angular + t * (b.angular - a.angular)};
+}
+double blend(double a, double b, double t) { return a + t * (b - a); }
+Vec blend(const Vec &a, const Vec &b, double t) { return a + t * (b - a); }
+struct Accel {
+  Vec vector;
+  bool body;
+};
+template <class T> struct Sample {
+  int64_t measured, received;
+  T value;
+};
+template <class T> using Samples = std::vector<Sample<T>>;
+uint64_t distance(int64_t a, int64_t b) {
+  return uint64_t(std::max(a, b)) - uint64_t(std::min(a, b));
+}
+template <class T>
+bool append(Samples<T> &rows, Sample<T> sample, bool monotonic) {
+  if (monotonic && !rows.empty() && rows.back().measured >= sample.measured)
+    return false;
+  rows.push_back(std::move(sample));
+  return true;
+}
+// Filter before resolving duplicate measurement times. A late correction can be
+// visible to a later decision even when the earlier decision used its
+// predecessor.
+template <class T> using View = std::vector<const Sample<T> *>;
+template <class T>
+View<T> eligible(const Samples<T> &rows, bool monotonic, Visibility visibility,
+                 int64_t anchor, std::optional<int64_t> received_through) {
+  View<T> selected;
+  selected.reserve(rows.size());
+  for (const auto &r : rows)
+    if ((!received_through || r.received <= *received_through) &&
+        (visibility == Visibility::All ||
+         (r.measured <= anchor &&
+          (visibility != Visibility::AtAnchor || r.received <= anchor))))
+      selected.push_back(&r);
+  if (!monotonic) {
+    std::stable_sort(selected.begin(), selected.end(),
+                     [](const auto &a, const auto &b) {
+                       return std::tie(a->measured, a->received) <
+                              std::tie(b->measured, b->received);
+                     });
+    // Keep the last eligible arrival at each duplicate stamp.
+    auto end = std::unique(selected.rbegin(), selected.rend(),
+                           [](const auto &a, const auto &b) {
+                             return a->measured == b->measured;
+                           });
+    selected.erase(selected.begin(), end.base());
+  }
+  return selected;
+}
+template <class T>
+std::optional<Sample<T>> select(const View<T> &rows, int64_t time,
+                                const Rule &rule) {
+  auto it = std::lower_bound(
+      rows.begin(), rows.end(), time,
+      [](const auto &s, int64_t t) { return s->measured < t; });
+  if (it != rows.end() && (*it)->measured == time)
+    return **it;
+  const auto *lo = it == rows.begin() ? nullptr : *std::prev(it);
+  const auto *hi = it == rows.end() ? nullptr : *it;
+  auto within = [&](const Sample<T> *s) {
+    return s && (!rule.limit_ns ||
+                 distance(s->measured, time) <= uint64_t(*rule.limit_ns));
+  };
+  if (rule.method == Method::Interpolate ||
+      rule.method == Method::InterpolateOrHold ||
+      rule.method == Method::InterpolateOrHoldPrevious) {
+    if (lo && hi) {
+      const auto gap = distance(hi->measured, lo->measured);
+      if (!within(lo) || !within(hi) ||
+          (rule.gap_ns && gap > uint64_t(*rule.gap_ns)))
+        return {};
+      const double weight = double(distance(time, lo->measured)) / double(gap);
+      if constexpr (std::is_same_v<T, Motion> || std::is_same_v<T, Vec> ||
+                    std::is_same_v<T, double>)
+        return Sample<T>{time, std::max(lo->received, hi->received),
+                         blend(lo->value, hi->value, weight)};
+      else
+        throw std::logic_error("cannot interpolate discrete messages");
+    }
+    if (rule.method == Method::Interpolate)
+      return {};
+  }
+  const auto *chosen = lo;
+  if (rule.method != Method::Previous &&
+      rule.method != Method::InterpolateOrHoldPrevious && hi &&
+      (!lo || distance(hi->measured, time) < distance(lo->measured, time)))
+    chosen = hi;
+  return within(chosen) ? std::optional<Sample<T>>(*chosen) : std::nullopt;
+}
+template <class T>
+void mask_row(Array<T> &array, const std::vector<uint8_t> &missing,
+              size_t width) {
+  if (std::find(missing.begin(), missing.end(), 1) == missing.end())
+    return;
+  std::vector<uint8_t> mask(array.size());
+  for (size_t i = 0; i < missing.size(); ++i)
+    std::fill_n(mask.begin() + i * width, width, missing[i]);
+  array.set_mask(std::move(mask));
+}
+int64_t grid_time(int64_t origin, int64_t offset, int64_t step) {
+  const __int128 n = __int128(origin) + __int128(offset) * step;
+  if (n < std::numeric_limits<int64_t>::min() ||
+      n > std::numeric_limits<int64_t>::max())
+    throw std::overflow_error("Scene grid exceeds int64 nanoseconds");
+  return int64_t(n);
+}
+struct Grid {
+  int64_t first, step;
+  size_t count, current;
+};
+Grid window_grid(const Config &c, int64_t anchor) {
+  if (!c.window)
+    throw std::invalid_argument("build_window requires a window profile");
+  const int64_t step = c.interval_ns, history = c.history_steps,
+                future = c.future_steps;
+  grid_time(anchor, future, step);
+  return {grid_time(anchor, -history, step), step, size_t(history + 1 + future),
+          size_t(history)};
+}
+Motion read_motion(const nav_msgs::msg::Odometry &msg, const Config &config) {
+  if (frame_name(msg.header.frame_id) != config.scene_frame ||
+      frame_name(msg.child_frame_id) != config.body_frame)
+    throw std::invalid_argument(
+        "odometry parent or child frame differs from configured frames");
+  const auto &p = msg.pose.pose;
+  Eigen::Quaterniond q(p.orientation.w, p.orientation.x, p.orientation.y,
+                       p.orientation.z);
+  if (!q.coeffs().allFinite() || std::abs(q.norm() - 1) > 1e-3)
+    throw std::invalid_argument("invalid odometry quaternion");
+  q.normalize();
+  auto vec = [](const auto &v) -> Vec { return {v.x, v.y, v.z}; };
+  const auto &twist = msg.twist.twist;
+  Motion value{vec(p.position), q, q * vec(twist.linear),
+               q * vec(twist.angular)};
+  if (!value.position.allFinite() || !value.velocity.allFinite() ||
+      !value.angular.allFinite())
+    throw std::invalid_argument("invalid odometry pose or twist");
+  return value;
+}
+void write_motion(Array<double> &poses, Array<double> &vel, Array<double> &ang,
+                  size_t i, const Motion &value) {
+  Eigen::Isometry3d pose = Eigen::Isometry3d::Identity();
+  pose.linear() = value.rotation.toRotationMatrix();
+  pose.translation() = value.position;
+  for (size_t j = 0; j < 16; ++j)
+    poses.set(i * 16 + j, pose.matrix()(j / 4, j % 4));
+  for (size_t j = 0; j < 3; ++j) {
+    vel.set(i * 3 + j, value.velocity[j]);
+    ang.set(i * 3 + j, value.angular[j]);
+  }
+}
+T4Scene observation(int64_t measured) {
+  T4Scene result;
+  result.scene_metadata = {"observation"};
+  result.timestamps_ns = Array<int64_t>::from_values({measured}, {1});
+  return result;
+}
+Accel read_acceleration(const geometry_msgs::msg::AccelWithCovarianceStamped &m,
+                        const Config &c) {
+  const auto &v = m.accel.accel.linear;
+  Accel a{{v.x, v.y, v.z}, frame_name(m.header.frame_id) == c.body_frame};
+  if (!a.body && frame_name(m.header.frame_id) != c.scene_frame)
+    throw std::invalid_argument(
+        "acceleration needs the configured Scene or body frame");
+  if (!a.vector.allFinite())
+    throw std::invalid_argument("invalid acceleration");
+  return a;
+}
+Samples<Vec> rotate_accelerations(const View<Accel> &input,
+                                  const View<Motion> &motion,
+                                  const Rule &rule) {
+  Samples<Vec> output;
+  for (const auto *s : input) {
+    Vec value = s->value.vector;
+    if (s->value.body) {
+      auto odom = select(motion, s->measured, rule);
+      if (!odom)
+        continue;
+      value = odom->value.rotation * value;
+    }
+    output.push_back({s->measured, s->received, value});
+  }
+  return output;
+}
+template <class Msg>
+void pack_selected(T4Scene &scene,
+                   const Samples<std::shared_ptr<const Msg>> &rows,
+                   const Input &input, const Config &config, int64_t anchor,
+                   std::optional<int64_t> through) {
+  auto past =
+      eligible(rows, config.monotonic, config.visibility, anchor, through);
+  const bool split = config.visibility != Visibility::All &&
+                     scene.current_index + 1 < scene.size();
+  auto future =
+      split ? eligible(rows, config.monotonic, Visibility::All, anchor, through)
+            : View<std::shared_ptr<const Msg>>{};
+  std::vector<const Msg *> selected;
+  for (size_t i = 0; i < scene.size(); ++i) {
+    auto sample = select(split && i > scene.current_index ? future : past,
+                         scene.timestamps_ns.at(i), input.rule);
+    selected.push_back(sample ? sample->value.get() : nullptr);
+  }
+  pack(scene, selected);
+}
+} // namespace
+struct SceneBuilder::Impl {
+  Config config;
+  mutable std::mutex mutex;
+  Samples<Motion> motion;
+  Samples<double> steering;
+  Samples<
+      std::shared_ptr<const autoware_vehicle_msgs::msg::TurnIndicatorsReport>>
+      indicator;
+  Samples<std::shared_ptr<const autoware_perception_msgs::msg::TrackedObjects>>
+      annotations;
+  Samples<std::shared_ptr<
+      const autoware_perception_msgs::msg::TrafficLightGroupArray>>
+      traffic_lights;
+  Samples<std::shared_ptr<const RouteObservation>> route;
+  Samples<Accel> acceleration;
+  std::optional<int64_t> discarded_before;
+  template <class T, class Read>
+  bool admit(Samples<T> &rows, const std::string &topic, int64_t received,
+             Read read) {
+    if (topic.empty())
+      throw std::invalid_argument("input is unconfigured");
+    try {
+      auto [measured, value] = read();
+      std::lock_guard lock(mutex);
+      if (discarded_before && measured < *discarded_before)
+        return false;
+      return append(rows, {measured, received, std::move(value)},
+                    config.monotonic);
+    } catch (const std::invalid_argument &error) {
+      RCLCPP_WARN(rclcpp::get_logger("t4scene_scene_generation"),
+                  "Rejected observation on %s received at %lld ns: %s",
+                  topic.c_str(), static_cast<long long>(received),
+                  error.what());
+      return false;
+    }
+  }
+
+  explicit Impl(Config c) : config(std::move(c)) {}
+  T4Scene range(std::optional<int64_t> start, std::optional<int64_t> end,
+                SceneMetadata meta) const {
+    if (config.window)
+      throw std::invalid_argument("range generation requires a range profile");
+    std::optional<int64_t> first, last;
+    for (const auto &r : motion) {
+      if ((start && r.measured < *start) || (end && r.measured >= *end))
+        continue;
+      if (!first || r.measured < *first)
+        first = r.measured;
+      if (!last || r.measured > *last)
+        last = r.measured;
+    }
+    if (!first)
+      throw std::runtime_error("no reference odometry in requested range");
+    const auto step = config.interval_ns;
+    const auto steps =
+        distance(end ? *end - 1 : *last, *first) / uint64_t(step);
+    if (steps >= uint64_t(std::numeric_limits<int64_t>::max()))
+      throw std::length_error("range too large");
+    return build({*first, step, size_t(steps + 1), 0}, std::move(meta));
+  }
+  T4Scene build(Grid grid, SceneMetadata metadata,
+                std::optional<int64_t> received_through = {}) const {
+    const auto n = grid.count;
+    const auto anchor = grid_time(grid.first, grid.current, grid.step);
+    const auto visibility = config.visibility;
+    const auto past_motion = eligible(motion, config.monotonic, visibility,
+                                      anchor, received_through);
+    const auto past_steer = eligible(steering, config.monotonic, visibility,
+                                     anchor, received_through);
+    const bool separate_future =
+        visibility != Visibility::All && n > grid.current + 1;
+    const auto future_motion =
+        separate_future ? eligible(motion, config.monotonic, Visibility::All,
+                                   anchor, received_through)
+                        : View<Motion>{};
+    const auto future_steer =
+        separate_future ? eligible(steering, config.monotonic, Visibility::All,
+                                   anchor, received_through)
+                        : View<double>{};
+    T4Scene scene;
+    scene.scene_metadata = std::move(metadata);
+    scene.current_index = grid.current;
+    scene.timestamps_ns = Array<int64_t>({n});
+    auto &ego = scene.ego.emplace();
+    auto &poses = ego.poses_3d.emplace(std::vector<uint64_t>{n, 4, 4});
+    auto &vel = ego.velocities_3d.emplace(std::vector<uint64_t>{n, 3});
+    auto &ang = ego.angular_velocities_3d.emplace(std::vector<uint64_t>{n, 3});
+    auto &odom_time =
+        ego.odometry_timestamps_ns.emplace(std::vector<uint64_t>{n});
+    std::vector<uint8_t> missing_motion(n, 1), missing_steer(n, 1);
+    if (config.steering) {
+      ego.tire_steering_angles.emplace(std::vector<uint64_t>{n});
+      ego.tire_steering_timestamps_ns.emplace(std::vector<uint64_t>{n});
+    }
+    for (size_t i = 0; i < n; ++i) {
+      const auto time = grid_time(grid.first, i, grid.step);
+      scene.timestamps_ns.set(i, time);
+      const bool future = separate_future && i > grid.current;
+      if (auto s = select(future ? future_motion : past_motion, time,
+                          config.odometry.rule)) {
+        missing_motion[i] = 0;
+        odom_time.set(i, s->measured);
+        write_motion(poses, vel, ang, i, s->value);
+      }
+      if (config.steering) {
+        if (auto s = select(future ? future_steer : past_steer, time,
+                            config.steering->rule)) {
+          missing_steer[i] = 0;
+          ego.tire_steering_angles->set(i, s->value);
+          ego.tire_steering_timestamps_ns->set(i, s->measured);
+        }
+      }
+    }
+    auto &available = ego.available.emplace(std::vector<uint64_t>{n});
+    for (size_t i = 0; i < n; ++i)
+      available.set(i, !missing_motion[i] || !missing_steer[i]);
+    mask_row(poses, missing_motion, 16);
+    mask_row(vel, missing_motion, 3);
+    mask_row(ang, missing_motion, 3);
+    mask_row(odom_time, missing_motion, 1);
+    if (config.steering) {
+      mask_row(*ego.tire_steering_angles, missing_steer, 1);
+      mask_row(*ego.tire_steering_timestamps_ns, missing_steer, 1);
+    }
+    if (auto it = config.additional.find("indicator");
+        it != config.additional.end())
+      pack_selected(scene, indicator, it->second, config, anchor,
+                    received_through);
+    if (auto it = config.additional.find("annotations");
+        it != config.additional.end())
+      pack_selected(scene, annotations, it->second, config, anchor,
+                    received_through);
+    if (auto it = config.additional.find("traffic_lights");
+        it != config.additional.end())
+      pack_selected(scene, traffic_lights, it->second, config, anchor,
+                    received_through);
+    if (auto it = config.additional.find("route");
+        it != config.additional.end())
+      pack_selected(scene, route, it->second, config, anchor, received_through);
+    if (auto it = config.additional.find("acceleration");
+        it != config.additional.end()) {
+      auto aligned = [&](Visibility visibility, const View<Motion> &odometry) {
+        auto samples = eligible(acceleration, config.monotonic, visibility,
+                                anchor, received_through);
+        return rotate_accelerations(samples, odometry, config.odometry.rule);
+      };
+      auto past = aligned(visibility, past_motion);
+      auto future = separate_future ? aligned(Visibility::All, future_motion)
+                                    : Samples<Vec>{};
+      auto past_view = eligible(past, true, Visibility::All, anchor, {});
+      auto future_view = eligible(future, true, Visibility::All, anchor, {});
+      auto &acc = ego.accelerations_3d.emplace(std::vector<uint64_t>{n, 3});
+      auto &stamps =
+          ego.acceleration_timestamps_ns.emplace(std::vector<uint64_t>{n});
+      std::vector<uint8_t> missing(n, 1);
+      for (size_t i = 0; i < n; ++i) {
+        auto value = select(separate_future && i > grid.current ? future_view
+                                                                : past_view,
+                            scene.timestamps_ns.at(i), it->second.rule);
+        if (!value)
+          continue;
+        missing[i] = 0;
+        available.set(i, true);
+        stamps.set(i, value->measured);
+        for (size_t j = 0; j < 3; ++j)
+          acc.set(3 * i + j, value->value[j]);
+      }
+      mask_row(acc, missing, 3);
+      mask_row(stamps, missing, 1);
+    }
+    scene.validate();
+    return scene;
+  }
+};
+SceneBuilder::SceneBuilder(const std::filesystem::path &config)
+    : impl_(std::make_unique<Impl>(load_config(config))) {}
+SceneBuilder::~SceneBuilder() = default;
+bool SceneBuilder::ingest(const nav_msgs::msg::Odometry &msg,
+                          int64_t received) {
+  return impl_->admit(impl_->motion, impl_->config.odometry.topic, received,
+                      [&] {
+                        return std::pair{measurement_time(msg.header.stamp),
+                                         read_motion(msg, impl_->config)};
+                      });
+}
+bool SceneBuilder::ingest(const autoware_vehicle_msgs::msg::SteeringReport &msg,
+                          int64_t received) {
+  return impl_->admit(impl_->steering, topic("steering"), received, [&] {
+    if (!std::isfinite(msg.steering_tire_angle))
+      throw std::invalid_argument("invalid steering angle");
+    return std::pair{measurement_time(msg.stamp),
+                     double(msg.steering_tire_angle)};
+  });
+}
+bool SceneBuilder::ingest(
+    const autoware_vehicle_msgs::msg::TurnIndicatorsReport &msg,
+    int64_t received) {
+  return impl_->admit(impl_->indicator, topic("indicator"), received, [&] {
+    if (msg.report > 3)
+      throw std::invalid_argument("invalid turn indicator");
+    return std::pair{
+        measurement_time(msg.stamp),
+        std::make_shared<
+            const autoware_vehicle_msgs::msg::TurnIndicatorsReport>(msg)};
+  });
+}
+T4Scene SceneBuilder::convert(
+    const autoware_vehicle_msgs::msg::TurnIndicatorsReport &msg) const {
+  if (msg.report > 3)
+    throw std::invalid_argument("invalid turn indicator");
+  auto scene = observation(measurement_time(msg.stamp));
+  scene.ego.emplace().available = Array<bool>::from_values({true}, {1});
+  pack(scene,
+       std::vector<const autoware_vehicle_msgs::msg::TurnIndicatorsReport *>{
+           &msg});
+  scene.validate();
+  return scene;
+}
+bool SceneBuilder::ingest(
+    const autoware_perception_msgs::msg::TrackedObjects &msg,
+    int64_t received) {
+  return impl_->admit(impl_->annotations, topic("annotations"), received, [&] {
+    if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
+      throw std::invalid_argument("unexpected annotations frame");
+    check_observation(msg);
+    return std::pair{
+        measurement_time(msg.header.stamp),
+        std::make_shared<const autoware_perception_msgs::msg::TrackedObjects>(
+            msg)};
+  });
+}
+T4Scene SceneBuilder::convert(
+    const autoware_perception_msgs::msg::TrackedObjects &msg) const {
+  if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
+    throw std::invalid_argument("unexpected annotations frame");
+  check_observation(msg);
+  auto scene = observation(measurement_time(msg.header.stamp));
+
+  pack(
+      scene,
+      std::vector<const autoware_perception_msgs::msg::TrackedObjects *>{&msg});
+  scene.validate();
+  return scene;
+}
+bool SceneBuilder::ingest(
+    const autoware_perception_msgs::msg::TrafficLightGroupArray &msg,
+    int64_t received) {
+  return impl_->admit(
+      impl_->traffic_lights, topic("traffic_lights"), received, [&] {
+        check_observation(msg);
+        return std::pair{
+            measurement_time(msg.stamp),
+            std::make_shared<
+                const autoware_perception_msgs::msg::TrafficLightGroupArray>(
+                msg)};
+      });
+}
+T4Scene SceneBuilder::convert(
+    const autoware_perception_msgs::msg::TrafficLightGroupArray &msg) const {
+  check_observation(msg);
+  auto scene = observation(measurement_time(msg.stamp));
+
+  pack(
+      scene,
+      std::vector<
+          const autoware_perception_msgs::msg::TrafficLightGroupArray *>{&msg});
+  scene.validate();
+  return scene;
+}
+bool SceneBuilder::ingest(const autoware_planning_msgs::msg::LaneletRoute &msg,
+                          int64_t received) {
+  return impl_->admit(impl_->route, topic("route"), received, [&] {
+    if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
+      throw std::invalid_argument("unexpected route frame");
+    auto route = read_route(msg);
+    const auto measured = *route.route.timestamp_ns;
+    return std::pair{
+        measured, std::make_shared<const RouteObservation>(std::move(route))};
+  });
+}
+T4Scene SceneBuilder::convert(
+    const autoware_planning_msgs::msg::LaneletRoute &msg) const {
+  if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
+    throw std::invalid_argument("unexpected route frame");
+  const auto route = read_route(msg);
+  auto scene = observation(*route.route.timestamp_ns);
+  pack(scene, std::vector<const RouteObservation *>{&route});
+  return scene;
+}
+bool SceneBuilder::ingest(
+    const geometry_msgs::msg::AccelWithCovarianceStamped &msg,
+    int64_t received) {
+  return impl_->admit(impl_->acceleration, topic("acceleration"), received,
+                      [&] {
+                        return std::pair{measurement_time(msg.header.stamp),
+                                         read_acceleration(msg, impl_->config)};
+                      });
+}
+T4Scene SceneBuilder::convert(const nav_msgs::msg::Odometry &msg) const {
+  auto time = measurement_time(msg.header.stamp);
+  auto scene = observation(time);
+  auto &ego = scene.ego.emplace();
+  auto &p = ego.poses_3d.emplace(std::vector<uint64_t>{1, 4, 4});
+  auto &v = ego.velocities_3d.emplace(std::vector<uint64_t>{1, 3});
+  auto &w = ego.angular_velocities_3d.emplace(std::vector<uint64_t>{1, 3});
+  write_motion(p, v, w, 0, read_motion(msg, impl_->config));
+  ego.odometry_timestamps_ns = scene.timestamps_ns;
+  return scene;
+}
+T4Scene SceneBuilder::convert(
+    const autoware_vehicle_msgs::msg::SteeringReport &msg) const {
+  if (!std::isfinite(msg.steering_tire_angle))
+    throw std::invalid_argument("invalid steering angle");
+  auto scene = observation(measurement_time(msg.stamp));
+  auto &ego = scene.ego.emplace();
+  ego.tire_steering_angles =
+      Array<double>::from_values({msg.steering_tire_angle}, {1});
+  ego.tire_steering_timestamps_ns = scene.timestamps_ns;
+  return scene;
+}
+T4Scene SceneBuilder::convert(
+    const geometry_msgs::msg::AccelWithCovarianceStamped &msg) const {
+  const auto time = measurement_time(msg.header.stamp);
+  auto accel = read_acceleration(msg, impl_->config);
+  if (accel.body) {
+    std::lock_guard lock(impl_->mutex);
+    const auto support = eligible(impl_->motion, impl_->config.monotonic,
+                                  impl_->config.visibility, time, {});
+    auto orientation = select(support, time, impl_->config.odometry.rule);
+    if (!orientation)
+      throw std::invalid_argument(
+          "body acceleration needs odometry at its measurement time");
+    accel.vector = orientation->value.rotation * accel.vector;
+  }
+  auto scene = observation(time);
+  auto &ego = scene.ego.emplace();
+  ego.accelerations_3d = Array<double>::from_values(
+      {accel.vector.x(), accel.vector.y(), accel.vector.z()}, {1, 3});
+  ego.acceleration_timestamps_ns = scene.timestamps_ns;
+  return scene;
+}
+T4Scene
+SceneBuilder::build_window(int64_t anchor, SceneMetadata meta,
+                           std::optional<int64_t> received_through) const {
+  std::lock_guard lock(impl_->mutex);
+  return impl_->build(window_grid(impl_->config, anchor), std::move(meta),
+                      received_through);
+}
+T4Scene SceneBuilder::build_latest_window(SceneMetadata meta) const {
+  std::lock_guard lock(impl_->mutex);
+  if (impl_->motion.empty())
+    throw std::runtime_error("no odometry anchor");
+  auto latest = std::max_element(
+      impl_->motion.begin(), impl_->motion.end(),
+      [](const auto &a, const auto &b) { return a.measured < b.measured; });
+  return impl_->build(window_grid(impl_->config, latest->measured),
+                      std::move(meta));
+}
+T4Scene SceneBuilder::build_range(SceneMetadata meta,
+                                  std::optional<int64_t> start,
+                                  std::optional<int64_t> end) const {
+  std::lock_guard lock(impl_->mutex);
+  if (start && end && *start >= *end)
+    throw std::invalid_argument("build_range requires start < end");
+  return impl_->range(start, end, std::move(meta));
+}
+void SceneBuilder::discard_before(int64_t cutoff) {
+  std::lock_guard lock(impl_->mutex);
+  if (impl_->discarded_before && cutoff <= *impl_->discarded_before)
+    return;
+  impl_->discarded_before = cutoff;
+  auto drop = [&](auto &rows) {
+    rows.erase(
+        std::remove_if(rows.begin(), rows.end(),
+                       [&](const auto &s) { return s.measured < cutoff; }),
+        rows.end());
+  };
+  drop(impl_->motion);
+  drop(impl_->steering);
+  drop(impl_->indicator);
+  drop(impl_->annotations);
+  drop(impl_->traffic_lights);
+  drop(impl_->acceleration);
+  // Keep the last persistent route before the cutoff as support for future
+  // rows.
+  if (auto it = impl_->config.additional.find("route");
+      it != impl_->config.additional.end() && !it->second.rule.limit_ns &&
+      it->second.rule.method == Method::Previous) {
+    auto &rows = impl_->route;
+    auto last = rows.end();
+    for (auto row = rows.begin(); row != rows.end(); ++row)
+      if (row->measured < cutoff &&
+          (last == rows.end() || std::tie(row->measured, row->received) >=
+                                     std::tie(last->measured, last->received)))
+        last = row;
+    if (last != rows.end()) {
+      auto keep = *last;
+      drop(rows);
+      rows.insert(rows.begin(), std::move(keep));
+    }
+  } else
+    drop(impl_->route);
+}
+void SceneBuilder::reset() {
+  std::lock_guard lock(impl_->mutex);
+  impl_->motion.clear();
+  impl_->steering.clear();
+  impl_->indicator.clear();
+  impl_->annotations.clear();
+  impl_->traffic_lights.clear();
+  impl_->route.clear();
+  impl_->acceleration.clear();
+
+  impl_->discarded_before.reset();
+}
+std::vector<int64_t>
+SceneBuilder::window_anchors(std::optional<int64_t> interval_ns) const {
+  std::lock_guard lock(impl_->mutex);
+  if (!impl_->config.window)
+    throw std::invalid_argument("window_anchors requires a window profile");
+  const int64_t interval = interval_ns.value_or(impl_->config.interval_ns);
+  if (interval <= 0)
+    throw std::invalid_argument("anchor interval must be positive");
+  const auto observations =
+      eligible(impl_->motion, impl_->config.monotonic, Visibility::All, 0, {});
+  if (observations.empty())
+    return {};
+  // A measurement is chosen when at least one request falls between it and
+  // its successor. Iterating measurements also bounds work across long gaps.
+  const auto first = observations.front()->measured,
+             last = observations.back()->measured;
+  std::vector<int64_t> anchors;
+  for (size_t i = 0; i < observations.size(); ++i) {
+    const auto stamp = observations[i]->measured;
+    const auto remainder = distance(first, stamp) % uint64_t(interval);
+    const auto wait = remainder ? uint64_t(interval) - remainder : 0;
+    if (wait <= distance(last, stamp) &&
+        (i + 1 == observations.size() ||
+         wait < distance(observations[i + 1]->measured, stamp)))
+      anchors.push_back(stamp);
+  }
+  return anchors;
+}
+std::string SceneBuilder::topic(const std::string &component) const {
+  if (component == "odometry")
+    return impl_->config.odometry.topic;
+  if (component == "steering")
+    return impl_->config.steering ? impl_->config.steering->topic
+                                  : std::string{};
+  auto it = impl_->config.additional.find(component);
+  return it == impl_->config.additional.end() ? std::string{}
+                                              : it->second.topic;
+}
+} // namespace t4::scene::ros2

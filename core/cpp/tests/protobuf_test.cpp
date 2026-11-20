@@ -1,0 +1,148 @@
+#include "t4_scene/protobuf/arrays.hpp"
+#include "t4_scene/protobuf/messages.hpp"
+#include "t4_scene/protobuf/model_data.hpp"
+#include "t4_scene/protobuf/routes.hpp"
+#include <fstream>
+#include <iostream>
+using namespace t4::scene::protobuf;
+using t4::scene::Float16;
+template <typename T> wire::NumericArray rewrite(const wire::NumericArray &a) {
+  ArrayView<T> view(a);
+  std::vector<T> values(view.size());
+  std::vector<uint8_t> mask(view.size());
+  for (size_t i = 0; i < view.size(); ++i) {
+    mask[i] = view.masked(i);
+    if (!mask[i])
+      values[i] = view.at(i);
+  }
+  return to_array(values, {a.shape().begin(), a.shape().end()},
+                  a.has_mask() ? &mask : nullptr);
+}
+int main(int argc, char **argv) {
+  try {
+    if (argc == 4 && std::string(argv[1]) == "scene") {
+      std::ifstream input(argv[2], std::ios::binary);
+      const std::string bytes((std::istreambuf_iterator<char>(input)), {});
+      auto scene = parse<wire::T4Scene>(bytes);
+      const auto times = ArrayView<int64_t>(scene.timestamps_ns());
+      require(times.size() > 0, "missing timestamps");
+      (void)route_at(scene, size_t(scene.current_index()));
+      if (scene.has_model_data())
+        validate_model_data(scene.model_data());
+      scene.mutable_scene_metadata()->set_scene_id("cpp-produced");
+      auto &entries = *scene.mutable_model_data()->mutable_entries();
+      entries["cpp_text"].set_text("C++ → Python");
+      std::vector<uint8_t> missing{0, 1};
+      *entries["cpp_tensor"].mutable_tensor() =
+          to_array<double>({2.5, 0.}, {2}, &missing);
+      std::ofstream(argv[3], std::ios::binary) << serialize(scene);
+      return 0;
+    }
+    if (argc == 3) {
+      std::ifstream input(argv[1], std::ios::binary);
+      const std::string bytes((std::istreambuf_iterator<char>(input)), {});
+      const auto a = parse<wire::NumericArray>(bytes);
+      wire::NumericArray out;
+      switch (a.dtype()) {
+      case wire::NumericArray::BOOL:
+        out = rewrite<bool>(a);
+        break;
+      case wire::NumericArray::INT8:
+        out = rewrite<int8_t>(a);
+        break;
+      case wire::NumericArray::INT16:
+        out = rewrite<int16_t>(a);
+        break;
+      case wire::NumericArray::INT32:
+        out = rewrite<int32_t>(a);
+        break;
+      case wire::NumericArray::INT64:
+        out = rewrite<int64_t>(a);
+        break;
+      case wire::NumericArray::UINT8:
+        out = rewrite<uint8_t>(a);
+        break;
+      case wire::NumericArray::UINT16:
+        out = rewrite<uint16_t>(a);
+        break;
+      case wire::NumericArray::UINT32:
+        out = rewrite<uint32_t>(a);
+        break;
+      case wire::NumericArray::UINT64:
+        out = rewrite<uint64_t>(a);
+        break;
+      case wire::NumericArray::FLOAT16:
+        out = rewrite<Float16>(a);
+        break;
+      case wire::NumericArray::FLOAT32:
+        out = rewrite<float>(a);
+        break;
+      case wire::NumericArray::FLOAT64:
+        out = rewrite<double>(a);
+        break;
+      default:
+        throw std::invalid_argument("unsupported dtype");
+      }
+      std::ofstream(argv[2], std::ios::binary) << serialize(out);
+      return 0;
+    }
+    auto a = to_array<int64_t>({1234567890123456789LL, -42}, {2});
+    require(ArrayView<int64_t>(parse<wire::NumericArray>(serialize(a))).at(0) ==
+                1234567890123456789LL,
+            "integer roundtrip");
+    std::vector<uint8_t> mask{0, 1};
+    auto b = to_array<double>({1.25, 9.0}, {2}, &mask);
+    require(ArrayView<double>(b).masked(1), "mask roundtrip");
+    bool rejected = false;
+    try {
+      ArrayView<float> wrong(b);
+    } catch (const std::invalid_argument &) {
+      rejected = true;
+    }
+    require(rejected, "dtype must be checked");
+    b.set_mask("xx");
+    rejected = false;
+    try {
+      ArrayView<double> wrong(b);
+    } catch (const std::invalid_argument &) {
+      rejected = true;
+    }
+    require(rejected, "mask must be checked");
+    require(ArrayView<bool>(to_array<bool>({true, false}, {2})).at(0),
+            "bool roundtrip");
+    require(ArrayView<Float16>(to_array<Float16>({{0x3c00}}, {1})).at(0).bits ==
+                0x3c00,
+            "half roundtrip");
+    wire::T4Scene routes;
+    *routes.mutable_timestamps_ns() = to_array<int64_t>({0, 10, 20}, {3});
+    auto *initial = routes.mutable_routes()->add_rows();
+    initial->set_timestamp_ns(0);
+    auto *segment = initial->add_segments();
+    segment->add_lane_ids(20);
+    segment->set_preferred_lane_id(20);
+    auto *empty = routes.mutable_routes()->add_rows();
+    empty->set_timestamp_ns(20);
+    *routes.mutable_routes()->mutable_indices() =
+        to_array<int64_t>({0, 0, 1}, {3});
+    require(route_at(routes, 0) == route_at(routes, 1), "held route is shared");
+    require(route_at(routes, 1)->segments(0).preferred_lane_id() == 20,
+            "active route selected");
+    require(route_at(routes, 2)->segments_size() == 0, "empty route retained");
+    *routes.mutable_routes()->mutable_indices() =
+        to_array<int64_t>({0, 0, -1}, {3});
+    require(route_at(routes, 2) == nullptr, "unavailable route retained");
+    *routes.mutable_routes()->mutable_indices() =
+        to_array<int64_t>({0, 2, -1}, {3});
+    rejected = false;
+    try {
+      route_at(routes, 1);
+    } catch (const std::invalid_argument &) {
+      rejected = true;
+    }
+    require(rejected, "out-of-range route indices rejected");
+    return 0;
+  } catch (const std::exception &e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+  }
+}

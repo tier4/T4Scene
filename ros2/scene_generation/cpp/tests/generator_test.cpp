@@ -1,0 +1,158 @@
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <rclcpp/time.hpp>
+#include <rosbag2_cpp/writer.hpp>
+#include <t4_scene/protobuf/scene.hpp>
+#include <t4scene_ros2/generator.hpp>
+
+namespace fs = std::filesystem;
+using namespace t4::scene;
+using ros2::SceneBuilder;
+constexpr int64_t step = 100000000;
+void check(bool condition, const char *why) {
+  if (!condition)
+    throw std::runtime_error(why);
+}
+nav_msgs::msg::Odometry odom(int64_t time, double x) {
+  nav_msgs::msg::Odometry msg;
+  msg.header.frame_id = "map";
+  msg.child_frame_id = "base_link";
+  msg.header.stamp = rclcpp::Time(time);
+  msg.pose.pose.position.x = x;
+  msg.pose.pose.orientation.z = std::sqrt(0.5);
+  msg.pose.pose.orientation.w = std::sqrt(0.5);
+  msg.twist.twist.linear.x = 3;
+  return msg;
+}
+autoware_vehicle_msgs::msg::SteeringReport steer(int64_t time, float angle) {
+  autoware_vehicle_msgs::msg::SteeringReport msg;
+  msg.stamp = rclcpp::Time(time);
+  msg.steering_tire_angle = angle;
+  return msg;
+}
+int main(int argc, char **argv) {
+  try {
+    if (argc != 3)
+      return 2;
+    fs::path configs = argv[1];
+    auto pattern = (fs::path(argv[2]) / "generation-test-XXXXXX").string();
+    if (!mkdtemp(pattern.data()))
+      throw std::runtime_error("cannot create test directory");
+    fs::path work = pattern, bag = work / "test_bag";
+    SceneBuilder live(configs / "online.yaml");
+    {
+      rosbag2_cpp::Writer writer;
+      writer.open(bag.string());
+      for (int i = 0; i <= 36; ++i) {
+        auto msg = odom(i * step, i);
+        writer.write(msg, live.topic("odometry"), rclcpp::Time(i * step));
+        live.ingest(msg, i * step);
+      }
+      // Both steering samples arrive after the anchor. The live snapshot has
+      // already received both and rejects the second one's older stamp.
+      auto first = steer(36 * step, 0.25);
+      auto late = steer(35 * step, 0.5);
+      writer.write(first, live.topic("steering"), rclcpp::Time(36 * step + 1));
+      writer.write(late, live.topic("steering"), rclcpp::Time(36 * step + 2));
+      check(live.ingest(first, 36 * step + 1), "first arrival rejected");
+      check(!live.ingest(late, 36 * step + 2), "out-of-order arrival accepted");
+    }
+    auto window = live.build_latest_window({"window"});
+    check(window.size() == 37 && window.current_index == 36, "window grid");
+    check(std::abs(window.ego->velocities_3d->at(1) - 3) < 1e-9,
+          "child-frame velocity rotation");
+    check(window.ego->tire_steering_angles->masked(35) &&
+              window.ego->tire_steering_timestamps_ns->masked(35) &&
+              !window.ego->tire_steering_angles->masked(36) &&
+              window.ego->tire_steering_angles->at(36) == 0.25,
+          "rows before the first admitted steering measurement must be missing");
+    const auto replay =
+        ros2::open_bag(bag, configs / "online.yaml");
+    check(protobuf::to_proto(replay->build_window(36 * step, {"window"}))
+                  .SerializeAsString() ==
+              protobuf::to_proto(window).SerializeAsString(),
+          "bag/live parity");
+    check(replay->build_window(36 * step, {"decision"}, 36 * step)
+              .ego->tire_steering_angles->masked(36),
+          "decision replay included a late message");
+    {
+      std::ifstream input(configs / "online.yaml");
+      std::string cfg((std::istreambuf_iterator<char>(input)), {});
+      cfg.replace(cfg.find("decision_snapshot"),
+                  std::string("decision_snapshot").size(), "at_anchor");
+      std::ofstream(work / "strict.yaml") << cfg;
+      auto strict = ros2::open_bag(bag, work / "strict.yaml");
+      check(strict->build_latest_window({"strict"})
+                .ego->tire_steering_angles->masked(36),
+            "late message leaked into at_anchor");
+    }
+    auto offline =
+        ros2::open_bag(bag, configs / "range.yaml");
+    auto range = offline->build_range({"range"}, 34 * step + 1, 36 * step + 1);
+    check(range.current_index == 0 && range.size() == 2 &&
+              range.timestamps_ns.at(0) == 35 * step,
+          "range bounds");
+    check(range.ego->tire_steering_angles->at(0) == 0.5, "offline reordering");
+    check(offline->build_range({"bag"}).size() == 37, "complete recording");
+    offline->ingest(steer(35 * step, 0.75), 37 * step);
+    check(offline->build_range({"bag"}).ego->tire_steering_angles->at(35) ==
+              0.75,
+          "duplicate measurement");
+    SceneBuilder sparse(configs / "range.yaml");
+    sparse.ingest(odom(0, 0), 0);
+    sparse.ingest(odom(2 * step, 2), 2 * step);
+    sparse.ingest(odom(6 * step, 6), 6 * step);
+    sparse.ingest(steer(0, 0.25), 0);
+    sparse.ingest(steer(2 * step, 0.5), 2 * step);
+    auto sampled = sparse.build_range({"sparse"});
+    check(sampled.ego->poses_3d->at(16 + 3) == 1 &&
+              sampled.ego->odometry_timestamps_ns->at(1) == step,
+          "interpolated translation or timestamp");
+    check(sampled.ego->tire_steering_angles->at(1) == 0.375 &&
+              sampled.ego->tire_steering_timestamps_ns->at(1) == step,
+          "interpolated steering angle or timestamp");
+    check(!sampled.ego->poses_3d->masked(4 * 16) &&
+              sampled.ego->poses_3d->at(4 * 16 + 3) == 4 &&
+              sampled.ego->odometry_timestamps_ns->at(4) == 4 * step,
+          "odometry must interpolate when both samples are 200 ms away");
+    check(!sampled.ego->tire_steering_angles->masked(4) &&
+              sampled.ego->tire_steering_angles->at(4) == 0.5 &&
+              sampled.ego->tire_steering_timestamps_ns->at(4) == 2 * step,
+          "steering hold at 200 ms must retain the measurement time");
+    check(sampled.ego->odometry_timestamps_ns->masked(5) &&
+              sampled.ego->tire_steering_timestamps_ns->masked(5) &&
+              !sampled.ego->available->at(5),
+          "observations beyond the per-side limit must remain missing");
+    auto held = live.build_window(37 * step, {"held"});
+    check(held.ego->odometry_timestamps_ns->at(36) == 36 * step &&
+              held.ego->tire_steering_angles->at(36) == 0.25,
+          "hold must preserve its source time");
+    live.discard_before(37 * step);
+    check(!live.ingest(odom(36 * step, 36), 38 * step),
+          "pruned sample readmitted");
+    live.reset();
+    check(window.ego->tire_steering_angles->at(36) == 0.25,
+          "snapshot ownership");
+    bool rejected = false;
+    try {
+      live.build_latest_window({"empty"});
+    } catch (const std::runtime_error &e) {
+      rejected = std::string(e.what()).find("no odometry anchor") !=
+                 std::string::npos;
+    }
+    check(rejected, "latest window requires an anchor");
+    live.ingest(odom(36 * step, 36), 36 * step);
+    auto startup = live.build_latest_window({"startup"});
+    check(startup.current_index == 36 &&
+              startup.ego->odometry_timestamps_ns->masked(35) &&
+              startup.ego->odometry_timestamps_ns->at(36) == 36 * step,
+          "startup must retain missing history and the observed anchor");
+    fs::remove_all(work);
+    return 0;
+  } catch (const std::exception &e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+  }
+}

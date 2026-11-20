@@ -1,0 +1,263 @@
+// Usage scenarios for independently owned, shared and borrowed Scene data.
+#include <functional>
+#include <iostream>
+#include <limits>
+#include <t4_scene/requirements.hpp>
+#include <t4_scene/scene.hpp>
+
+using namespace t4::scene;
+namespace {
+void check(bool condition, const char *message) {
+  if (!condition)
+    throw std::runtime_error(message);
+}
+template <typename Exception, typename Function>
+void rejects(Function function) {
+  try {
+    function();
+  } catch (const Exception &) {
+    return;
+  }
+  throw std::runtime_error("operation should have rejected invalid input");
+}
+
+void shared_arrays_require_explicit_copy_for_writes() {
+  auto array = Array<double>::from_values({1, 2, 3, 4, 5, 6}, {2, 3});
+  check(array.is_writable(), "new array must be writable");
+  auto shared = array;
+  rejects<std::logic_error>([&] { array.set(0, 99); });
+  auto row = shared.row(1);
+  check(row.data() == array.data() + 3 &&
+            row.shape() == std::vector<uint64_t>{3},
+        "row must retain its selected storage");
+  rejects<std::logic_error>([&] { row.mutable_data(); });
+  auto edited = row.clone();
+  edited.set(0, 40);
+  check(row.at(0) == 4 && edited.at(0) == 40, "clone must isolate edits");
+  shared.set_mask({0, 1, 0, 0, 0, 0});
+  check(!shared.get(1) && array.at(1) == 2,
+        "replacing a mask must not alter another handle");
+  rejects<std::invalid_argument>([&] { shared.at(1); });
+  rejects<std::invalid_argument>([&] { shared.set_mask({2, 0, 0, 0, 0, 0}); });
+  auto masked = shared.clone();
+  masked.set(1, 22);
+  check(!masked.get(1), "writing a value must not silently clear its mask");
+  masked.clear_mask();
+  check(masked.at(1) == 22 && shared.masked(1),
+        "mask edits must stay independent");
+  rejects<std::out_of_range>([&] { array.row(2); });
+  rejects<std::out_of_range>([&] { array.get(6); });
+}
+
+void scalar_empty_and_external_arrays_preserve_their_meanings() {
+  Array<bool> empty({0, 3});
+  empty.set_mask({});
+  check(empty.clone().has_mask(), "present empty mask must stay present");
+  check(empty.slice_rows(0, 0).size() == 0,
+        "empty row slice must remain empty");
+  Array<int32_t> zero_width({3, 0});
+  check(zero_width.row(2).shape() == std::vector<uint64_t>{0},
+        "empty row retains its trailing shape");
+  auto nested = Array<int32_t>::from_values({1, 2, 3}, {3});
+  nested.set_mask({0, 0, 1});
+  auto last = nested.slice_rows(1, 2).row(1);
+  check(last.shape().empty() && last.masked(0) &&
+            last.data() == nested.data() + 2,
+        "nested scalar view retains its data and mask offsets");
+  Array<bool> scalar(std::vector<uint64_t>{});
+  scalar.set(0, true);
+  check(scalar.at(0), "empty shape denotes a scalar");
+  rejects<std::out_of_range>([&] { scalar.row(0); });
+  rejects<std::overflow_error>([] { Array<double> bad({uint64_t(-1), 2}); });
+  rejects<std::invalid_argument>([] { Array<double>::from_values({1}, {2}); });
+  auto owner = std::make_shared<std::vector<float>>(
+      std::initializer_list<float>{1, 2, 3});
+  auto borrowed = Array<float>::borrow(owner, owner->data(), {3});
+  owner.reset();
+  check(borrowed.at(2) == 3, "borrow must retain its external owner");
+  rejects<std::logic_error>([&] { borrowed.mutable_data(); });
+  rejects<std::invalid_argument>(
+      [] { Array<float>::borrow({}, nullptr, {0}); });
+}
+
+T4Scene make_scene() {
+  T4Scene scene;
+  scene.scene_metadata.scene_id = "editable-records";
+  scene.timestamps_ns = Array<int64_t>::from_values({0, 10, 20}, {3});
+  scene.current_index = 1;
+  scene.ego.emplace();
+  scene.ego->velocities_3d =
+      Array<double>::from_values({1, 2, 3, 4, 5, 6, 7, 8, 9}, {3, 3});
+  scene.validate();
+  return scene;
+}
+
+void consumer_requirements_check_block_and_frame_coverage() {
+  const SceneRequirements req{{"lidar", "model_data"}, {"goal", "lidar"}, 1, 1};
+  check(req.optional_fields() == SceneRequirements::Fields{"goal"} &&
+            req.requested_fields() ==
+                SceneRequirements::Fields{"goal", "lidar", "model_data"},
+        "optional reads and required reads must combine");
+  auto scene = make_scene();
+  scene.lidar.emplace(3); // Three missing observations in a present block.
+  scene.model_data.emplace();
+  req.validate(scene);
+  for (const auto anchor : {0, 2, 3}) {
+    scene.current_index = anchor;
+    rejects<std::invalid_argument>([&] { req.validate(scene); });
+  }
+  scene.current_index = 1;
+  const SceneRequirements goal{{"goal"}};
+  rejects<std::invalid_argument>([&] { goal.validate(scene); });
+  scene.goal_poses.emplace(std::vector<uint64_t>{3, 4});
+  goal.validate(scene);
+  scene.goal_poses.reset();
+  scene.goal_poses_3d.emplace(std::vector<uint64_t>{3, 4, 4});
+  goal.validate(scene);
+  rejects<std::invalid_argument>([] { SceneRequirements{{"routes"}}; });
+  rejects<std::invalid_argument>([] { SceneRequirements{{}, {"goal_poses"}}; });
+  rejects<std::invalid_argument>([] { SceneRequirements{{}, {}, -1, 0}; });
+  rejects<std::invalid_argument>([] { SceneRequirements{{}, {}, 0, -1}; });
+}
+
+void frames_and_windows_retain_arrays_without_retiming() {
+  auto scene = make_scene();
+  auto frame = scene.current_frame();
+  check(frame.ego_status->ego_velocity_3d->at(0) == 4, "current row selection");
+  check(frame.frame_index == 1, "missing source index uses local row index");
+  auto window = scene.slice_time(1, 3);
+  check(window.timestamps_ns.data() == scene.timestamps_ns.data() + 1,
+        "window must share values");
+  check(window.current_index == 0 && window.size() == 2,
+        "window must rebase current index");
+  scene.ego->velocities_3d->set_mask({1, 1, 1, 1, 0, 1, 0, 0, 0});
+  check(!scene.frame_at(0).ego_status->ego_velocity_3d,
+        "fully masked row is missing");
+  check(scene.frame_at(1).ego_status->ego_velocity_3d->masked(0),
+        "partial row keeps its mask");
+  scene.ego->velocities_3d.reset();
+  check(frame.ego_status->ego_velocity_3d->at(2) == 6,
+        "frame must retain its owner");
+  rejects<std::invalid_argument>([&] { scene.slice_time(2, 3); });
+  rejects<std::out_of_range>([&] { scene.frame_at(3); });
+  scene.model_data = ModelData{{"opaque", std::string("value")}};
+  check(scene.current_frame().model_data.has_value(),
+        "current frame must retain model data");
+  check(!scene.frame_at(0).model_data,
+        "model data is not attached to historical frames");
+  rejects<std::invalid_argument>([&] { scene.slice_time(0, 3); });
+}
+
+void slice_model_data_callback() {
+  auto scene = make_scene();
+  std::size_t calls = 0;
+  const auto slice = [&](const ModelData &payload, std::size_t start,
+                         std::size_t stop) {
+    ++calls;
+    check(start == 1 && stop == 3, "callback received incorrect time bounds");
+    check(std::get<std::string>(payload.at("opaque")) == "original",
+          "incorrect input payload");
+    return ModelData{{"opaque", std::string("sliced")}};
+  };
+  check(!scene.slice_time(1, 3, slice).model_data,
+        "absent payload must stay absent");
+  scene.model_data.emplace();
+  const auto empty = scene.slice_time(1, 3, slice);
+  check(empty.model_data && empty.model_data->empty() && calls == 0,
+        "empty payload must pass through");
+  scene.model_data->emplace("opaque", std::string("original"));
+  rejects<std::invalid_argument>([&] { scene.slice_time(2, 3, slice); });
+  const auto window = scene.slice_time(1, 3, slice);
+  check(calls == 1 &&
+            std::get<std::string>(window.model_data->at("opaque")) == "sliced",
+        "slice must store the callback result");
+  check(std::get<std::string>(scene.model_data->at("opaque")) == "original",
+        "source payload changed");
+  const auto dropped =
+      scene.slice_time(0, 3, [](const ModelData &, std::size_t, std::size_t) {
+        return std::nullopt;
+      });
+  check(!dropped.model_data, "full-range slice must honor explicit discard");
+}
+
+void spatial_origin_defaults_to_current_ego() {
+  auto scene = make_scene();
+  rejects<std::invalid_argument>([&] { scene.reanchor(); });
+  std::vector<double> poses;
+  for (std::size_t i = 0; i < scene.size(); ++i) {
+    const Transform3D pose{0, -1, 0, 4, 1, 0, 0, 5, 0, 0, 1, 0, 0, 0, 0, 1};
+    poses.insert(poses.end(), pose.begin(), pose.end());
+  }
+  scene.ego->poses_3d = Array<double>::from_values(poses, {3, 4, 4});
+  // Selection and coordinate changes can be used while unrelated fields are
+  // being edited.
+  scene.routes.emplace();
+  auto local = scene.reanchor();
+  scene.routes.reset();
+
+  const auto pose = local.ego->poses_3d->row(local.current_index);
+  check(std::abs(pose.at(3)) < 1e-12 && std::abs(pose.at(7)) < 1e-12 &&
+            std::abs(pose.at(0) - 1) < 1e-12,
+        "default origin must use current ego axes");
+  rejects<std::invalid_argument>([&] { map_to_scene(local); });
+  scene.model_data.emplace();
+  const auto ignored = [](const ModelData &,
+                          const Transform3D &) -> std::optional<ModelData> {
+    throw std::runtime_error("empty payload triggered callback");
+  };
+  check(scene.reanchor(std::nullopt, ignored).model_data->empty(),
+        "empty payload changed");
+  scene.model_data->emplace("key", std::string("opaque"));
+  rejects<std::invalid_argument>([&] { scene.reanchor(); });
+}
+
+void validation_distinguishes_invalid_missing_and_empty() {
+  auto scene = make_scene();
+  scene.ego->velocities_3d = Array<double>({3, 2});
+  rejects<std::invalid_argument>([&] { scene.validate(); });
+  scene.ego.reset();
+  scene.routes.emplace();
+  scene.routes->indices = Array<int64_t>::from_values({-1, 0, -1}, {3});
+  rejects<std::invalid_argument>([&] { scene.validate(); });
+  scene.routes->rows.emplace_back();
+  scene.validate();
+  check(scene.frame_at(1).route.has_value() && !scene.frame_at(0).route,
+        "empty route differs from missing route");
+  scene.annotations.emplace();
+  scene.annotations->available =
+      Array<bool>::from_values({false, true, false}, {3});
+  scene.validate();
+  check(scene.frame_at(1).annotations.has_value() &&
+            !scene.frame_at(0).annotations,
+        "empty annotation batch differs from missing batch");
+  scene.annotations->box_offsets =
+      Array<int64_t>::from_values({0, 0, 0, 0}, {4});
+  rejects<std::invalid_argument>([&] { scene.validate(); });
+  scene.annotations.reset();
+  scene.timestamps_ns = Array<int64_t>::from_values({0, 10, 21}, {3});
+  rejects<std::invalid_argument>([&] { scene.validate(); });
+  scene.timestamps_ns =
+      Array<int64_t>::from_values({std::numeric_limits<int64_t>::min(),
+                                   std::numeric_limits<int64_t>::max()},
+                                  {2});
+  rejects<std::invalid_argument>([&] { scene.validate(); });
+}
+} // namespace
+
+int main() {
+  try {
+    shared_arrays_require_explicit_copy_for_writes();
+    scalar_empty_and_external_arrays_preserve_their_meanings();
+    consumer_requirements_check_block_and_frame_coverage();
+    frames_and_windows_retain_arrays_without_retiming();
+    slice_model_data_callback();
+    spatial_origin_defaults_to_current_ego();
+    validation_distinguishes_invalid_missing_and_empty();
+    std::cout
+        << "Native data ownership, selection and validation scenarios passed\n";
+    return 0;
+  } catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}

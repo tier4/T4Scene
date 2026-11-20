@@ -1,0 +1,84 @@
+#include <cstring>
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+#include <pybind11/stl/filesystem.h>
+#include <rclcpp/serialization.hpp>
+#include <rclcpp/serialized_message.hpp>
+#include <t4_scene/protobuf/scene.hpp>
+#include <t4scene_ros2/generator.hpp>
+namespace py = pybind11;
+using namespace t4::scene;
+using ros2::SceneBuilder;
+namespace {
+template <class Msg> Msg decode(const py::bytes &data) {
+  std::string bytes = data;
+  if (bytes.empty())
+    throw std::invalid_argument("empty serialized ROS message");
+  rclcpp::SerializedMessage buffer(bytes.size());
+  auto &raw = buffer.get_rcl_serialized_message();
+  std::memcpy(raw.buffer, bytes.data(), bytes.size());
+  raw.buffer_length = bytes.size();
+  Msg msg;
+  rclcpp::Serialization<Msg>().deserialize_message(&buffer, &msg);
+  return msg;
+}
+SceneMetadata metadata(const py::object &value) {
+  if (py::isinstance<py::str>(value))
+    return {value.cast<std::string>()};
+  return {value.attr("scene_id").cast<std::string>(),
+          value.attr("recording_id").cast<std::optional<std::string>>(),
+          value.attr("tags").cast<std::vector<std::string>>()};
+}
+py::bytes snapshot(const T4Scene &scene) {
+  // The builder has already prepared the Scene for this internal transfer.
+  protobuf::wire::T4Scene message;
+  protobuf::record_io::write(scene, message);
+  return py::bytes(message.SerializeAsString());
+}
+template <class Msg>
+void bind_message(py::class_<SceneBuilder> &api, const std::string &name) {
+  api.def(("ingest_" + name).c_str(),
+          [](SceneBuilder &b, const py::bytes &payload, int64_t received) {
+            return b.ingest(decode<Msg>(payload), received);
+          });
+  api.def(("convert_" + name).c_str(),
+          [](const SceneBuilder &b, const py::bytes &payload) {
+            return snapshot(b.convert(decode<Msg>(payload)));
+          });
+}
+} // namespace
+PYBIND11_MODULE(_native, m) {
+  py::class_<SceneBuilder> api(m, "Builder");
+  bind_message<nav_msgs::msg::Odometry>(api, "odometry");
+  bind_message<autoware_vehicle_msgs::msg::SteeringReport>(api, "steering");
+  bind_message<autoware_vehicle_msgs::msg::TurnIndicatorsReport>(api,
+                                                                 "indicator");
+  bind_message<autoware_perception_msgs::msg::TrackedObjects>(api,
+                                                              "annotations");
+  bind_message<autoware_perception_msgs::msg::TrafficLightGroupArray>(
+      api, "traffic_lights");
+  bind_message<autoware_planning_msgs::msg::LaneletRoute>(api, "route");
+  bind_message<geometry_msgs::msg::AccelWithCovarianceStamped>(api,
+                                                               "acceleration");
+  api.def(py::init<const std::filesystem::path &>())
+      .def_static("open_bag", &ros2::open_bag,
+                  py::call_guard<py::gil_scoped_release>())
+      .def("window",
+           [](const SceneBuilder &b, int64_t anchor, const py::object &id,
+              std::optional<int64_t> through) {
+             return snapshot(b.build_window(anchor, metadata(id), through));
+           })
+      .def("latest_window",
+           [](const SceneBuilder &b, const py::object &id) {
+             return snapshot(b.build_latest_window(metadata(id)));
+           })
+      .def("range",
+           [](const SceneBuilder &b, const py::object &id,
+              std::optional<int64_t> start, std::optional<int64_t> end) {
+             return snapshot(b.build_range(metadata(id), start, end));
+           })
+      .def("window_anchors", &SceneBuilder::window_anchors)
+      .def("topic", &SceneBuilder::topic)
+      .def("reset", &SceneBuilder::reset)
+      .def("discard_before", &SceneBuilder::discard_before);
+}

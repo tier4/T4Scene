@@ -1,0 +1,150 @@
+# Using T4Scene in Python
+
+Use `T4Scene` to build a driving Scene from arrays, read observations at a
+decision time, or exchange the result with another Python or C++ application.
+A Scene stores a regular grid of reference times in nanoseconds. Its
+`current_index` selects the decision frame. Each component, such as ego motion
+or traffic lights, can also carry the time of its own measurement.
+
+## Install the SDK
+
+From the **repository root**, with Python 3.10 or newer:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+```
+
+The base package includes NumPy, the generated Protobuf bindings, and Shapely for polygon validation.
+Install extras for the operations your application uses. For example,
+`python -m pip install ".[maps]"` adds native map support.
+
+| Extra | When to install it |
+| --- | --- |
+| `maps` | Load and exchange native Lanelet2 geometry or query which lights control a lane. |
+| `tensor` | Work with Torch tensors on your chosen device. |
+
+## Build a Scene and read the current frame
+
+This window has three ego velocity observations, 100 ms apart. The middle row
+is the decision frame. Run the Python examples in this section in order.
+
+```python
+import numpy as np
+from t4scene import SceneMetadata, T4Scene
+from t4scene.data.ego import EgoSequence
+
+scene = T4Scene(
+    SceneMetadata("drive-01"),
+    timestamps_ns=np.array([900_000_000, 1_000_000_000, 1_100_000_000], dtype=np.int64),
+    current_index=1,
+    ego=EgoSequence(velocities_3d=np.array([[4.0, 0.0, 0.0], [5.0, 0.0, 0.0], [6.0, 0.0, 0.0]])),
+)
+scene.validate()
+frame = scene.current_frame
+print(frame.timestamp_ns, frame.ego_status.ego_velocity_3d.tolist())
+# 1000000000 [5.0, 0.0, 0.0]
+```
+
+Call `scene.validate()` after editing public fields. Selecting a frame or a
+window checks the selected rows. An entirely masked goal or ego vector becomes
+`None` on a frame. A partly known vector retains its component mask. A window
+keeps only routes selected by its rows, and omits routes if all are missing.
+NumPy time-column slices share storage and reject writes through the view.
+Treat shared sensor payloads and Torch views as read-only.
+
+`frame_at(i)` reads row `i`. To keep only history and current, use
+`scene.slice_time(0, scene.current_index + 1)`. The interval includes its
+start, excludes its stop, and must contain the current row. Observations keep
+their measurement times. An absent component is `None`. NumPy masks identify
+unavailable values within a present array.
+
+## Declare the Scene inputs a consumer needs
+
+A planner or evaluator can declare its required and optional blocks before a
+source loads a window. For example, this consumer can use a goal when available
+and needs one reference row before and one after the decision frame.
+
+```python
+from t4scene.requirements import SceneRequirements
+
+inputs = SceneRequirements(
+    fields={"ego"},
+    optional_fields={"goal"},
+    history_frames=1,
+    future_frames=1,
+)
+# A source with selective loading can request inputs.requested_fields.
+inputs.validate(scene)
+```
+
+Both sets accept `ego`, `annotations`, `map`, `route`, `traffic_lights`, `cameras`,
+`lidar`, `goal` and `model_data`. Required fields take precedence on overlap.
+`route` checks `scene.routes`. A `goal` can use either 2D or 3D poses.
+The frame minima default to zero and exclude the current row.
+Missing required blocks or insufficient rows raise `ValueError`.
+A present block can contain masked values or empty observations. Consumers
+check their own per-row validity, sampling interval and model-specific keys.
+See the [coverage examples](tests/test_requirements.py).
+
+## Save a Scene and read it back
+
+Continue with the Scene above. This writes one binary snapshot in the current
+directory. A C++ reader can open the same file.
+
+```python
+from pathlib import Path
+from t4scene.protobuf import t4_scene_pb2
+
+path = Path("drive-01.pb")
+path.write_bytes(scene.to_proto().SerializeToString())
+restored = T4Scene.from_proto(t4_scene_pb2.T4Scene.FromString(path.read_bytes()))
+print(restored.scene_metadata.scene_id)  # drive-01
+```
+
+Serialization takes a CPU snapshot of tensor data. If your Scene has loaded
+map geometry, export the map once and use the resource store when encoding
+each Scene. See [working with maps](maps.md#exchange-a-map-once).
+
+## Choose an operation
+
+| I want to… | Use |
+| --- | --- |
+| Express a Scene in local axes | `scene.reanchor((x, y, yaw))`, with metres and radians in the original Scene. Omit the origin to use the current ego pose when available. The time grid and current index stay the same. |
+| Align a map or look up a signal | `map_to_scene(scene)` and `traffic_light_group_ids(map_data, lane_id)`. See [coordinates, routes and lights](maps.md). |
+| Validate Scene data | `scene.validate()` checks the data structure. An adapter can then check the fields and time coverage its model needs. |
+| Use tensors for model inputs | `to_torch` and `to_numpy` in `t4scene.data.array_ops` convert numeric fields explicitly. See [Torch examples](tests/test_torch_scene.py). |
+| Create windows from a bag or live messages | Use the [ROS2 Scene generator](../../ros2/scene_generation/python/README.md) for message selection and resampling. |
+
+**Model-owned fields.** If `scene.model_data` is nonempty, pass a callback when
+slicing or changing axes. `slice_model_data(payload, start, stop)` receives the
+time bounds. `reanchor_model_data(payload, old_to_new)` receives the 4×4
+old-Scene-to-new-Scene transform. Treat the input as read-only and return the
+replacement dictionary, or return `None` to rebuild features later. For example,
+`scene.reanchor((10., 20., 0.), reanchor_model_data=lambda payload, matrix: None)`
+discards cached features in the new Scene. Absent and empty dictionaries skip
+the callback. Dense Torch geometry retains its gradient graph. When combining
+masked NumPy observations with a Torch origin, supply a fixed origin.
+
+## Install in another project
+
+To build a wheel, run `python -m pip install build` and `python -m build --wheel`
+at the repository root. Copy the resulting `.whl` from `dist/` and install it
+with `python -m pip install /path/to/the-wheel.whl` in the consuming environment.
+To depend on a Git revision instead, use a PEP 508 dependency of the form
+`t4scene @ git+https://github.com/OWNER/t4scene.git@COMMIT_SHA` in your
+project's dependency list. Substitute the accessible repository and the full
+commit you tested.
+
+## Run the tests
+
+From the repository root, test the installed SDK:
+
+```bash
+python -m pip install ".[dev,maps]"
+python -I -m pytest core/python/tests -q
+```
+
+Add the `tensor` extra to exercise Torch cases. For Python/C++ round trips,
+see the [exchange tests](../tests/README.md).

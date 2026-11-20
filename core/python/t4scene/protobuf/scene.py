@@ -1,0 +1,125 @@
+"""Convert the experimental public Scene without silently dropping fields."""
+
+from copy import copy
+
+from t4scene.data.tags import normalize_tags
+from t4scene.data.ego import EgoSequence
+from t4scene.data.objects import AnnotationSequence
+from t4scene.data.scene import SceneMetadata, T4Scene
+
+from ._generated import t4_scene_pb2 as pb
+from .blocks import (
+    read_block,
+    read_blocks,
+    read_fields,
+    write_block,
+    write_blocks,
+)
+from .maps import MapResourceStore
+from .model_data import model_data_from_proto, model_data_to_proto
+
+
+def to_proto(
+    scene: T4Scene, *, map_resources: MapResourceStore | None = None, validate: bool = True
+) -> pb.T4Scene:
+    """Encode public fields and portable model_data without running model logic.
+
+    ``validate=False`` skips Scene semantics for already validated inputs.
+    Wire shape/dtype checks still apply.
+
+    Model data keys stay opaque. Unsupported value types are rejected even
+    when Scene semantic validation is disabled.
+    """
+    from t4scene.data.array_ops import contains_tensor, to_numpy
+
+    model_data = scene.model_data
+    if model_data is not None:
+        scene = copy(scene)
+        scene.model_data = None
+    if contains_tensor(scene):
+        scene = to_numpy(scene, detach=True, copy_arrays=False)
+    excluded = (
+        "scene_metadata",
+        "current_index",
+        "ego",
+        "annotations",
+        "map",
+        "routes",
+        "traffic_lights",
+        "cameras",
+        "lidar",
+        "model_data",
+    )
+    if validate:
+        scene.validate()
+    result = pb.T4Scene(current_index=scene.current_index)
+    metadata = result.scene_metadata
+    metadata.scene_id = scene.scene_metadata.scene_id
+    metadata.tags.extend(normalize_tags(scene.scene_metadata.tags))
+    if scene.scene_metadata.recording_id is not None:
+        metadata.recording_id = scene.scene_metadata.recording_id
+    write_block(scene, result, exclude=excluded)
+    if scene.ego is not None:
+        write_block(scene.ego, result.ego)
+    if scene.annotations is not None:
+        write_block(scene.annotations, result.annotations)
+    write_blocks(scene, result, map_resources)
+    if model_data is not None:
+        result.model_data.CopyFrom(model_data_to_proto(model_data))
+    return result
+
+
+def from_proto(
+    message: pb.T4Scene, *, map_resources: MapResourceStore | None = None, validate: bool = True
+) -> T4Scene:
+    """Decode and validate the public Scene.
+
+    ``validate=False`` skips Scene semantics. Wire structure checks remain enabled.
+
+    Unknown protobuf fields are not retained by the NumPy representation; this
+    converter is not a forward-compatible relay for newer schema versions.
+    """
+    for name in ("scene_metadata", "timestamps_ns"):
+        if not message.HasField(name):
+            raise ValueError(f"missing required Scene field: {name}")
+    metadata = message.scene_metadata
+    columns = read_fields(
+        message,
+        exclude=(
+            "scene_metadata",
+            "current_index",
+            "ego",
+            "annotations",
+            "map",
+            "routes",
+            "traffic_lights",
+            "cameras",
+            "lidar",
+            "model_data",
+        ),
+    )
+    annotations = None
+    if message.HasField("annotations"):
+        block = message.annotations
+        for name in ("values", "available"):
+            if not block.HasField(name):
+                raise ValueError(f"missing required annotations field: {name}")
+        annotations = read_block(block, AnnotationSequence)
+    scene = T4Scene(
+        scene_metadata=SceneMetadata(
+            scene_id=metadata.scene_id,
+            recording_id=metadata.recording_id if metadata.HasField("recording_id") else None,
+            tags=tuple(metadata.tags),
+        ),
+        current_index=message.current_index,
+        model_data=model_data_from_proto(message.model_data)
+        if message.HasField("model_data")
+        else None,
+        ego=read_block(message.ego, EgoSequence) if message.HasField("ego") else None,
+        annotations=annotations,
+        **read_blocks(message, map_resources, timestamps_ns=columns["timestamps_ns"]),
+        **columns,
+    )
+    if validate:
+        scene.validate()
+    return scene
