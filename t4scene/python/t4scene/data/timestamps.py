@@ -41,7 +41,7 @@ def optional_timestamp(value, name: str) -> int | None:
 
 def validate_current_index(current_index, row_count: int) -> None:
     if (
-        isinstance(current_index, (bool, np.bool_))
+        isinstance(current_index, (bool, np.bool_, np.timedelta64))
         or not isinstance(current_index, (int, np.integer))
         or not 0 <= current_index < row_count
     ):

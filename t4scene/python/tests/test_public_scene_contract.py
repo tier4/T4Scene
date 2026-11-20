@@ -162,3 +162,16 @@ def test_numpy_unsigned_anchor_supports_window_operations():
     assert [frame.timestamp_ns for frame in scene.frames] == [0, 1]
     assert [frame.timestamp_ns for frame in scene.future_frames] == [2]
     assert scene.slice_time(1, 3).current_index == 0
+
+
+def test_scene_rejects_duration_as_current_index():
+    metadata = SceneMetadata("anchor")
+    timestamps = np.arange(3, dtype=np.int64)
+    duration = np.timedelta64(1, "ns")
+    with pytest.raises(ValueError, match="current_index"):
+        T4Scene(metadata, timestamps, duration)
+
+    scene = T4Scene(metadata, timestamps, 1)
+    scene.current_index = duration
+    with pytest.raises(ValueError, match="current_index"):
+        scene.validate()
