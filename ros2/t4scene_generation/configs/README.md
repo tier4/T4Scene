@@ -111,7 +111,8 @@ Boxes and cylinders use width, length, and height in object axes, in ROS y,
 x, z order. A nonfinite cylinder width is masked. The builder retains track
 IDs and groups objects by shape. Keep the original ROS traversal order
 separately if a consumer uses it to break ties. Polygon rings are normalized
-to counterclockwise order, and unusable footprints are masked.
+to counterclockwise order and validated in Scene axes. An unusable footprint
+is marked unavailable while the tracked object and its other fields remain.
 
 The builder retains lane primitives and skips area primitives and area-only
 segments. A primitive with an empty type is treated as a lane. The preferred

@@ -22,7 +22,7 @@ From the repository root on Ubuntu 22.04, source Humble and install its
 `rosbag2_compression` and `ament_cmake_python` packages. Install the storage
 plugin for your recording format and the zstd plugin for compressed recordings.
 Install the [C++ SDK prerequisites](../../t4scene/cpp/README.md#install-the-sdk), yaml-cpp,
-Boost headers, Eigen3, pybind11 and Python development headers. Build with the same
+Eigen3, pybind11 and Python development headers. Build with the same
 Python interpreter used by ROS.
 
 Choose an install prefix outside any colcon workspace.

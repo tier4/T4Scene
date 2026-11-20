@@ -3,13 +3,11 @@
 #include "observations.hpp"
 #include <Eigen/Geometry>
 #include <algorithm>
-#include <boost/geometry/algorithms/is_valid.hpp>
-#include <boost/geometry/geometries/point_xy.hpp>
-#include <boost/geometry/geometries/ring.hpp>
 #include <cmath>
 #include <limits>
 #include <map>
 #include <set>
+#include <t4_scene/scene_ops.hpp>
 namespace t4::scene::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &t) {
   if (t.nanosec >= 1000000000)
@@ -69,6 +67,37 @@ static std::string uuid(const std::array<uint8_t, 16> &a) {
   }
   return s;
 }
+
+void append_footprint(std::vector<Eigen::Vector2d> &ring,
+                      std::vector<double> &vertices) {
+  const auto n = ring.size();
+  if (n < 3)
+    return;
+
+  auto point = [&](size_t i) -> scene_detail::Vertex {
+    return {ring[i].x(), ring[i].y()};
+  };
+  const auto origin = point(0);
+  long double area = 0;
+  for (size_t i = 1; i + 1 < n; ++i)
+    area += scene_detail::cross(origin, point(i), point(i + 1));
+  if (area < 0)
+    std::reverse(ring.begin(), ring.end());
+
+  Array<double> xy({n, 2});
+  for (size_t i = 0; i < n; ++i) {
+    xy.set(2 * i, ring[i].x());
+    xy.set(2 * i + 1, ring[i].y());
+  }
+  // Apply the SDK's validation to the same Scene-axis coordinates we emit.
+  try {
+    scene_detail::check_ring(xy, 0, n);
+  } catch (const std::invalid_argument &) {
+    return;
+  }
+  vertices.insert(vertices.end(), xy.data(), xy.data() + xy.size());
+}
+
 template <class G>
 void group(
     const std::vector<const autoware_perception_msgs::msg::TrackedObject *> &os,
@@ -140,20 +169,7 @@ void group(
         }
       if (ring.size() > 1 && (ring.front() - ring.back()).squaredNorm() == 0)
         ring.pop_back();
-      using Point = boost::geometry::model::d2::point_xy<double>;
-      boost::geometry::model::ring<Point, false, false> polygon;
-      for (const auto &point : ring)
-        polygon.emplace_back(point.x(), point.y());
-      if (boost::geometry::area(polygon) < 0) {
-        std::reverse(polygon.begin(), polygon.end());
-        std::reverse(ring.begin(), ring.end());
-      }
-      if (!boost::geometry::is_valid(polygon))
-        ring.clear();
-      for (const auto &x : ring) {
-        vertices.push_back(x.x());
-        vertices.push_back(x.y());
-      }
+      append_footprint(ring, vertices);
       offsets.push_back(vertices.size() / 2);
       heights.push_back(dim.z);
     }

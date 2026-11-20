@@ -2,6 +2,7 @@
 #include "observations.hpp"
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iterator>
 #include <limits>
@@ -38,13 +39,6 @@ template <class T> struct Sample {
 template <class T> using Samples = std::vector<Sample<T>>;
 uint64_t distance(int64_t a, int64_t b) {
   return uint64_t(std::max(a, b)) - uint64_t(std::min(a, b));
-}
-template <class T>
-bool append(Samples<T> &rows, Sample<T> sample, bool monotonic) {
-  if (monotonic && !rows.empty() && rows.back().measured >= sample.measured)
-    return false;
-  rows.push_back(std::move(sample));
-  return true;
 }
 // Filter before resolving duplicate measurement times. A late correction can be
 // visible to a later decision even when the earlier decision used its
@@ -248,18 +242,40 @@ struct SceneBuilder::Impl {
   Samples<std::shared_ptr<const RouteObservation>> route;
   Samples<Accel> acceleration;
   std::optional<int64_t> discarded_before;
+  std::optional<std::chrono::steady_clock::time_point> last_odometry_warning;
   template <class T, class Read>
   bool admit(Samples<T> &rows, const std::string &topic, int64_t received,
              Read read) {
     if (topic.empty())
-      throw std::invalid_argument("input is unconfigured");
+      return false;
     try {
       auto [measured, value] = read();
-      std::lock_guard lock(mutex);
-      if (discarded_before && measured < *discarded_before)
-        return false;
-      return append(rows, {measured, received, std::move(value)},
-                    config.monotonic);
+      std::unique_lock lock(mutex);
+      const bool before_cutoff = discarded_before && measured < *discarded_before;
+      const bool non_increasing =
+          config.monotonic && !rows.empty() && measured <= rows.back().measured;
+      if (!before_cutoff && !non_increasing) {
+        rows.push_back({measured, received, std::move(value)});
+        return true;
+      }
+      if (config.monotonic && topic == config.odometry.topic) {
+        const auto now = std::chrono::steady_clock::now();
+        if (!last_odometry_warning ||
+            now - *last_odometry_warning >= std::chrono::seconds(5)) {
+          last_odometry_warning = now;
+          const auto boundary =
+              before_cutoff ? *discarded_before : rows.back().measured;
+          lock.unlock();
+          RCLCPP_WARN(
+              rclcpp::get_logger("t4scene_generation"),
+              "Rejected odometry on %s: measurement stamp %lld ns %s %lld ns. "
+              "Call reset() if the reference clock restarted.",
+              topic.c_str(), static_cast<long long>(measured),
+              before_cutoff ? "precedes discard cutoff" : "did not advance past",
+              static_cast<long long>(boundary));
+        }
+      }
+      return false;
     } catch (const std::invalid_argument &error) {
       RCLCPP_WARN(rclcpp::get_logger("t4scene_generation"),
                   "Rejected observation on %s received at %lld ns: %s",
@@ -692,7 +708,12 @@ std::string SceneBuilder::topic(const std::string &component) const {
     return impl_->config.steering ? impl_->config.steering->topic
                                   : std::string{};
   auto it = impl_->config.additional.find(component);
-  return it == impl_->config.additional.end() ? std::string{}
-                                              : it->second.topic;
+  if (it != impl_->config.additional.end())
+    return it->second.topic;
+  if (component == "indicator" || component == "annotations" ||
+      component == "traffic_lights" || component == "route" ||
+      component == "acceleration")
+    return {};
+  throw std::invalid_argument("unknown ROS2 input component: " + component);
 }
 } // namespace t4::scene::generation

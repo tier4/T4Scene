@@ -32,11 +32,67 @@ autoware_vehicle_msgs::msg::SteeringReport steer(int64_t time, float angle) {
   msg.steering_tire_angle = angle;
   return msg;
 }
+
+void check_polygon_footprints(const fs::path &configs) {
+  autoware_perception_msgs::msg::TrackedObjects msg;
+  msg.header.frame_id = "map";
+  msg.header.stamp = rclcpp::Time(36 * step);
+  auto &bad = msg.objects.emplace_back();
+  bad.shape.type = bad.shape.POLYGON;
+  bad.shape.dimensions.z = 1;
+  auto &pose = bad.kinematics.pose_with_covariance.pose;
+  pose.position.x = 89000;
+  pose.position.y = 42000;
+  pose.orientation.z = 0.17364817766693033;
+  pose.orientation.w = 0.98480775301220802;
+  // Rounding after rotation and translation can conceal collinear vertices
+  // from a predicate that uses different arithmetic than the SDK.
+  for (float x : {-1.0f, -0.3f, 0.4f, 1.0f})
+    bad.shape.footprint.points.emplace_back().x = x;
+
+  auto good = bad;
+  good.object_id.uuid[0] = 1;
+  // The input is clockwise. Its footprint must survive winding normalization.
+  good.shape.footprint.points[1].y = 1;
+  good.shape.footprint.points[2].y = 1;
+  msg.objects.push_back(good);
+
+  auto check_row = [](const T4Scene &scene, size_t row) {
+    scene.validate();
+    const auto &batch = scene.annotations.value();
+    const auto &polygons = batch.values.polygons.value();
+    const auto &row_offsets = batch.polygon_offsets.value();
+    const auto &vertex_offsets = polygons.offsets.value();
+    const auto first = row_offsets.at(row);
+    const auto last = row_offsets.at(row + 1);
+    check(last - first == 2 && polygons.positions->at(3 * first) == 89000,
+          "invalid footprint must preserve the tracked object");
+    check(!polygons.footprint_available->at(first) &&
+              vertex_offsets.at(first + 1) == vertex_offsets.at(first),
+          "collinear footprint must be unavailable");
+    check(polygons.footprint_available->at(first + 1) &&
+              vertex_offsets.at(last) - vertex_offsets.at(first + 1) == 4,
+          "valid clockwise footprint must remain available");
+  };
+
+  SceneBuilder live(configs / "online.yaml");
+  check(live.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
+  check(live.ingest(msg, 36 * step), "polygon objects rejected");
+  check_row(live.build_latest_window({"polygons"}), 36);
+  check_row(live.convert(msg), 0);
+
+  SceneBuilder offline(configs / "range.yaml");
+  check(offline.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
+  check(offline.ingest(msg, 36 * step), "polygon objects rejected");
+  check_row(offline.build_range({"polygons"}), 0);
+}
+
 int main(int argc, char **argv) {
   try {
     if (argc != 3)
       return 2;
     fs::path configs = argv[1];
+    check_polygon_footprints(configs);
     auto pattern = (fs::path(argv[2]) / "generation-test-XXXXXX").string();
     if (!mkdtemp(pattern.data()))
       throw std::runtime_error("cannot create test directory");

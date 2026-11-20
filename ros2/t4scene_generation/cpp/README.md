@@ -51,6 +51,8 @@ The examples use `configs_dir` for the installed package's
 
 Keep one builder as a member of the node. Use its `topic(component)` to
 look up the configured subscription name, for example `topic("odometry")`.
+An unconfigured input returns an empty topic name. An unknown component name
+raises `std::invalid_argument`.
 See the [supported ROS inputs](../configs/README.md#ros2-inputs) for the message types.
 
 ```cpp
@@ -72,6 +74,7 @@ auto scene = builder.build_latest_window({"decision-42"});
 Pass the callback receipt time in nanoseconds to `ingest()`. Its return value
 indicates whether the builder accepted the message. The online preset rejects
 older and duplicate measurement timestamps within each input.
+Messages for unconfigured inputs also return `false`.
 
 `build_latest_window()` anchors the Scene at the latest accepted odometry
 measurement. If the timer fires at 10.05 s and the latest odometry was
@@ -85,7 +88,10 @@ For a long-running node, periodically call `discard_before(measurement_ns)`.
 Choose a cutoff before the earliest required history row by enough time to
 keep any interpolation or hold samples it needs. The persistent route can
 carry across the cutoff. Call `reset()` when switching recordings or when
-the clock restarts.
+the clock restarts. The monotonic timestamp policy emits a rate-limited
+warning when it rejects odometry at or below the last accepted stamp, or
+before the discard cutoff. The builder retains its current clock epoch until
+the caller resets it.
 
 ## Load a rosbag
 

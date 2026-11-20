@@ -38,7 +38,46 @@ def odometry(index):
     return msg
 
 
+def test_monotonic_odometry_warns_and_can_start_a_new_epoch(capfd):
+    builder = SceneBuilder(CONFIGS / "online.yaml")
+    assert builder.ingest(odometry(100), 100 * STEP)
+    assert not builder.ingest(odometry(100), 101 * STEP)
+    assert not builder.ingest(odometry(1), 102 * STEP)
+    scene = builder.build_latest_window("old-epoch")
+    assert int(scene.timestamps_ns[scene.current_index]) == 100 * STEP
+    warning = capfd.readouterr().err
+    assert warning.count("Rejected odometry") == 1
+    assert "did not advance past" in warning
+    assert "Call reset()" in warning
+
+    builder.reset()
+    assert builder.ingest(odometry(1), 103 * STEP)
+    scene = builder.build_latest_window("new-epoch")
+    assert int(scene.timestamps_ns[scene.current_index]) == STEP
+
+
+def test_monotonic_odometry_warns_after_pruning_the_buffer(capfd):
+    builder = SceneBuilder(CONFIGS / "online.yaml")
+    assert builder.ingest(odometry(100), 100 * STEP)
+    builder.discard_before(101 * STEP)
+    assert not builder.ingest(odometry(1), 102 * STEP)
+    assert "precedes discard cutoff" in capfd.readouterr().err
+    builder.reset()
+    assert builder.ingest(odometry(1), 103 * STEP)
+
+
 class InstalledGenerationTest(unittest.TestCase):
+    def test_unconfigured_input_is_discarded(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        self.assertTrue(builder.topic("odometry"))
+        self.assertEqual(builder.topic("acceleration"), "")
+        with self.assertRaisesRegex(ValueError, "unknown ROS2 input component: odom"):
+            builder.topic("odom")
+        self.assertFalse(builder.ingest(AccelWithCovarianceStamped(), 0))
+        self.assertTrue(builder.ingest(odometry(0), 0))
+        scene = builder.build_latest_window("unconfigured-input")
+        self.assertIsNone(scene.ego.accelerations_3d)
+
     def test_custom_grid(self):
         template = (CONFIGS / "online.yaml").read_text()
         with TemporaryDirectory() as directory:

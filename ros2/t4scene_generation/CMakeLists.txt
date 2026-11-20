@@ -5,7 +5,6 @@ find_package(ament_cmake REQUIRED)
 find_package(t4scene CONFIG REQUIRED)
 find_package(yaml-cpp REQUIRED)
 find_package(Eigen3 REQUIRED)
-find_package(Boost REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(autoware_vehicle_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
@@ -23,7 +22,7 @@ target_include_directories(t4scene_generation PUBLIC
   $<INSTALL_INTERFACE:include>)
 target_link_libraries(t4scene_generation PUBLIC t4scene::data
   ${nav_msgs_TARGETS} ${autoware_vehicle_msgs_TARGETS} ${geometry_msgs_TARGETS} ${autoware_planning_msgs_TARGETS} ${autoware_perception_msgs_TARGETS}
-  PRIVATE Eigen3::Eigen Boost::boost rclcpp::rclcpp rosbag2_cpp::rosbag2_cpp
+  PRIVATE Eigen3::Eigen rclcpp::rclcpp rosbag2_cpp::rosbag2_cpp
   rosbag2_compression::rosbag2_compression rosbag2_storage::rosbag2_storage)
 if(TARGET yaml-cpp::yaml-cpp)
   target_link_libraries(t4scene_generation PRIVATE yaml-cpp::yaml-cpp)

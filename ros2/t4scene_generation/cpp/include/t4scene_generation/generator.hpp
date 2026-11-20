@@ -23,6 +23,7 @@ public:
   ~SceneBuilder();
 
   // Admit one message to its configured input. False means it was discarded.
+  // Messages for unconfigured inputs are discarded.
   // Invalid observations are logged and never enter the buffer.
   bool ingest(const nav_msgs::msg::Odometry &, int64_t received_ns);
   bool ingest(const autoware_vehicle_msgs::msg::SteeringReport &,
@@ -63,6 +64,8 @@ public:
   // Match a regular sequence of requests to distinct preceding odometry stamps.
   std::vector<int64_t>
   window_anchors(std::optional<int64_t> interval_ns = {}) const;
+  // Returns an empty string for an unconfigured input. An unknown component
+  // name throws std::invalid_argument.
   std::string topic(const std::string &component) const;
 
 private:
