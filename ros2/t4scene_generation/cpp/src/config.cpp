@@ -38,18 +38,21 @@ std::optional<int64_t> limit(const YAML::Node &map, const char *key) {
         std::string("expected a nonnegative integer for ") + key);
   return n;
 }
-Input input(const YAML::Node &root, const char *key) {
+Input input(const YAML::Node &root, const char *key,
+            std::initializer_list<std::string_view> option_keys = {}) {
   const auto rule = root["resampling"][key];
   const auto method = text(rule, "method");
+  if (const auto options = rule["options"])
+    keys(options, option_keys);
   if (method == "previous") {
-    keys(rule, {"method", "max_age_ns"});
+    keys(rule, {"method", "max_age_ns", "options"});
     return {text(root["inputs"], key),
             {Method::Previous, limit(rule, "max_age_ns"), {}}};
   }
   Method selection;
   if (method == "nearest") {
     selection = Method::Nearest;
-    keys(rule, {"method", "max_delta_ns"});
+    keys(rule, {"method", "max_delta_ns", "options"});
   } else {
     if (method == "interpolate")
       selection = Method::Interpolate;
@@ -59,7 +62,7 @@ Input input(const YAML::Node &root, const char *key) {
       selection = Method::InterpolateOrHoldPrevious;
     else
       throw std::invalid_argument("unsupported selection method: " + method);
-    keys(rule, {"method", "max_delta_ns", "max_interpolation_gap_ns"});
+    keys(rule, {"method", "max_delta_ns", "max_interpolation_gap_ns", "options"});
   }
   return {text(root["inputs"], key),
           {selection, limit(rule, "max_delta_ns"),
@@ -71,15 +74,9 @@ Config load_config(const std::filesystem::path &path) {
   if (docs.size() != 1)
     throw std::invalid_argument("expected one generation document");
   const auto &root = docs.front();
-  keys(root, {"mode", "frames", "inputs", "grid", "observations", "resampling",
-              "polygon_footprints"});
+  keys(root,
+       {"mode", "frames", "inputs", "grid", "observations", "resampling"});
   Config c;
-  if (root["polygon_footprints"]) {
-    const auto value = text(root, "polygon_footprints");
-    if (value != "true" && value != "false")
-      throw std::invalid_argument("polygon_footprints must be true or false");
-    c.polygon_footprints = value == "true";
-  }
   const auto mode = text(root, "mode");
   if (mode != "window" && mode != "range")
     throw std::invalid_argument("mode must be window or range");
@@ -103,7 +100,9 @@ Config load_config(const std::filesystem::path &path) {
                                 "route", "acceleration"}) {
     if (!root["inputs"][key] && !root["resampling"][key])
       continue;
-    auto binding = input(root, key.c_str());
+    auto binding = key == "annotations"
+                       ? input(root, key.c_str(), {"polygon_footprints"})
+                       : input(root, key.c_str());
     if (!topics.insert(binding.topic).second)
       throw std::invalid_argument("topics must be distinct");
     if (key != "acceleration" && binding.rule.method != Method::Previous &&
@@ -148,6 +147,17 @@ Config load_config(const std::filesystem::path &path) {
   c.interval_ns = limit(grid, "interval_ns").value_or(0);
   if (c.interval_ns == 0)
     throw std::invalid_argument("interval_ns must be positive");
+  const auto annotations_rule = root["resampling"]["annotations"];
+  if (annotations_rule) {
+    const auto options = annotations_rule["options"];
+    if (options && options["polygon_footprints"]) {
+      const auto value = text(options, "polygon_footprints");
+      if (value != "true" && value != "false")
+        throw std::invalid_argument(
+            "resampling.annotations.options.polygon_footprints must be true or false");
+      c.annotation_options.polygon_footprints = value == "true";
+    }
+  }
   return c;
 }
 } // namespace t4::scene::ros2

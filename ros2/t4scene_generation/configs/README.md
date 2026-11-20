@@ -50,6 +50,8 @@ outside the interval can still support resampling near its edges.
 
 Each enabled input needs a distinct topic under `inputs` and a matching entry
 under `resampling`. Odometry is required and supplies the reference clock.
+Each resampling entry has a `method` and the limits that apply to that method.
+Input-specific settings belong under its `options` mapping.
 To disable an optional input, remove both entries. The offline presets bind
 acceleration in addition to the six inputs in the online preset.
 
@@ -96,14 +98,14 @@ x, z order. A nonfinite cylinder width is masked. The builder retains track
 IDs and groups objects by shape. Keep the original ROS traversal order
 separately if a consumer uses it to break ties.
 
-Set the top-level `polygon_footprints` boolean to control whether Scene
+Set `resampling.annotations.options.polygon_footprints` to control whether Scene
 generation and `convert()` include polygon footprints. The default is `true`,
 which normalizes rings to counterclockwise order and masks unusable footprints.
 `online.yaml` sets it to `false` for online planning. Polygon objects still
 carry their pose, motion, category, track ID, and height. The footprint
-`vertices`, `offsets`, and `footprint_available` columns are absent. Set
-`polygon_footprints: true` in a copy of the online preset when a consumer
-needs these columns.
+`vertices`, `offsets`, and `footprint_available` columns are absent. Set the
+option to `true` in a copy of the online preset when a consumer needs these
+columns.
 
 The builder retains lane primitives and skips area primitives and area-only
 segments. A primitive with an empty type is treated as a lane. The preferred

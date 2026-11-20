@@ -27,16 +27,19 @@ struct Input {
   std::string topic;
   Rule rule;
 };
+struct AnnotationOptions {
+  bool polygon_footprints = true;
+};
 struct Config {
   int64_t interval_ns;
   uint32_t history_steps{}, future_steps{};
   bool window, monotonic;
-  bool polygon_footprints = true;
   Visibility visibility;
   std::string scene_frame, body_frame;
   Input odometry;
   std::optional<Input> steering;
   std::map<std::string, Input> additional;
+  AnnotationOptions annotation_options;
 };
 Config load_config(const std::filesystem::path &);
 } // namespace t4::scene::ros2

@@ -56,6 +56,12 @@ class InstalledGenerationTest(unittest.TestCase):
                 ("mode: window", "mode: range"),
                 ("polygon_footprints: false", "polygon_footprints: null"),
                 ("polygon_footprints: false", "polygon_footprints: invalid"),
+                (
+                    "indicator: {method: previous, max_age_ns: 200000000}",
+                    "indicator: {method: previous, max_age_ns: 200000000, "
+                    "options: {polygon_footprints: false}}",
+                ),
+                ("mode: window", "mode: window\npolygon_footprints: false"),
             ):
                 with self.subTest(invalid=invalid):
                     config.write_text(template.replace(original, invalid))
@@ -447,7 +453,12 @@ class InstalledGenerationTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             with_footprints = Path(directory) / "with_footprints.yaml"
             with_footprints.write_text(
-                online.read_text().replace("polygon_footprints: false", "polygon_footprints: true")
+                online.read_text().replace(
+                    "annotations:\n    method: previous\n    max_age_ns: 200000000\n"
+                    "    options: {polygon_footprints: false}",
+                    "annotations: {method: nearest, max_delta_ns: 200000000, "
+                    "options: {polygon_footprints: true}}",
+                )
             )
             for config, include in (
                 (online, False),

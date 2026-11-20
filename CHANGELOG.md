@@ -23,4 +23,5 @@ compatibility.
 ### Changed
 
 - The ROS2 online preset omits polygon footprint vertices and retains the
-  tracked objects. Set `polygon_footprints: true` to include the footprints.
+  tracked objects. Set `resampling.annotations.options.polygon_footprints`
+  to `true` to include the footprints.

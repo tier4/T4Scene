@@ -230,7 +230,7 @@ void pack_selected(T4Scene &scene,
     selected.push_back(sample ? sample->value.get() : nullptr);
   }
   if constexpr (std::is_same_v<Msg, autoware_perception_msgs::msg::TrackedObjects>)
-    pack(scene, selected, config.polygon_footprints);
+    pack(scene, selected, config.annotation_options.polygon_footprints);
   else
     pack(scene, selected);
 }
@@ -476,7 +476,7 @@ T4Scene SceneBuilder::convert(
   pack(
       scene,
       std::vector<const autoware_perception_msgs::msg::TrackedObjects *>{&msg},
-      impl_->config.polygon_footprints);
+      impl_->config.annotation_options.polygon_footprints);
   scene.validate();
   return scene;
 }
