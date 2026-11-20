@@ -71,9 +71,15 @@ Config load_config(const std::filesystem::path &path) {
   if (docs.size() != 1)
     throw std::invalid_argument("expected one generation document");
   const auto &root = docs.front();
-  keys(root,
-       {"mode", "frames", "inputs", "grid", "observations", "resampling"});
+  keys(root, {"mode", "frames", "inputs", "grid", "observations", "resampling",
+              "polygon_footprints"});
   Config c;
+  if (root["polygon_footprints"]) {
+    const auto value = text(root, "polygon_footprints");
+    if (value != "true" && value != "false")
+      throw std::invalid_argument("polygon_footprints must be true or false");
+    c.polygon_footprints = value == "true";
+  }
   const auto mode = text(root, "mode");
   if (mode != "window" && mode != "range")
     throw std::invalid_argument("mode must be window or range");

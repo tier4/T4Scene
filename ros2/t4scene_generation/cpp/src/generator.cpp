@@ -229,7 +229,10 @@ void pack_selected(T4Scene &scene,
                          scene.timestamps_ns.at(i), input.rule);
     selected.push_back(sample ? sample->value.get() : nullptr);
   }
-  pack(scene, selected);
+  if constexpr (std::is_same_v<Msg, autoware_perception_msgs::msg::TrackedObjects>)
+    pack(scene, selected, config.polygon_footprints);
+  else
+    pack(scene, selected);
 }
 } // namespace
 struct SceneBuilder::Impl {
@@ -472,7 +475,8 @@ T4Scene SceneBuilder::convert(
 
   pack(
       scene,
-      std::vector<const autoware_perception_msgs::msg::TrackedObjects *>{&msg});
+      std::vector<const autoware_perception_msgs::msg::TrackedObjects *>{&msg},
+      impl_->config.polygon_footprints);
   scene.validate();
   return scene;
 }

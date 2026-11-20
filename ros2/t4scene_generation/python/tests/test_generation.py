@@ -54,6 +54,8 @@ class InstalledGenerationTest(unittest.TestCase):
                 ("history_steps: 36", "history_steps: 4294967296"),
                 ("future_steps: 0", "future_steps: 0, future_steps: 3"),
                 ("mode: window", "mode: range"),
+                ("polygon_footprints: false", "polygon_footprints: null"),
+                ("polygon_footprints: false", "polygon_footprints: invalid"),
             ):
                 with self.subTest(invalid=invalid):
                     config.write_text(template.replace(original, invalid))
@@ -420,12 +422,15 @@ class InstalledGenerationTest(unittest.TestCase):
         cylinder = builder.convert(msg).current_frame.annotations.cylinders
         self.assertEqual(cylinder.dimensions.tolist(), [[None, 0.6, 1.8]])
 
-    def test_polygon_uses_height_from_shape_dimensions(self):
+    def test_polygon_footprint_setting_preserves_objects(self):
         from geometry_msgs.msg import Point32
+        from t4scene import T4Scene
 
-        builder = SceneBuilder(CONFIGS / "online.yaml")
         obj = TrackedObject()
         obj.kinematics.orientation_availability = obj.kinematics.AVAILABLE
+        pose = obj.kinematics.pose_with_covariance.pose
+        pose.orientation.w = 1.0
+        pose.position.x = 5.0
         obj.shape.type = obj.shape.POLYGON
         obj.shape.dimensions.x = float("nan")
         obj.shape.dimensions.y = float("nan")
@@ -437,12 +442,42 @@ class InstalledGenerationTest(unittest.TestCase):
         ]
         msg = TrackedObjects(objects=[obj])
         msg.header.frame_id = "map"
-        self.assertTrue(builder.ingest(odometry(0), 0))
-        self.assertTrue(builder.ingest(msg, 0))
-        scene = builder.build_latest_window("polygon")
-        polygons = scene.current_frame.annotations.polygons
-        self.assertTrue(polygons.footprint_available[0])
-        self.assertEqual(float(polygons.heights[0]), 2.0)
+
+        online = CONFIGS / "online.yaml"
+        with TemporaryDirectory() as directory:
+            with_footprints = Path(directory) / "with_footprints.yaml"
+            with_footprints.write_text(
+                online.read_text().replace("polygon_footprints: false", "polygon_footprints: true")
+            )
+            for config, include in (
+                (online, False),
+                (with_footprints, True),
+                (CONFIGS / "window.yaml", True),
+                (CONFIGS / "range.yaml", True),
+            ):
+                builder = SceneBuilder(config)
+                self.assertTrue(builder.ingest(odometry(0), 0))
+                self.assertTrue(builder.ingest(msg, 0))
+                if config.name == "range.yaml":
+                    built = builder.build_range("polygon")
+                else:
+                    built = builder.build_latest_window("polygon")
+                for scene in (builder.convert(msg), built):
+                    with self.subTest(config=config.name, rows=len(scene.timestamps_ns)):
+                        restored = T4Scene.from_proto(scene.to_proto())
+                        polygon = restored.current_frame.annotations.polygons
+                        self.assertEqual(polygon.positions.tolist(), [[5.0, 0.0, 0.0]])
+                        self.assertEqual(polygon.heights.tolist(), [2.0])
+                        self.assertEqual(len(polygon.track_ids), 1)
+                        if include:
+                            self.assertEqual(polygon.footprint_available.tolist(), [True])
+                            self.assertEqual(
+                                polygon.vertices.tolist(), [[5.0, 0.0], [6.0, 0.0], [5.0, 1.0]]
+                            )
+                        else:
+                            self.assertIsNone(polygon.vertices)
+                            self.assertIsNone(polygon.offsets)
+                            self.assertIsNone(polygon.footprint_available)
 
     def test_recording_without_steering(self):
         with TemporaryDirectory() as directory:

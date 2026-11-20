@@ -72,7 +72,7 @@ static std::string uuid(const std::array<uint8_t, 16> &a) {
 template <class G>
 void group(
     const std::vector<const autoware_perception_msgs::msg::TrackedObject *> &os,
-    G *g) {
+    G *g, bool polygon_footprints) {
   std::vector<double> p, q, v, a, h, d, heights, vertices;
   std::vector<int64_t> labels, offsets{0};
   g->track_ids.emplace();
@@ -124,6 +124,9 @@ void group(
       dimension_mask.insert(dimension_mask.end(), {uint8_t(!known_y), 0, 0});
     }
     if constexpr (std::is_same_v<G, PolygonAnnotations>) {
+      heights.push_back(dim.z);
+      if (!polygon_footprints)
+        continue;
       std::vector<Eigen::Vector2d> ring;
       if (has_rotation)
         for (const auto &vertex : o->shape.footprint.points) {
@@ -155,7 +158,6 @@ void group(
         vertices.push_back(x.y());
       }
       offsets.push_back(vertices.size() / 2);
-      heights.push_back(dim.z);
     }
   }
   const uint64_t n = os.size();
@@ -185,6 +187,9 @@ void group(
       g->dimensions->set_mask(std::move(dimension_mask));
   }
   if constexpr (std::is_same_v<G, PolygonAnnotations>) {
+    g->heights = Array<double>::from_values(heights, {n});
+    if (!polygon_footprints)
+      return;
     g->vertices =
         Array<double>::from_values(vertices, {vertices.size() / 2, 2});
     g->offsets = Array<int64_t>::from_values(offsets, {n + 1});
@@ -192,7 +197,6 @@ void group(
     for (size_t i = 0; i < n; ++i)
       avail.push_back(offsets[i + 1] > offsets[i]);
     g->footprint_available = Array<bool>::from_values(avail, {n});
-    g->heights = Array<double>::from_values(heights, {n});
   }
 }
 
@@ -232,7 +236,8 @@ void check_observation(
 void pack(
     T4Scene &scene,
     const std::vector<const autoware_perception_msgs::msg::TrackedObjects *>
-        &rows) {
+        &rows,
+    bool polygon_footprints) {
   auto &batch = scene.annotations.emplace();
   batch.available = availability(rows);
   batch.timestamps_ns =
@@ -251,7 +256,7 @@ void pack(
   auto emit = [&](size_t k, auto &field, auto &bounds) {
     if (groups[k].empty())
       return;
-    group(groups[k], &field.emplace());
+    group(groups[k], &field.emplace(), polygon_footprints);
     bounds =
         Array<int64_t>::from_values(std::move(offsets[k]), {rows.size() + 1});
   };

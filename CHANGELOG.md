@@ -19,3 +19,8 @@ compatibility.
   recording ranges.
 - Standalone C++ builds with `cmake -S t4scene` and Autoware workspace builds with
   `vcs import` and `colcon`.
+
+### Changed
+
+- The ROS2 online preset omits polygon footprint vertices and retains the
+  tracked objects. Set `polygon_footprints: true` to include the footprints.

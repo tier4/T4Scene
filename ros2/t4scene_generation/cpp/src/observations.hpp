@@ -17,7 +17,8 @@ void pack(
         &);
 void pack(
     T4Scene &,
-    const std::vector<const autoware_perception_msgs::msg::TrackedObjects *> &);
+    const std::vector<const autoware_perception_msgs::msg::TrackedObjects *> &,
+    bool polygon_footprints);
 void pack(T4Scene &,
           const std::vector<
               const autoware_perception_msgs::msg::TrafficLightGroupArray *> &);

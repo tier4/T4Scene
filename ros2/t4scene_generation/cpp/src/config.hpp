@@ -31,6 +31,7 @@ struct Config {
   int64_t interval_ns;
   uint32_t history_steps{}, future_steps{};
   bool window, monotonic;
+  bool polygon_footprints = true;
   Visibility visibility;
   std::string scene_frame, body_frame;
   Input odometry;
