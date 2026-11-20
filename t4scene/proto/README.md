@@ -15,7 +15,8 @@ Python installation from the repository root generates bindings and type stubs:
 python -m pip install .
 ```
 
-Import generated messages through `t4scene.protobuf.t4_scene_pb2`.
+Import the generated message module with `from t4scene.protobuf import t4_scene_pb2`.
+Use serialized bytes when passing a snapshot between worker processes.
 
 ```python
 import numpy as np
