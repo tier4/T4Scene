@@ -5,11 +5,11 @@
 #include <rclcpp/time.hpp>
 #include <rosbag2_cpp/writer.hpp>
 #include <t4_scene/protobuf/scene.hpp>
-#include <t4scene_ros2/generator.hpp>
+#include <t4scene_generation/generator.hpp>
 
 namespace fs = std::filesystem;
 using namespace t4::scene;
-using ros2::SceneBuilder;
+using generation::SceneBuilder;
 constexpr int64_t step = 100000000;
 void check(bool condition, const char *why) {
   if (!condition)
@@ -69,7 +69,7 @@ int main(int argc, char **argv) {
               window.ego->tire_steering_angles->at(36) == 0.25,
           "rows before the first admitted steering measurement must be missing");
     const auto replay =
-        ros2::open_bag(bag, configs / "online.yaml");
+        generation::open_bag(bag, configs / "online.yaml");
     check(protobuf::to_proto(replay->build_window(36 * step, {"window"}))
                   .SerializeAsString() ==
               protobuf::to_proto(window).SerializeAsString(),
@@ -83,13 +83,13 @@ int main(int argc, char **argv) {
       cfg.replace(cfg.find("decision_snapshot"),
                   std::string("decision_snapshot").size(), "at_anchor");
       std::ofstream(work / "strict.yaml") << cfg;
-      auto strict = ros2::open_bag(bag, work / "strict.yaml");
+      auto strict = generation::open_bag(bag, work / "strict.yaml");
       check(strict->build_latest_window({"strict"})
                 .ego->tire_steering_angles->masked(36),
             "late message leaked into at_anchor");
     }
     auto offline =
-        ros2::open_bag(bag, configs / "range.yaml");
+        generation::open_bag(bag, configs / "range.yaml");
     auto range = offline->build_range({"range"}, 34 * step + 1, 36 * step + 1);
     check(range.current_index == 0 && range.size() == 2 &&
               range.timestamps_ns.at(0) == 35 * step,

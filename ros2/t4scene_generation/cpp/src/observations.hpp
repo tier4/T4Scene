@@ -1,6 +1,6 @@
 #pragma once
-#include <t4scene_ros2/generator.hpp>
-namespace t4::scene::ros2 {
+#include <t4scene_generation/generator.hpp>
+namespace t4::scene::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &);
 void check_observation(const autoware_perception_msgs::msg::TrackedObjects &);
 void check_observation(
@@ -24,4 +24,4 @@ void pack(T4Scene &,
 void pack(
     T4Scene &,
     const std::vector<const RouteObservation *> &);
-} // namespace t4::scene::ros2
+} // namespace t4::scene::generation

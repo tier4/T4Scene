@@ -1,6 +1,6 @@
 # Build Scenes in C++
 
-Include `<t4scene_ros2/generator.hpp>` to use `t4::scene::ros2::SceneBuilder`.
+Include `<t4scene_generation/generator.hpp>` to use `t4::scene::generation::SceneBuilder`.
 The builder returns an owning `t4::scene::T4Scene` that you can pass directly
 to a C++ tensor adapter.
 
@@ -41,7 +41,7 @@ the generator with `-DT4SCENE_GENERATION_PYTHON=OFF`.
 
 ```cmake
 find_package(t4scene_generation CONFIG REQUIRED)
-target_link_libraries(my_planner PRIVATE t4scene_generation::scene_generation)
+target_link_libraries(my_planner PRIVATE t4scene_generation::t4scene_generation)
 ```
 
 The examples use `configs_dir` for the installed package's
@@ -54,9 +54,9 @@ look up the configured subscription name, for example `topic("odometry")`.
 See the [supported ROS inputs](../configs/README.md#ros2-inputs) for the message types.
 
 ```cpp
-#include <t4scene_ros2/generator.hpp>
+#include <t4scene_generation/generator.hpp>
 
-using t4::scene::ros2::SceneBuilder;
+using t4::scene::generation::SceneBuilder;
 
 // At node initialization
 SceneBuilder builder(configs_dir / "online.yaml");
@@ -89,20 +89,20 @@ the clock restarts.
 
 ## Load a rosbag
 
-`t4::scene::ros2::open_bag(bag_path, config_path)` returns a populated
+`t4::scene::generation::open_bag(bag_path, config_path)` returns a populated
 `std::unique_ptr<SceneBuilder>`. Use the window preset for training windows or
 the range preset for recordings. Here `bag_path` is the path to a rosbag2
 recording.
 
 ```cpp
-auto training = t4::scene::ros2::open_bag(bag_path, configs_dir / "window.yaml");
+auto training = t4::scene::generation::open_bag(bag_path, configs_dir / "window.yaml");
 for (const auto anchor_ns : training->window_anchors(500'000'000)) {
   auto sample = training->build_window(
       anchor_ns, {"drive-01-" + std::to_string(anchor_ns), "drive-01"});
   // Pass the sample to a training adapter or dataset writer.
 }
 
-auto recording = t4::scene::ros2::open_bag(bag_path, configs_dir / "range.yaml");
+auto recording = t4::scene::generation::open_bag(bag_path, configs_dir / "range.yaml");
 auto whole = recording->build_range({"drive-01"});
 ```
 
@@ -124,5 +124,5 @@ message's measurement time. The conversion leaves the message buffer
 untouched. Use `ingest()` for observations that should participate in a
 later build.
 
-See the [public header](include/t4scene_ros2/generator.hpp) and the
+See the [public header](include/t4scene_generation/generator.hpp) and the
 [installed-package example](tests/generator_test.cpp) for more calls.

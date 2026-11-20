@@ -5,10 +5,10 @@
 #include <rclcpp/serialization.hpp>
 #include <rclcpp/serialized_message.hpp>
 #include <t4_scene/protobuf/scene.hpp>
-#include <t4scene_ros2/generator.hpp>
+#include <t4scene_generation/generator.hpp>
 namespace py = pybind11;
 using namespace t4::scene;
-using ros2::SceneBuilder;
+using generation::SceneBuilder;
 namespace {
 template <class Msg> Msg decode(const py::bytes &data) {
   std::string bytes = data;
@@ -61,7 +61,7 @@ PYBIND11_MODULE(_native, m) {
   bind_message<geometry_msgs::msg::AccelWithCovarianceStamped>(api,
                                                                "acceleration");
   api.def(py::init<const std::filesystem::path &>())
-      .def_static("open_bag", &ros2::open_bag,
+      .def_static("open_bag", &generation::open_bag,
                   py::call_guard<py::gil_scoped_release>())
       .def("window",
            [](const SceneBuilder &b, int64_t anchor, const py::object &id,

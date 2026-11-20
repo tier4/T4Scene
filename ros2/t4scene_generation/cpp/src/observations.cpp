@@ -10,7 +10,7 @@
 #include <limits>
 #include <map>
 #include <set>
-namespace t4::scene::ros2 {
+namespace t4::scene::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &t) {
   if (t.nanosec >= 1000000000)
     throw std::invalid_argument("invalid ROS nanoseconds");
@@ -383,4 +383,4 @@ void pack(T4Scene &scene, const std::vector<const RouteObservation *> &rows) {
   }
   goals.set_mask(std::move(missing));
 }
-} // namespace t4::scene::ros2
+} // namespace t4::scene::generation

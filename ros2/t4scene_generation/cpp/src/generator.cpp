@@ -8,10 +8,10 @@
 #include <mutex>
 #include <rclcpp/logging.hpp>
 #include <t4_scene/scene.hpp>
-#include <t4scene_ros2/generator.hpp>
+#include <t4scene_generation/generator.hpp>
 #include <tuple>
 
-namespace t4::scene::ros2 {
+namespace t4::scene::generation {
 namespace {
 using Vec = Eigen::Vector3d;
 struct Motion {
@@ -695,4 +695,4 @@ std::string SceneBuilder::topic(const std::string &component) const {
   return it == impl_->config.additional.end() ? std::string{}
                                               : it->second.topic;
 }
-} // namespace t4::scene::ros2
+} // namespace t4::scene::generation

@@ -5,7 +5,7 @@
 #include <set>
 #include <yaml-cpp/yaml.h>
 
-namespace t4::scene::ros2 {
+namespace t4::scene::generation {
 namespace {
 void keys(const YAML::Node &map,
           std::initializer_list<std::string_view> allowed) {
@@ -144,4 +144,4 @@ Config load_config(const std::filesystem::path &path) {
     throw std::invalid_argument("interval_ns must be positive");
   return c;
 }
-} // namespace t4::scene::ros2
+} // namespace t4::scene::generation

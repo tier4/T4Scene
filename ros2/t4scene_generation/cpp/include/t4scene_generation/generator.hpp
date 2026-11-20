@@ -14,7 +14,7 @@
 #include <string>
 #include <t4_scene/scene.hpp>
 
-namespace t4::scene::ros2 {
+namespace t4::scene::generation {
 
 // A builder owns the observations of one recording or one live clock epoch.
 class SceneBuilder {
@@ -74,4 +74,4 @@ private:
 std::unique_ptr<SceneBuilder>
 open_bag(const std::filesystem::path &bag, const std::filesystem::path &config);
 
-} // namespace t4::scene::ros2
+} // namespace t4::scene::generation
