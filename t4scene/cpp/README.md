@@ -154,4 +154,6 @@ cmake --build build-cpp-tests --parallel
 
 Map cases run when the map target is installed. For xtensor
 coverage, install xtensor and configure the tests with `-DT4SCENE_TEST_XTENSOR=ON`.
+In Humble consumers that use both xtensor and the maps-enabled SDK, find xtensor
+first so its optional TBB lookup uses the system oneTBB configuration.
 See also the [Python/C++ exchange tests](../tests/README.md).
