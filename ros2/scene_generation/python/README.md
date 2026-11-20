@@ -58,7 +58,7 @@ tags=("weather:rain",))` after importing `SceneMetadata` from `t4scene`.
 Use the `bag` and `configs` paths defined above. Use optional `start_ns` and
 `end_ns` to build a segment. In this example `t0_ns` and `t1_ns` are timestamps
 in the bag's measurement clock, and the segment must contain an odometry
-measurement. See [range boundaries](../README.md#time-grids-and-missing-observations).
+measurement. See [range boundaries](../configs/README.md#range).
 
 ```python
 recording = SceneBuilder.open_bag(bag, configs / "range.yaml")
@@ -92,7 +92,7 @@ times as the original stream.
 If your code already receives decoded ROS messages, construct
 `SceneBuilder(configs / "online.yaml")` and call
 `builder.ingest(msg, received_ns)` in each callback. Use
-`builder.topic("odometry")` and the other [input keys](../README.md#ros2-inputs)
+`builder.topic("odometry")` and the other [input keys](../configs/README.md#ros2-inputs)
 to look up the configured topic names. Once odometry is available,
 `builder.build_latest_window("decision-42")` uses the latest accepted
 odometry time as the anchor. To anchor at a timer timestamp, use
