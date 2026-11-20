@@ -68,8 +68,38 @@ static std::string uuid(const std::array<uint8_t, 16> &a) {
   return s;
 }
 
-void append_footprint(std::vector<Eigen::Vector2d> &ring,
+void append_footprint(const geometry_msgs::msg::Polygon &footprint,
+                      const Eigen::Matrix3d &rotation,
+                      const geometry_msgs::msg::Point &position,
                       std::vector<double> &vertices) {
+  if (footprint.points.size() < 3)
+    return;
+
+  const auto &first = footprint.points.front();
+  const Eigen::Vector3d origin_local(first.x, first.y, first.z);
+  const Eigen::Vector2d translation(position.x, position.y);
+  Eigen::Vector3d previous_offset = Eigen::Vector3d::Zero();
+  bool spans_area = false;
+  std::vector<Eigen::Vector2d> ring;
+  for (const auto &vertex : footprint.points) {
+    if (!finite_xyz(vertex))
+      return;
+    const Eigen::Vector3d local(vertex.x, vertex.y, vertex.z);
+    if (!spans_area) {
+      // The Scene XY area of a triangle is proportional to its local normal
+      // dotted with the Scene Z axis. Translation can round a line into a sliver.
+      const Eigen::Vector3d offset = local - origin_local;
+      spans_area = rotation.row(2).dot(previous_offset.cross(offset)) != 0;
+      previous_offset = offset;
+    }
+    const Eigen::Vector2d xy = rotation.topRows<2>() * local + translation;
+    if (ring.empty() || ring.back() != xy)
+      ring.push_back(xy);
+  }
+  if (!spans_area)
+    return;
+  if (ring.size() > 1 && ring.front() == ring.back())
+    ring.pop_back();
   const auto n = ring.size();
   if (n < 3)
     return;
@@ -156,23 +186,8 @@ void group(
       heights.push_back(dim.z);
       if (!polygon_footprints)
         continue;
-      std::vector<Eigen::Vector2d> ring;
       if (has_rotation)
-        for (const auto &vertex : o->shape.footprint.points) {
-          if (!std::isfinite(vertex.x) || !std::isfinite(vertex.y) ||
-              !std::isfinite(vertex.z)) {
-            ring.clear();
-            break;
-          }
-          const Eigen::Vector3d x = rotation * Eigen::Vector3d(vertex.x, vertex.y, vertex.z) +
-                                    Eigen::Vector3d(pose.position.x, pose.position.y, pose.position.z);
-          const Eigen::Vector2d xy = x.head<2>();
-          if (ring.empty() || (ring.back() - xy).squaredNorm() > 0)
-            ring.push_back(xy);
-        }
-      if (ring.size() > 1 && (ring.front() - ring.back()).squaredNorm() == 0)
-        ring.pop_back();
-      append_footprint(ring, vertices);
+        append_footprint(o->shape.footprint, rotation, pose.position, vertices);
       offsets.push_back(vertices.size() / 2);
     }
   }

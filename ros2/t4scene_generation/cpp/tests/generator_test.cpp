@@ -43,10 +43,7 @@ void check_polygon_footprints(const fs::path &configs) {
   auto &pose = bad.kinematics.pose_with_covariance.pose;
   pose.position.x = 89000;
   pose.position.y = 42000;
-  pose.orientation.z = 0.17364817766693033;
-  pose.orientation.w = 0.98480775301220802;
-  // Rounding after rotation and translation can conceal collinear vertices
-  // from a predicate that uses different arithmetic than the SDK.
+  pose.orientation.w = 1;
   for (float x : {-1.0f, -0.3f, 0.4f, 1.0f})
     bad.shape.footprint.points.emplace_back().x = x;
 
@@ -75,11 +72,20 @@ void check_polygon_footprints(const fs::path &configs) {
           "valid clockwise footprint must remain available");
   };
 
-  SceneBuilder live(configs / "online.yaml");
-  check(live.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
-  check(live.ingest(msg, 36 * step), "polygon objects rejected");
-  check_row(live.build_latest_window({"polygons"}), 36);
-  check_row(live.convert(msg), 0);
+  SceneBuilder window(configs / "window.yaml");
+  for (int degrees = 0; degrees < 360; ++degrees) {
+    const double half_yaw = degrees * std::acos(-1.0) / 360;
+    for (auto &object : msg.objects) {
+      auto &orientation = object.kinematics.pose_with_covariance.pose.orientation;
+      orientation.z = std::sin(half_yaw);
+      orientation.w = std::cos(half_yaw);
+    }
+    check_row(window.convert(msg), 0);
+  }
+  check(window.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
+  check(window.ingest(msg, 36 * step), "polygon objects rejected");
+  const auto scene = window.build_latest_window({"polygons"});
+  check_row(scene, scene.current_index);
 
   SceneBuilder offline(configs / "range.yaml");
   check(offline.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
