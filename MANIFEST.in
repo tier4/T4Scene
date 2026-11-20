@@ -1,5 +1,5 @@
-include LICENSE README.md CMakeLists.txt core/conftest.py
-recursive-include core/proto *.proto *.md
-recursive-include core/python *.py *.pyi *.typed *.md
-recursive-include core/cpp *.hpp *.cpp *.cmake.in *.md CMakeLists.txt
-recursive-include core/tests *.py *.cpp *.hpp *.md CMakeLists.txt
+include LICENSE README.md VERSIONING.md CHANGELOG.md t4scene/CMakeLists.txt t4scene/package.xml t4scene/conftest.py
+recursive-include t4scene/proto *.proto *.md
+recursive-include t4scene/python *.py *.pyi *.typed *.md
+recursive-include t4scene/cpp *.hpp *.cpp *.cmake.in *.md CMakeLists.txt
+recursive-include t4scene/tests *.py *.cpp *.hpp *.md CMakeLists.txt

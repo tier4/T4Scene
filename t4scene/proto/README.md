@@ -1,0 +1,169 @@
+# T4Scene wire contract
+
+[`t4_scene.proto`](t4_scene.proto) defines how Python and C++ exchange Scenes,
+including units, coordinates, timestamps, and missing values. The schema
+identity is recorded in [LICENSE](../../LICENSE).
+
+The wire namespace is `t4.devkit.experimental.v1`. Use compatible generated
+bindings when exchanging or archiving data.
+
+## Build and codec entry points
+
+Python installation from the repository root generates bindings and type stubs:
+
+```bash
+python -m pip install .
+```
+
+Import generated messages through `t4scene.protobuf.t4_scene_pb2`.
+
+```python
+import numpy as np
+from t4scene import SceneMetadata, T4Scene
+from t4scene.protobuf import from_proto, to_proto, t4_scene_pb2
+
+scene = T4Scene(
+    SceneMetadata("example"),
+    timestamps_ns=np.array([1_000_000_000, 1_100_000_000], dtype=np.int64),
+    current_index=1,
+)
+payload = to_proto(scene).SerializeToString()
+restored = from_proto(t4_scene_pb2.T4Scene.FromString(payload))
+```
+
+`scene.to_proto()` and `T4Scene.from_proto(...)` are equivalent convenience
+methods. Checked conversion validates the Scene by default. `validate=False`
+skips semantic Scene checks; numeric shape/dtype, supported
+field and route-index checks remain active.
+
+C++ consumers [build and install the SDK](../cpp/README.md#install-the-sdk)
+from `t4scene/`, use `find_package(t4scene CONFIG REQUIRED)`, and link
+`t4scene::protobuf` or `t4scene::data`. Headers are installed under
+`t4_scene/protobuf/`, and helper functions use `t4::scene::protobuf`.
+
+## Scene representation
+
+| Data | Wire representation |
+|---|---|
+| Identity/time | Scene and recording IDs, tags, uniform int64-nanosecond grid, current index and optional source indices. |
+| Ego | Canonical 3D pose/motion columns and shared vehicle dimensions. |
+| Annotations | Packed box/cylinder/polygon columns, temporal offsets/availability and nullable IDs. |
+| Coordinates/goals | Shared Scene-to-world origins and per-time goal poses. |
+| Cameras | Per-time named cameras with loaded RGB pixels, calibration and reference times. |
+| LiDAR | Loaded point arrays with column meanings and reference times. |
+| Map/routes/signals | Map-resource reference metadata, indexed route observations and packed raw signals. |
+| Model data | Optional opaque dictionary of strings and numeric arrays. |
+
+`model_data` preserves absence versus an empty dictionary. Key meanings and
+array semantics belong to the consumer. Unsupported Python or wire values are
+rejected, including with `validate=False`.
+
+The wire format preserves columns and packed boundaries. An availability flag
+distinguishes a missing annotation batch from an observed empty set. Camera and
+LiDAR row wrappers distinguish missing entries from present empty payloads.
+Frame access is derived from these columns.
+
+## Box and cylinder dimensions
+
+Both groups use a float64 `dimensions[N,3]` column for width, length and
+height in object axes, in metres. Cylinders preserve both reported horizontal
+extents, which can differ.
+
+## Canonical ego motion
+
+`poses_3d`, `velocities_3d`, `accelerations_3d` and `angular_velocities_3d`
+are the stored pose/motion columns. Spatial vectors use Scene axes. Python
+planar, longitudinal and vehicle-axis properties are derived, not serialized
+copies. Translation can be partially masked; rotation is fully known or fully
+masked. `from_planar` explicitly assumes zero roll/pitch while retaining unknown
+height and vertical motion.
+
+Vehicle-axis angular properties and vehicle-z yaw rate are projections of
+canonical storage. Tilted poses can require more than one known motion axis;
+projection masks follow those dependencies. Acceleration projection requires
+matching known acceleration and odometry timestamps. See the
+[ego definitions](../python/t4scene/data/ego.py) for exact properties.
+
+## Numeric data, presence and time
+
+Scene reference timestamps use signed int64 nanoseconds on one clock. They are
+fully known, strictly increasing and uniformly spaced:
+
+```text
+timestamps_ns[i] = anchor_ns + (i - current_index) * interval_ns
+```
+
+The interval is positive and is not restricted to 100 ms. A one-row Scene has
+an anchor but no inferable interval. The codec neither acquires observations
+nor changes their temporal alignment.
+
+A component time identifies the time represented by its value. It can differ
+from the Scene reference time. Selection or a coordinate transform alone does
+not change it. Masked component times mean unknown; zero is valid.
+
+Numeric arrays carry dtype, shape and C-order little-endian bytes. Field
+comments specify required dtypes/shapes. Codecs reject lossy casts, malformed
+byte lengths, invalid Boolean bytes and masked structural values. Fixed-size
+vectors and transforms use dedicated messages.
+
+- An absent field means unavailable data.
+- A present empty route/sensor collection is a valid empty observation.
+- Offsets and availability describe packed per-time rows.
+- Masks describe unknown elements; known zero/false remains valid.
+- Structural times, IDs, offsets and availability cannot be masked.
+- Masked numeric payload entries are encoded as zero with their original dtype.
+
+Loaded pixels and points travel inline. The fifth LiDAR column retains its
+producer-defined meaning. Python Scene records retain the fields known to the
+installed SDK. Forward the original bytes to relay the complete payload.
+
+## Map references
+
+A wire `MapReference` carries the resource SHA-256, optional source `map_id`,
+scope, elevation availability and optional planar/3D map-to-world origins.
+The digest covers the encoding prefix, projection and exact resource bytes.
+A separate `MapResource` holds the static geometry. Send it once and reuse
+its reference across Scenes. The Python and C++ map stores verify resources
+before exposing the native map. Use `LANELET2_OSM` with `LOCAL_METERS` for
+cross-language exchange. Python also supports `SIMPLE_LANELET2_SNAPSHOT`.
+C++ also supports `LANELET2_BIN`, the native `.bin` archive produced by
+`lanelet2_io`, for compatible Lanelet2 and Boost runtimes. Both endpoints
+must support the map's regulatory element types. Binary resources use the
+`lanelet2-bin\0local-meters\0` digest prefix. The native archive includes the
+Lanelet2 ID counter, so separate exports can have different resource hashes.
+
+In either language, `adopt` binds previously exported resource bytes to an
+already loaded map. It verifies the encoding, projection and digest. The caller
+must establish that the bytes came from this immutable geometry, for example by
+recording the source snapshot hash alongside the exported resource.
+
+In Python, `MapData.lanelet_map` holds loaded geometry, `MapReference` holds
+an unresolved reference and `None` represents an absent map. In C++, frames
+and time slices retain the `MapData::lanelet_map` shared pointer. Treat shared
+geometry as immutable after publication. Source acquisition and planner-specific
+lane or signal selection remain with the caller. See the
+[Python and C++ examples](../../README.md).
+
+## Routes over time
+
+A `RouteData` observation contains ordered segments. Each segment has nonempty
+lane alternatives and an optional preferred lane belonging to those alternatives.
+An entire route may contain no segments, representing an observed empty route.
+Geometry and regulatory associations stay in the shared map.
+
+`RouteSequence.rows` contains shared observations. Its fully known int64
+`indices[T]` selects one observation per Scene row: `-1` means unavailable;
+a valid index can reference an empty route. Repeated observations are stored
+once. Their optional original timestamps are preserved independently of grid
+rows.
+
+`scene.routes[i]`, `scene.frame_at(i).route` and `scene.route` select these
+observations. Time slicing retains referenced observations and remaps indices
+without changing their original times. Route-index checks apply even when
+`validate=False`. Full Scene validation also checks each segment's lane
+alternatives and preferred lane.
+
+C++ `route_at(scene, row_index)` in
+[`routes.hpp`](../cpp/include/t4_scene/protobuf/routes.hpp) returns a borrowed
+pointer, or null for an unavailable observation. Public frame views retain
+ownership while providing equivalent lookup.

@@ -9,7 +9,7 @@ __pycache__/
 .ruff_cache/
 .coverage
 htmlcov/
-core/python/t4scene/protobuf/_generated/
+t4scene/python/t4scene/protobuf/_generated/
 *.mcap
 *.db3
 *.db3-*

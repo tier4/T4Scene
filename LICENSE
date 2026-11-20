@@ -206,11 +206,9 @@ Project attribution
 T4Scene
 Copyright TIER IV, Inc.
 
-The Python data definitions and Protobuf schema/codecs were extracted from tier4/e2e-devkit at commit
-eff9d2391332f3e96c8d3c42293e5e19a8cf9298 (Apache License 2.0).
+The Python data definitions, Protobuf schema and codecs, Scene coverage
+requirements, and associated tests are adapted from software developed by
+TIER IV, Inc. and licensed under the Apache License, Version 2.0.
 
-The Scene coverage requirements are adapted from tier4/e2e-devkit at commit
-3a28a82d6ebca2c3a40ea3572aa81a4d3ba9e084 (Apache License 2.0).
-
-Canonical schema: core/proto/t4_scene.proto
+Canonical schema: t4scene/proto/t4_scene.proto
 SHA-256: 0380903ef30dc41a4efc8af6ccf757f99782cc15bc7df23061f4c0ea96091953

@@ -1,0 +1,128 @@
+# Build Scenes in C++
+
+Include `<t4scene_ros2/generator.hpp>` to use `t4::scene::ros2::SceneBuilder`.
+The builder returns an owning `t4::scene::T4Scene` that you can pass directly
+to a C++ tensor adapter.
+
+## Build in an Autoware workspace
+
+Add T4Scene to your `.repos` file and set `version` to the release commit you
+want to build.
+
+```yaml
+repositories:
+  deps/t4scene:
+    type: git
+    url: https://github.com/tier4/T4Scene.git
+    version: <t4scene-commit-sha>
+```
+
+From the workspace root, source your ROS environment and run the following.
+Use your workspace's manifest in place of `workspace.repos`. This builds the
+generator with its C++ interface.
+
+```bash
+vcs import src < workspace.repos
+rosdep install --from-paths src --ignore-src --rosdistro "$ROS_DISTRO" -y
+colcon build --symlink-install --packages-up-to t4scene_generation \
+  --cmake-args -DT4SCENE_GENERATION_PYTHON=OFF
+source install/setup.bash
+```
+
+Add `<depend>t4scene_generation</depend>` to your node's `package.xml`
+and link the target below. When you select your node for a build, `colcon`
+builds the plain CMake `t4scene` package, then the generator and your node.
+
+## Link the generator
+
+[Install the ROS2 generator](../README.md#install-on-ros2-humble) and put its
+install prefix on `CMAKE_PREFIX_PATH`. For a C++-only installation, configure
+the generator with `-DT4SCENE_GENERATION_PYTHON=OFF`.
+
+```cmake
+find_package(t4scene_generation CONFIG REQUIRED)
+target_link_libraries(my_planner PRIVATE t4scene_generation::scene_generation)
+```
+
+The examples use `configs_dir` for the installed package's
+`share/t4scene_generation/configs` directory.
+
+## Build an online planning window
+
+Keep one builder as a member of the node. Use its `topic(component)` to
+look up the configured subscription name, for example `topic("odometry")`.
+See the [supported ROS inputs](../configs/README.md#ros2-inputs) for the message types.
+
+```cpp
+#include <t4scene_ros2/generator.hpp>
+
+using t4::scene::ros2::SceneBuilder;
+
+// At node initialization
+SceneBuilder builder(configs_dir / "online.yaml");
+
+// In the respective subscription callbacks
+builder.ingest(odometry_msg, odometry_received_ns);
+builder.ingest(steering_msg, steering_received_ns);
+
+// In the timer callback, after accepting at least one odometry message
+auto scene = builder.build_latest_window({"decision-42"});
+```
+
+Pass the callback receipt time in nanoseconds to `ingest()`. Its return value
+indicates whether the builder accepted the message. The online preset rejects
+older and duplicate measurement timestamps within each input.
+
+`build_latest_window()` anchors the Scene at the latest accepted odometry
+measurement. If the timer fires at 10.05 s and the latest odometry was
+measured at 10.0 s, the anchor is 10.0 s. Call
+`builder.build_window(timer_ns, {"decision-42"})` to supply the timer timestamp
+as the anchor. The online grid has 36 history rows and one current row.
+History without sufficient observations stays masked.
+
+Each build reuses the buffered observations and returns an independent Scene.
+For a long-running node, periodically call `discard_before(measurement_ns)`.
+Choose a cutoff before the earliest required history row by enough time to
+keep any interpolation or hold samples it needs. The persistent route can
+carry across the cutoff. Call `reset()` when switching recordings or when
+the clock restarts.
+
+## Load a rosbag
+
+`t4::scene::ros2::open_bag(bag_path, config_path)` returns a populated
+`std::unique_ptr<SceneBuilder>`. Use the window preset for training windows or
+the range preset for recordings. Here `bag_path` is the path to a rosbag2
+recording.
+
+```cpp
+auto training = t4::scene::ros2::open_bag(bag_path, configs_dir / "window.yaml");
+for (const auto anchor_ns : training->window_anchors(500'000'000)) {
+  auto sample = training->build_window(
+      anchor_ns, {"drive-01-" + std::to_string(anchor_ns), "drive-01"});
+  // Pass the sample to a training adapter or dataset writer.
+}
+
+auto recording = t4::scene::ros2::open_bag(bag_path, configs_dir / "range.yaml");
+auto whole = recording->build_range({"drive-01"});
+```
+
+Pass start and end nanoseconds after the metadata in `build_range()` for a
+[bounded interval](../configs/README.md#range).
+`window_anchors(500'000'000)` requests anchors every 500 ms and matches them
+to odometry measurements. Each window still uses the 100 ms Scene grid.
+
+For decision replay, load the bag with `online.yaml`. Pass the original
+anchor and the inclusive receipt cutoff as the first and third arguments
+to `build_window()`, for example
+`replay->build_window(anchor_ns, {"decision-42"}, received_through_ns)`.
+
+## Convert a single observation
+
+If the caller already manages an irregular per-topic history, use
+`builder.convert(tracked_objects_msg)` to get a one-row Scene at that
+message's measurement time. The conversion leaves the message buffer
+untouched. Use `ingest()` for observations that should participate in a
+later build.
+
+See the [public header](include/t4scene_ros2/generator.hpp) and the
+[installed-package example](tests/generator_test.cpp) for more calls.
