@@ -27,6 +27,15 @@ at the configure step. All targets are exported by `find_package(t4scene CONFIG 
 | `t4scene::protobuf` | Read and write binary snapshots with the data interface | Included by default. |
 | `t4scene::protobuf_maps` | Encode, register and share native map resources | `-DT4SCENE_WITH_MAPS=ON`, Lanelet2 IO and OpenSSL development packages. |
 
+To require a release, pass its version, as in
+`find_package(t4scene 0.1 CONFIG REQUIRED)`. During the `0.x` series a request
+matches only the same minor version.
+
+The SDK installs shared libraries, so every module in a process, such as two
+Python extensions or two ROS2 components, uses one copy of the T4Scene schema.
+An installed application needs `$T4SCENE_PREFIX/lib` on the loader's search
+path.
+
 ## Build a downstream application
 
 In a new application directory, save this as `main.cpp`. The Scene has one
