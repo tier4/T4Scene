@@ -78,7 +78,7 @@ Config load_config(const std::filesystem::path &path) {
   if (mode != "window" && mode != "range")
     throw std::invalid_argument("mode must be window or range");
   c.window = mode == "window";
-  keys(root["frames"], {"scene", "body"});
+  keys(root["frames"], {"scene", "body", "acceleration"});
   c.scene_frame = frame_name(text(root["frames"], "scene"));
   c.body_frame = frame_name(text(root["frames"], "body"));
   if (c.scene_frame.empty() || c.body_frame.empty())
@@ -105,6 +105,20 @@ Config load_config(const std::filesystem::path &path) {
       throw std::invalid_argument(
           "discrete observations require previous or nearest: " + key);
     c.additional.emplace(key, std::move(binding));
+  }
+  // Autoware stamps body-axis acceleration with the odometry frame, so a
+  // bound input states its axes instead of inheriting them from the header.
+  if (root["frames"]["acceleration"]) {
+    const auto axes = text(root["frames"], "acceleration");
+    if (axes == "body")
+      c.acceleration_frame = AccelerationFrame::Body;
+    else if (axes == "scene")
+      c.acceleration_frame = AccelerationFrame::Scene;
+    else
+      throw std::invalid_argument("frames.acceleration must be body or scene");
+  } else if (c.additional.count("acceleration")) {
+    throw std::invalid_argument(
+        "an acceleration input requires frames.acceleration");
   }
   keys(root["observations"], {"visibility", "timestamp_order"});
   const auto visibility = text(root["observations"], "visibility");

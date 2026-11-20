@@ -1,6 +1,6 @@
 mode: window
 grid: {interval_ns: 100000000, history_steps: 36, future_steps: 80}
-frames: {scene: map, body: base_link}
+frames: {scene: map, body: base_link, acceleration: body}
 inputs:
   odometry: /localization/kinematic_state
   steering: /vehicle/status/steering_status

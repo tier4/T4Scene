@@ -19,6 +19,8 @@ enum class Method {
   InterpolateOrHoldPrevious
 };
 enum class Visibility { DecisionSnapshot, AtAnchor, All };
+// Axes of the acceleration vector, declared because headers mislabel them.
+enum class AccelerationFrame { Body, Scene };
 struct Rule {
   Method method;
   std::optional<int64_t> limit_ns, gap_ns;
@@ -33,6 +35,7 @@ struct Config {
   bool window, monotonic;
   Visibility visibility;
   std::string scene_frame, body_frame;
+  std::optional<AccelerationFrame> acceleration_frame;
   Input odometry;
   std::optional<Input> steering;
   std::map<std::string, Input> additional;

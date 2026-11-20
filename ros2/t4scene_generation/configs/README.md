@@ -9,7 +9,8 @@ as a complete configuration and rejects unknown or duplicate keys.
 ## Choose a preset
 
 All three presets use a 100 ms grid, `map` as the Scene frame, and `base_link`
-as the body frame.
+as the body frame. The offline presets read acceleration in
+[body axes](#choose-frames).
 
 | Preset | Output | Observation order | Visibility |
 | --- | --- | --- | --- |
@@ -51,7 +52,8 @@ outside the interval can still support resampling near its edges.
 Each enabled input needs a distinct topic under `inputs` and a matching entry
 under `resampling`. Odometry is required and supplies the reference clock.
 To disable an optional input, remove both entries. The offline presets bind
-acceleration in addition to the six inputs in the online preset.
+acceleration in addition to the six inputs in the online preset. A bound
+acceleration input also needs `frames.acceleration`.
 
 | Input key | ROS message | Scene data |
 | --- | --- | --- |
@@ -61,7 +63,7 @@ acceleration in addition to the six inputs in the online preset.
 | `annotations` | `autoware_perception_msgs/msg/TrackedObjects` | Timestamped box, cylinder, and polygon batches |
 | `traffic_lights` | `autoware_perception_msgs/msg/TrafficLightGroupArray` | Signal group IDs and element observations |
 | `route` | `autoware_planning_msgs/msg/LaneletRoute` | Lane alternatives, preferred lanes, and goal pose |
-| `acceleration` | `geometry_msgs/msg/AccelWithCovarianceStamped` | Linear acceleration in Scene axes |
+| `acceleration` | `geometry_msgs/msg/AccelWithCovarianceStamped` | Linear acceleration, rotated into Scene axes |
 
 For bag input, the configured odometry topic must exist. An optional topic may
 be absent. Any bound topic present in the bag must use the listed message type
@@ -74,11 +76,22 @@ Scene frame as its parent and the body frame as its child. The builder stores
 the body-to-Scene pose and rotates both twist vectors into Scene axes. Tracked
 objects and route goals must already be expressed in the Scene frame.
 
-Acceleration can arrive in either configured frame. For a body-frame sample,
-the builder uses the odometry selection rule at that sample's measurement time
-to rotate it into Scene axes before resampling. A sample without supporting
-odometry cannot supply acceleration. For `convert()` on a single body-frame
-acceleration message, ingest supporting odometry first.
+When you bind an acceleration input, set `frames.acceleration` to state the
+axes of its vector.
+
+Use `body` for body axes or `scene` for Scene axes. The builder follows this
+setting and ignores the message's `header.frame_id`.
+
+Use `body` for Autoware's `/localization/acceleration`, as the offline presets
+do. Its estimator differentiates the body-axis twist and copies the odometry
+header, so each message carries body-axis values under `frame_id: map`. The
+vector is the rate of change of the body-axis velocity and has no centripetal
+term.
+
+For a body-axis sample, the builder uses the odometry selection rule at that
+sample's measurement time to rotate it into Scene axes before resampling. A
+sample without supporting odometry cannot supply acceleration. For `convert()`
+on a single body-axis acceleration message, ingest supporting odometry first.
 
 ### Tracked objects and routes
 

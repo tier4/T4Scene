@@ -105,8 +105,52 @@ class InstalledGenerationTest(unittest.TestCase):
                 expected_stamp = anchor if accepted else 9 * STEP
                 self.assertEqual(int(rebuilt.ego.odometry_timestamps_ns[row]), expected_stamp)
 
+    def test_acceleration_axes_are_declared(self):
+        # Autoware's /localization/acceleration carries body-axis values under
+        # the odometry frame, so the declared axes decide whether to rotate.
+        template = (CONFIGS / "window.yaml").read_text()
+        declared = "acceleration: body}"
+        self.assertIn(declared, template)
+        with TemporaryDirectory() as directory:
+            config = Path(directory) / "axes.yaml"
+            for axes, frame_id, expected in (
+                ("body", "map", (0.0, 2.0)),
+                ("scene", "base_link", (2.0, 0.0)),
+            ):
+                with self.subTest(axes=axes, frame_id=frame_id):
+                    config.write_text(template.replace(declared, f"acceleration: {axes}}}"))
+                    builder = SceneBuilder(config)
+                    motion = odometry(10)
+                    motion.pose.pose.orientation.z = 2**-0.5
+                    motion.pose.pose.orientation.w = 2**-0.5
+                    accel = AccelWithCovarianceStamped()
+                    accel.header.frame_id = frame_id
+                    accel.header.stamp = motion.header.stamp
+                    accel.accel.accel.linear.x = 2.0
+                    self.assertTrue(builder.ingest(motion, 10 * STEP))
+                    self.assertTrue(builder.ingest(accel, 10 * STEP))
+                    scene = builder.build_window(10 * STEP, "axes")
+                    value = scene.ego.accelerations_3d[scene.current_index]
+                    self.assertAlmostEqual(float(value[0]), expected[0])
+                    self.assertAlmostEqual(float(value[1]), expected[1])
+                    single = builder.convert(accel).ego.accelerations_3d[0]
+                    self.assertAlmostEqual(float(single[1]), expected[1])
+            for invalid in ("acceleration: header}", "}"):
+                with self.subTest(invalid=invalid):
+                    config.write_text(template.replace(declared, invalid).replace(", }", "}"))
+                    with self.assertRaises(ValueError):
+                        SceneBuilder(config)
+
     def test_window_acceleration_holds_only_fresh_previous_measurements(self):
-        builder = SceneBuilder(CONFIGS / "window.yaml")
+        with TemporaryDirectory() as directory:
+            # Scene-axis samples need no odometry, which isolates the hold rule.
+            config = Path(directory) / "scene_axes.yaml"
+            config.write_text(
+                (CONFIGS / "window.yaml")
+                .read_text()
+                .replace("acceleration: body}", "acceleration: scene}")
+            )
+            builder = SceneBuilder(config)
         for index, value in ((9, 2.0), (11, 4.0)):
             msg = AccelWithCovarianceStamped()
             msg.header.frame_id = "map"
