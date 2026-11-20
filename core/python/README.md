@@ -16,7 +16,9 @@ source .venv/bin/activate
 python -m pip install .
 ```
 
-The base package includes NumPy, the generated Protobuf bindings, and Shapely for polygon validation.
+The base package includes NumPy, the generated Protobuf bindings, and Shapely
+for polygon validation. For ROS2 messages or bag input, see the
+[ROS2 Scene generator](../../ros2/scene_generation/README.md).
 Install extras for the operations your application uses. For example,
 `python -m pip install ".[maps]"` adds native map support.
 

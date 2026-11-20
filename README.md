@@ -5,6 +5,8 @@ A planner, training pipeline or evaluation tool can work with the same vehicle
 motion, tracked objects, routes, traffic lights, maps and sensor observations.
 Applications supply the observations. T4Scene gives them a shared representation
 in memory and a Protobuf format for saving or transferring a snapshot.
+The core SDK runs in standalone Python and C++ environments. The ROS2 Scene
+generator converts Autoware inputs into the same Scene representation.
 
 A Scene holds observations on a regular time grid. A planner window marks its
 decision frame with the current index. A recording range starts at index zero.
@@ -51,7 +53,7 @@ print(restored.current_frame.ego_status.ego_velocity_3d.tolist())
 | --- | --- |
 | Install a wheel or declare a Python dependency, use Torch arrays or exchange native maps | [Python package](core/python/README.md) |
 | Install the C++ SDK and build a standalone application with `find_package(t4scene)` | [C++ package](core/cpp/README.md) |
-| Convert Autoware messages, generate training windows or read an entire ROS2 bag | [ROS2 Scene generation](ros2/scene_generation/README.md) |
+| Build within Autoware, convert ROS2 messages or read a rosbag | [Autoware workspace](ros2/scene_generation/cpp/README.md#build-in-an-autoware-workspace) · [ROS2 Scene generation](ros2/scene_generation/README.md) |
 | Interpret timestamps, coordinates, missing values and map references on the wire | [Protobuf format](core/proto/README.md) |
 | Run tests or find executable examples | [Python](core/python/README.md#run-the-tests) · [C++](core/cpp/README.md#run-the-tests) · [Python/C++ exchange](core/tests/README.md) |
 

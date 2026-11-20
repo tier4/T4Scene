@@ -13,7 +13,7 @@ prefix your downstream application can access:
 
 ```bash
 export T4SCENE_PREFIX="$PWD/install"
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$T4SCENE_PREFIX"
+cmake -S core -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$T4SCENE_PREFIX"
 cmake --build build --parallel
 cmake --install build
 ```

@@ -4,6 +4,36 @@ Include `<t4scene_ros2/generator.hpp>` to use `t4::scene::ros2::SceneBuilder`.
 The builder returns an owning `t4::scene::T4Scene` that you can pass directly
 to a C++ tensor adapter.
 
+## Build in an Autoware workspace
+
+Add T4Scene to the workspace's `.repos` file and replace the version placeholder
+with the commit used for your Autoware build. The account running `vcs import`
+needs read access to the T4Scene repository.
+
+```yaml
+repositories:
+  deps/t4scene:
+    type: git
+    url: git@github.com:tier4/T4Scene.git
+    version: <t4scene-commit-sha>
+```
+
+From the workspace root, source your ROS environment and run the following.
+Use your workspace's manifest in place of `workspace.repos`. This builds the
+generator with its C++ interface.
+
+```bash
+vcs import src < workspace.repos
+rosdep install --from-paths src --ignore-src --rosdistro "$ROS_DISTRO" -y
+colcon build --symlink-install --packages-up-to t4scene_scene_generation \
+  --cmake-args -DT4SCENE_GENERATION_PYTHON=OFF
+source install/setup.bash
+```
+
+Add `<depend>t4scene_scene_generation</depend>` to your node's `package.xml`
+and link the target below. When you select your node for a build, `colcon`
+builds the plain CMake `t4scene` package, then the generator and your node.
+
 ## Link the generator
 
 [Install the ROS2 generator](../README.md#install-on-ros2-humble) and put its

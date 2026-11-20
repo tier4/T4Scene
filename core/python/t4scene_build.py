@@ -2,12 +2,11 @@
 
 from pathlib import Path
 
-from setuptools import setup
 from setuptools.command.build_py import build_py
 
-ROOT = Path(__file__).resolve().parent
-PROTO_DIR = ROOT / "core/proto"
-OUT_DIR = ROOT / "core/python/t4scene/protobuf/_generated"
+PYTHON_DIR = Path(__file__).resolve().parent
+PROTO_DIR = PYTHON_DIR.parent / "proto"
+OUT_DIR = PYTHON_DIR / "t4scene/protobuf/_generated"
 
 
 def generate_protos() -> None:
@@ -35,6 +34,3 @@ class BuildPyWithProtos(build_py):
         if self.packages is not None and package not in self.packages:
             self.packages.append(package)
         super().run()
-
-
-setup(cmdclass={"build_py": BuildPyWithProtos})

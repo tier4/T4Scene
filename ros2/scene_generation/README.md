@@ -26,7 +26,7 @@ Python interpreter used by ROS.
 
 ```bash
 source /opt/ros/humble/setup.bash
-cmake -S . -B build -DCMAKE_INSTALL_PREFIX="$PWD/install"
+cmake -S core -B build -DCMAKE_INSTALL_PREFIX="$PWD/install"
 cmake --build build --parallel && cmake --install build
 export CMAKE_PREFIX_PATH="$PWD/install:$CMAKE_PREFIX_PATH"
 cmake -S ros2/scene_generation -B build-generation \
@@ -35,6 +35,9 @@ cmake --build build-generation --parallel && cmake --install build-generation
 export CMAKE_PREFIX_PATH="$PWD/install-ros:$CMAKE_PREFIX_PATH"
 source install-ros/share/t4scene_scene_generation/local_setup.bash
 ```
+
+For a source checkout inside an Autoware workspace, see
+[building with colcon](cpp/README.md#build-in-an-autoware-workspace).
 
 ## ROS2 inputs
 

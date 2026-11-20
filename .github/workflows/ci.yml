@@ -87,7 +87,7 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y cmake g++ protobuf-compiler libprotobuf-dev libxtensor-dev
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/install"
+      - run: cmake -S core -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/install"
       - run: cmake --build build -j2
       - run: cmake --install build
       - name: Build independent installed C++ consumers
@@ -138,7 +138,7 @@ jobs:
       - name: Exchange a Lanelet2 map and Scene through installed C++ and Python packages
         run: |
           source /opt/ros/humble/setup.bash
-          cmake -S . -B build -DCMAKE_INSTALL_PREFIX="$PWD/install" -DT4SCENE_WITH_MAPS=ON
+          cmake -S core -B build -DCMAKE_INSTALL_PREFIX="$PWD/install" -DT4SCENE_WITH_MAPS=ON
           cmake --build build -j2
           cmake --install build
           cmake -S core/cpp/tests -B consumers -DCMAKE_PREFIX_PATH="$PWD/install"
@@ -176,21 +176,16 @@ jobs:
           sed -i -E 's#http://((archive|security)\.ubuntu\.com/ubuntu)#https://\1#g' /etc/apt/sources.list
           apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
           apt-get install -y build-essential cmake libprotobuf-dev protobuf-compiler libyaml-cpp-dev \
-            libboost-dev libeigen3-dev pybind11-dev python3-dev python3-venv ros-humble-ament-cmake-python \
+            libboost-dev libeigen3-dev pybind11-dev python3-dev python3-venv python3-colcon-common-extensions \
+            ros-humble-ament-cmake-python \
             ros-humble-nav-msgs ros-humble-autoware-vehicle-msgs ros-humble-autoware-perception-msgs ros-humble-autoware-planning-msgs ros-humble-rosbag2-cpp \
             ros-humble-rosbag2-py ros-humble-rosbag2-storage-default-plugins
-      - name: Build the generator and exercise installed C++ and Python interfaces
+      - name: Build the workspace and exercise installed C++ and Python interfaces
         run: |
           source /opt/ros/humble/setup.bash
-          cmake -S . -B build -DCMAKE_INSTALL_PREFIX="$PWD/install"
-          cmake --build build -j2
-          cmake --install build
-          export CMAKE_PREFIX_PATH="$PWD/install:$CMAKE_PREFIX_PATH"
-          cmake -S ros2/scene_generation -B build-generation -DCMAKE_INSTALL_PREFIX="$PWD/install-ros" -DPython3_EXECUTABLE=/usr/bin/python3
-          cmake --build build-generation -j2
-          cmake --install build-generation
-          source install-ros/share/t4scene_scene_generation/local_setup.bash
-          export CMAKE_PREFIX_PATH="$PWD/install-ros:$CMAKE_PREFIX_PATH"
+          MAKEFLAGS=-j2 colcon build --base-paths . --symlink-install --packages-up-to t4scene_scene_generation \
+            --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
+          source install/local_setup.bash
           cmake -S ros2/scene_generation/cpp/tests -B build-consumer
           cmake --build build-consumer -j2
           ctest --test-dir build-consumer --output-on-failure --no-tests=error --output-junit "$RUNNER_TEMP/ros2-cpp.xml"

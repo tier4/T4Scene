@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>t4scene</name>
+  <version>0.0.0</version>
+  <description>T4Scene data contract and C++ SDK.</description>
+  <maintainer email="temkei.kem@tier4.jp">TIER IV, Inc.</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>cmake</buildtool_depend>
+  <build_depend>protobuf-dev</build_depend>
+  <build_export_depend>protobuf-dev</build_export_depend>
+  <exec_depend>protobuf</exec_depend>
+  <export><build_type>cmake</build_type></export>
+</package>

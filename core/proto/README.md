@@ -39,10 +39,10 @@ methods. Checked conversion validates the Scene by default. `validate=False`
 skips semantic Scene checks; numeric shape/dtype, supported
 field and route-index checks remain active.
 
-C++ consumers build the repository root, use
-`find_package(t4scene CONFIG REQUIRED)` and link `t4scene::protobuf` or
-`t4scene::data`. Headers are installed under `t4_scene/protobuf/`; helper
-functions use `t4::scene::protobuf`.
+C++ consumers [build and install the SDK](../cpp/README.md#install-the-sdk)
+from `core/`, use `find_package(t4scene CONFIG REQUIRED)`, and link
+`t4scene::protobuf` or `t4scene::data`. Headers are installed under
+`t4_scene/protobuf/`, and helper functions use `t4::scene::protobuf`.
 The `core/proto/` directory holds only the schema and its contract documentation.
 
 ## Scene representation
