@@ -142,3 +142,21 @@ def test_lidar_normalization_preserves_missing_components(masked):
     )
     np.testing.assert_array_equal(np.ma.getmaskarray(lidar.lidar_pc), np.ma.getmaskarray(points))
     assert lidar.lidar_pc[0, 0] == 0  # Observed zero is retained as valid.
+
+
+@pytest.mark.parametrize("field", ["timestamp_ns", "frame_index"])
+@pytest.mark.parametrize("value", [1.9, True, np.uint64(2**63)])
+def test_frame_packing_rejects_invalid_integer_fields(field, value):
+    frame = T4Frame(1, 100)
+    setattr(frame, field, value)
+    with pytest.raises(ValueError, match=field):
+        frame.validate()
+    with pytest.raises(ValueError, match=field):
+        T4Scene.from_frames(SceneMetadata("bad-frame"), [frame])
+
+
+def test_numpy_unsigned_anchor_supports_window_operations():
+    scene = T4Scene(SceneMetadata("anchor"), np.arange(3), np.uint64(1))
+    assert [frame.timestamp_ns for frame in scene.frames] == [0, 1]
+    assert [frame.timestamp_ns for frame in scene.future_frames] == [2]
+    assert scene.slice_time(1, 3).current_index == 0

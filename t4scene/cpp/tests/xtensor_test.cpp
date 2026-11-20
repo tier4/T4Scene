@@ -18,6 +18,13 @@ int main() {
   if (values(2) != 6)
     throw std::runtime_error("shared storage lifetime failed");
 
+  auto column = std::make_shared<const xt::xarray<float>>(
+      xt::xarray<float>::from_shape({3, 1}));
+  auto borrowed = borrow_xtensor(column);
+  if (borrowed.data() != column->data() ||
+      borrowed.shape() != std::vector<uint64_t>{3, 1})
+    throw std::runtime_error("dense singleton axis lost its shape or storage");
+
   // A strided expression becomes contiguous only at an explicit copy boundary.
   auto edited = copy_from_xtensor(xt::view(values, xt::range(0, 3, 2)));
   edited.set(0, 40);

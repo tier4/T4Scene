@@ -165,13 +165,15 @@ def array_to_proto(value, spec=None, name="array"):
     dtype = data.dtype.newbyteorder("<")
     if dtype.str not in _DTYPE_IDS:
         raise ValueError(f"unsupported numeric dtype: {data.dtype}")
+    # NumPy treats any nonzero storage byte as true. The wire allows only 0 and 1.
+    payload = data.astype(np.uint8 if dtype.kind == "b" else dtype, copy=False)
     result = pb.NumericArray(
         dtype=_DTYPE_IDS[dtype.str],
         shape=data.shape,
-        data=data.astype(dtype, copy=False).tobytes(order="C"),
+        data=payload.tobytes(order="C"),
     )
     if mask is not None:
-        result.mask = mask.tobytes(order="C")
+        result.mask = mask.astype(np.uint8).tobytes(order="C")
     return result
 
 

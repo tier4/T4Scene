@@ -65,6 +65,11 @@ start, excludes its stop, and must contain the current row. Observations keep
 their measurement times. An absent component is `None`. NumPy masks identify
 unavailable values within a present array.
 
+When reading ego columns in bulk, apply `scene.ego.available` if present,
+including when reducing derived values such as `longitudinal_speeds`. Raw
+storage can hold values for an unavailable row. For row-wise access,
+`scene.frame_at(i).ego_status` returns `None` for that row.
+
 ## Declare the Scene inputs a consumer needs
 
 A planner or evaluator can declare its required and optional blocks before a

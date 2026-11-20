@@ -164,3 +164,53 @@ def test_numpy_float64_fields_keep_precision_with_float32_tensor_origin(device):
     c, s = np.cos(coordinates[2]), np.sin(coordinates[2])
     dx, dy = points[0, :2] - coordinates[:2]
     torch.testing.assert_close(origin.grad, origin.new_tensor([-c, -s, -s * dx + c * dy]))
+
+
+@pytest.mark.parametrize("spatial", [False, True])
+@pytest.mark.parametrize(("dtype", "map_x"), [(np.uint32, 90), (np.int8, -100)])
+def test_integer_map_displacement_matches_wire_round_trip(spatial, dtype, map_x):
+    def registration(x):
+        if spatial:
+            pose = np.eye(4, dtype=dtype)
+            pose[0, 3] = x
+            return {"global_origin_3d": pose}
+        return {"global_origin": np.array([x, 0, 1, 0], dtype=dtype)}
+
+    scene = T4Scene(
+        SceneMetadata("map"),
+        np.array([0]),
+        0,
+        map=MapReference("a" * 64, scope="full", has_elevation=True, **registration(map_x)),
+        **registration(100),
+    )
+    scene.validate()
+    expected = np.eye(4)
+    expected[0, 3] = map_x - 100
+    np.testing.assert_array_equal(map_to_scene(scene), expected)
+    np.testing.assert_array_equal(map_to_scene(T4Scene.from_proto(scene.to_proto())), expected)
+
+
+def test_reanchor_with_unsigned_quarter_turn_registration():
+    scene = T4Scene(
+        SceneMetadata("map"),
+        np.array([0]),
+        0,
+        global_origin=np.array([100, 0, 0, 1], dtype=np.uint32),
+    )
+    shifted = scene.reanchor((0.0, 1.0, 0.0))
+    np.testing.assert_array_equal(shifted.global_origin, [99, 0, 0, 1])
+
+
+def test_map_displacement_between_adjacent_wide_integer_origins():
+    scene_origin = np.eye(4, dtype=np.int64)
+    scene_origin[0, 3] = 2**54
+    map_origin = scene_origin.copy()
+    map_origin[0, 3] -= 1
+    scene = T4Scene(
+        SceneMetadata("nearby"),
+        np.array([0]),
+        0,
+        map=MapReference("a" * 64, scope="full", has_elevation=True, global_origin_3d=map_origin),
+        global_origin_3d=scene_origin,
+    )
+    assert map_to_scene(scene)[0, 3] == -1
