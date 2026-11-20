@@ -223,10 +223,7 @@ void pack_selected(T4Scene &scene,
                          scene.timestamps_ns.at(i), input.rule);
     selected.push_back(sample ? sample->value.get() : nullptr);
   }
-  if constexpr (std::is_same_v<Msg, autoware_perception_msgs::msg::TrackedObjects>)
-    pack(scene, selected, config.annotation_options.polygon_footprints);
-  else
-    pack(scene, selected);
+  pack(scene, selected);
 }
 } // namespace
 struct SceneBuilder::Impl {
@@ -237,8 +234,7 @@ struct SceneBuilder::Impl {
   Samples<
       std::shared_ptr<const autoware_vehicle_msgs::msg::TurnIndicatorsReport>>
       indicator;
-  Samples<std::shared_ptr<const autoware_perception_msgs::msg::TrackedObjects>>
-      annotations;
+  Samples<std::shared_ptr<const Annotations>> annotations;
   Samples<std::shared_ptr<
       const autoware_perception_msgs::msg::TrafficLightGroupArray>>
       traffic_lights;
@@ -476,24 +472,21 @@ bool SceneBuilder::ingest(
   return impl_->admit(impl_->annotations, topic("annotations"), received, [&] {
     if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
       throw std::invalid_argument("unexpected annotations frame");
-    check_observation(msg);
-    return std::pair{
-        measurement_time(msg.header.stamp),
-        std::make_shared<const autoware_perception_msgs::msg::TrackedObjects>(
-            msg)};
+    auto objects = read_annotations(
+        msg, impl_->config.annotation_options.polygon_footprints);
+    const auto stamp = objects.timestamp_ns.value();
+    return std::pair{stamp,
+                     std::make_shared<const Annotations>(std::move(objects))};
   });
 }
 T4Scene SceneBuilder::convert(
     const autoware_perception_msgs::msg::TrackedObjects &msg) const {
   if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
     throw std::invalid_argument("unexpected annotations frame");
-  check_observation(msg);
-  auto scene = observation(measurement_time(msg.header.stamp));
-
-  pack(
-      scene,
-      std::vector<const autoware_perception_msgs::msg::TrackedObjects *>{&msg},
-      impl_->config.annotation_options.polygon_footprints);
+  auto objects = read_annotations(
+      msg, impl_->config.annotation_options.polygon_footprints);
+  auto scene = observation(objects.timestamp_ns.value());
+  pack(scene, std::move(objects));
   scene.validate();
   return scene;
 }

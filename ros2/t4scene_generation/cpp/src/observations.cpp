@@ -37,7 +37,7 @@ Array<int64_t> timestamps(const std::vector<const Msg *> &rows, Stamp stamp) {
   for (size_t i = 0; i < rows.size(); ++i) {
     missing.push_back(!rows[i]);
     if (rows[i])
-      times.set(i, measurement_time(stamp(*rows[i])));
+      times.set(i, stamp(*rows[i]));
   }
   if (std::find(missing.begin(), missing.end(), 1) != missing.end())
     times.set_mask(std::move(missing));
@@ -260,7 +260,6 @@ void group(
   }
 }
 
-} // namespace
 void check_observation(
     const autoware_perception_msgs::msg::TrackedObjects &msg) {
   std::set<std::array<uint8_t, 16>> ids;
@@ -283,6 +282,90 @@ void check_observation(
   }
 }
 
+template <class G, class T>
+Array<T> pack_column(const std::vector<const G *> &groups,
+                     std::optional<Array<T>> G::*member,
+                     std::vector<uint64_t> shape) {
+  Array<T> result(std::move(shape));
+  auto *data = result.mutable_data();
+  std::vector<uint8_t> mask;
+  size_t first = 0;
+  for (const auto *group : groups) {
+    const auto &source = (group->*member).value();
+    std::copy_n(source.data(), source.size(), data + first);
+    if (source.has_mask()) {
+      if (mask.empty())
+        mask.resize(result.size());
+      for (size_t i = 0; i < source.size(); ++i)
+        mask[first + i] = source.masked(i);
+    }
+    first += source.size();
+  }
+  if (!mask.empty())
+    result.set_mask(std::move(mask));
+  return result;
+}
+
+int64_t add_count(int64_t total, uint64_t count) {
+  if (count > uint64_t(std::numeric_limits<int64_t>::max() - total))
+    throw std::overflow_error("too many annotation records in one Scene");
+  return total + int64_t(count);
+}
+
+template <class G>
+void pack_groups(const std::vector<const Annotations *> &rows,
+                 AnnotationSequence &batch, std::optional<G> Annotations::*member,
+                 std::optional<Array<int64_t>> &bounds) {
+  std::vector<const G *> groups;
+  groups.reserve(rows.size());
+  std::vector<int64_t> offsets(rows.size() + 1);
+  for (size_t i = 0; i < rows.size(); ++i) {
+    offsets[i + 1] = offsets[i];
+    if (rows[i] && (rows[i]->*member)) {
+      const auto &group = (rows[i]->*member).value();
+      groups.push_back(&group);
+      offsets[i + 1] = add_count(offsets[i], group.positions->shape()[0]);
+    }
+  }
+  if (groups.empty())
+    return;
+
+  const auto n = uint64_t(offsets.back());
+  bounds = Array<int64_t>::from_values(std::move(offsets), {rows.size() + 1});
+  auto &out = (batch.values.*member).emplace();
+  out.positions = pack_column(groups, &G::positions, {n, 3});
+  out.headings = pack_column(groups, &G::headings, {n});
+  out.velocities = pack_column(groups, &G::velocities, {n, 2});
+  out.accelerations = pack_column(groups, &G::accelerations, {n, 2});
+  out.labels = pack_column(groups, &G::labels, {n});
+  out.orientations = pack_column(groups, &G::orientations, {n, 4});
+  auto &ids = out.track_ids.emplace();
+  ids.reserve(n);
+  for (const auto *group : groups)
+    ids.insert(ids.end(), group->track_ids->begin(), group->track_ids->end());
+  if constexpr (std::is_same_v<G, PolygonAnnotations>) {
+    out.heights = pack_column(groups, &G::heights, {n});
+    if (!groups.front()->vertices)
+      return;
+    auto *vertex_offsets = out.offsets.emplace(std::vector<uint64_t>{n + 1})
+                               .mutable_data();
+    size_t next = 1;
+    int64_t vertex_count = 0;
+    for (const auto *group : groups) {
+      const auto &local = *group->offsets;
+      const auto end = add_count(vertex_count, group->vertices->shape()[0]);
+      for (size_t i = 1; i < local.size(); ++i)
+        vertex_offsets[next++] = vertex_count + local.data()[i];
+      vertex_count = end;
+    }
+    out.vertices = pack_column(groups, &G::vertices, {uint64_t(vertex_count), 2});
+    out.footprint_available =
+        pack_column(groups, &G::footprint_available, {n});
+  } else
+    out.dimensions = pack_column(groups, &G::dimensions, {n, 3});
+}
+} // namespace
+
 void check_observation(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &msg) {
   for (const auto &group : msg.traffic_light_groups)
@@ -293,38 +376,53 @@ void check_observation(
         throw std::invalid_argument("invalid traffic light element");
 }
 
-void pack(
-    T4Scene &scene,
-    const std::vector<const autoware_perception_msgs::msg::TrackedObjects *>
-        &rows,
+Annotations read_annotations(
+    const autoware_perception_msgs::msg::TrackedObjects &msg,
     bool polygon_footprints) {
-  auto &batch = scene.annotations.emplace();
-  batch.available = availability(rows);
-  batch.timestamps_ns =
-      timestamps(rows, [](const auto &m) { return m.header.stamp; });
+  check_observation(msg);
+  Annotations out;
+  out.timestamp_ns = measurement_time(msg.header.stamp);
   std::array<std::vector<const autoware_perception_msgs::msg::TrackedObject *>,
              3>
       groups;
-  std::array<std::vector<int64_t>, 3> offsets{{{0}, {0}, {0}}};
-  for (auto &bounds : offsets)
-    bounds.reserve(rows.size() + 1);
-  for (const auto *row : rows) {
-    if (row)
-      for (const auto &o : row->objects)
-        groups[o.shape.type].push_back(&o);
-    for (size_t k = 0; k < 3; ++k)
-      offsets[k].push_back(groups[k].size());
-  }
-  auto emit = [&](size_t k, auto &field, auto &bounds) {
-    if (groups[k].empty())
-      return;
-    group(groups[k], &field.emplace(), polygon_footprints);
-    bounds =
-        Array<int64_t>::from_values(std::move(offsets[k]), {rows.size() + 1});
+  for (const auto &object : msg.objects)
+    groups[object.shape.type].push_back(&object);
+  auto emit = [&](size_t k, auto &field) {
+    if (!groups[k].empty())
+      group(groups[k], &field.emplace(), polygon_footprints);
   };
-  emit(0, batch.values.boxes, batch.box_offsets);
-  emit(1, batch.values.cylinders, batch.cylinder_offsets);
-  emit(2, batch.values.polygons, batch.polygon_offsets);
+  emit(0, out.boxes);
+  emit(1, out.cylinders);
+  emit(2, out.polygons);
+  return out;
+}
+
+void pack(T4Scene &scene, const std::vector<const Annotations *> &rows) {
+  auto &batch = scene.annotations.emplace();
+  batch.available = availability(rows);
+  batch.timestamps_ns =
+      timestamps(rows, [](const auto &row) { return row.timestamp_ns.value(); });
+  pack_groups(rows, batch, &Annotations::boxes, batch.box_offsets);
+  pack_groups(rows, batch, &Annotations::cylinders, batch.cylinder_offsets);
+  pack_groups(rows, batch, &Annotations::polygons, batch.polygon_offsets);
+}
+
+void pack(T4Scene &scene, Annotations values) {
+  auto &batch = scene.annotations.emplace();
+  batch.available = Array<bool>::from_values({true}, {1});
+  batch.timestamps_ns =
+      Array<int64_t>::from_values({values.timestamp_ns.value()}, {1});
+  values.timestamp_ns.reset();
+  const auto offsets = [](const auto &group) -> std::optional<Array<int64_t>> {
+    if (!group)
+      return std::nullopt;
+    return Array<int64_t>::from_values({0, int64_t(group->positions->shape()[0])},
+                                        {2});
+  };
+  batch.box_offsets = offsets(values.boxes);
+  batch.cylinder_offsets = offsets(values.cylinders);
+  batch.polygon_offsets = offsets(values.polygons);
+  batch.values = std::move(values);
 }
 void pack(
     T4Scene &scene,
@@ -332,7 +430,8 @@ void pack(
         const autoware_perception_msgs::msg::TrafficLightGroupArray *> &rows) {
   auto &batch = scene.traffic_lights.emplace();
   batch.available = availability(rows);
-  batch.timestamps_ns = timestamps(rows, [](const auto &m) { return m.stamp; });
+  batch.timestamps_ns =
+      timestamps(rows, [](const auto &m) { return measurement_time(m.stamp); });
   std::vector<int64_t> groups{0}, ids, offsets{0}, colors, shapes, statuses,
       times;
   std::vector<double> confidences;
@@ -372,7 +471,7 @@ void pack(
         &rows) {
   auto &ego = *scene.ego;
   ego.turn_indicator_timestamps_ns =
-      timestamps(rows, [](const auto &m) { return m.stamp; });
+      timestamps(rows, [](const auto &m) { return measurement_time(m.stamp); });
   auto &ind = ego.turn_indicators.emplace(std::vector<uint64_t>{rows.size()});
   std::vector<uint8_t> missing;
   for (size_t i = 0; i < rows.size(); ++i) {

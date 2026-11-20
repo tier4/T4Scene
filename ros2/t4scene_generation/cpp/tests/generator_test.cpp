@@ -107,6 +107,45 @@ void check_polygon_footprints(const fs::path &configs, const fs::path &work) {
   check_row(online_scene, online_scene.current_index);
 }
 
+void check_annotation_reuse(const fs::path &configs) {
+  SceneBuilder builder(configs / "window.yaml");
+  const auto time = 36 * step;
+  check(builder.ingest(odom(time, 0), time), "odometry rejected");
+  check(builder.ingest(odom(time + step, 0), time + step), "odometry rejected");
+  autoware_perception_msgs::msg::TrackedObjects msg;
+  msg.header.frame_id = "map";
+  msg.header.stamp = rclcpp::Time(time);
+  auto &object = msg.objects.emplace_back();
+  object.shape.type = object.shape.BOUNDING_BOX;
+  auto &pose = object.kinematics.pose_with_covariance.pose;
+  pose.orientation.w = 1;
+  pose.position.x = 1;
+  check(builder.ingest(msg, time), "objects rejected");
+  pose.position.x = 2;
+  check(builder.ingest(msg, time + 1), "object correction rejected");
+
+  const auto earlier = builder.build_window(time, {"earlier"}, time);
+  auto later = builder.build_window(time + step, {"later"}, time + step);
+  const auto current_object = [](const T4Scene &scene) {
+    return 3 * scene.annotations->box_offsets->at(scene.current_index);
+  };
+  check(earlier.annotations->values.boxes->positions->at(
+            current_object(earlier)) == 1,
+        "a correction after the receipt cutoff must be invisible");
+  auto &positions = *later.annotations->values.boxes->positions;
+  check(positions.at(current_object(later)) == 2,
+        "the newer receipt must supply the corrected object");
+  positions.set(current_object(later), 3);
+  const auto rebuilt = builder.build_window(time + step, {"rebuilt"});
+  check(rebuilt.annotations->values.boxes->positions->at(
+            current_object(rebuilt)) == 2,
+        "editing a returned Scene must leave buffered observations intact");
+  builder.discard_before(time + step);
+  const auto pruned = builder.build_latest_window({"pruned"});
+  check(!pruned.annotations->available.at(pruned.current_index),
+        "discarded object observations must be unavailable");
+}
+
 int main(int argc, char **argv) {
   try {
     if (argc != 3)
@@ -117,6 +156,7 @@ int main(int argc, char **argv) {
       throw std::runtime_error("cannot create test directory");
     fs::path work = pattern, bag = work / "test_bag";
     check_polygon_footprints(configs, work);
+    check_annotation_reuse(configs);
     SceneBuilder live(configs / "online.yaml");
     {
       rosbag2_cpp::Writer writer;

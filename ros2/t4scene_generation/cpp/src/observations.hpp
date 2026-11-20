@@ -2,7 +2,9 @@
 #include <t4scene_generation/generator.hpp>
 namespace t4::scene::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &);
-void check_observation(const autoware_perception_msgs::msg::TrackedObjects &);
+Annotations read_annotations(
+    const autoware_perception_msgs::msg::TrackedObjects &,
+    bool polygon_footprints);
 void check_observation(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &);
 
@@ -15,10 +17,8 @@ void pack(
     T4Scene &,
     const std::vector<const autoware_vehicle_msgs::msg::TurnIndicatorsReport *>
         &);
-void pack(
-    T4Scene &,
-    const std::vector<const autoware_perception_msgs::msg::TrackedObjects *> &,
-    bool polygon_footprints);
+void pack(T4Scene &, const std::vector<const Annotations *> &);
+void pack(T4Scene &, Annotations);
 void pack(T4Scene &,
           const std::vector<
               const autoware_perception_msgs::msg::TrafficLightGroupArray *> &);
