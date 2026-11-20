@@ -24,12 +24,12 @@ generator with its C++ interface.
 ```bash
 vcs import src < workspace.repos
 rosdep install --from-paths src --ignore-src --rosdistro "$ROS_DISTRO" -y
-colcon build --symlink-install --packages-up-to t4scene_scene_generation \
+colcon build --symlink-install --packages-up-to t4scene_generation \
   --cmake-args -DT4SCENE_GENERATION_PYTHON=OFF
 source install/setup.bash
 ```
 
-Add `<depend>t4scene_scene_generation</depend>` to your node's `package.xml`
+Add `<depend>t4scene_generation</depend>` to your node's `package.xml`
 and link the target below. When you select your node for a build, `colcon`
 builds the plain CMake `t4scene` package, then the generator and your node.
 
@@ -40,12 +40,12 @@ install prefix on `CMAKE_PREFIX_PATH`. For a C++-only installation, configure
 the generator with `-DT4SCENE_GENERATION_PYTHON=OFF`.
 
 ```cmake
-find_package(t4scene_scene_generation CONFIG REQUIRED)
-target_link_libraries(my_planner PRIVATE t4scene_scene_generation::scene_generation)
+find_package(t4scene_generation CONFIG REQUIRED)
+target_link_libraries(my_planner PRIVATE t4scene_generation::scene_generation)
 ```
 
 The examples use `configs_dir` for the installed package's
-`share/t4scene_scene_generation/configs` directory.
+`share/t4scene_generation/configs` directory.
 
 ## Build an online planning window
 

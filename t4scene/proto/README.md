@@ -37,7 +37,7 @@ skips semantic Scene checks; numeric shape/dtype, supported
 field and route-index checks remain active.
 
 C++ consumers [build and install the SDK](../cpp/README.md#install-the-sdk)
-from `core/`, use `find_package(t4scene CONFIG REQUIRED)`, and link
+from `t4scene/`, use `find_package(t4scene CONFIG REQUIRED)`, and link
 `t4scene::protobuf` or `t4scene::data`. Headers are installed under
 `t4_scene/protobuf/`, and helper functions use `t4::scene::protobuf`.
 

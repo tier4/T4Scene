@@ -3,15 +3,15 @@
 ## Place changes with their users
 
 Keep the shared Protobuf schema, editable Python and C++ records, data constraints
-and explicit Protobuf IO in `core/`. Before adding a public helper, identify the
+and explicit Protobuf IO in `t4scene/`. Before adding a public helper, identify the
 producer or consumer operation that needs it and check the existing public API.
 
 ROS2 topic and rosbag readers belong in the ROS2 integration. Share message
 conversion and Scene assembly there when both input paths need them. Keep topic
 names, message selection, interpolation and map acquisition with the producer.
 Keep model features, inference and the meanings of `model_data` keys with the
-consumer. Integrations depend on core. The base SDK must work without ROS2,
-Autoware, Torch or Lanelet2.
+consumer. Integrations depend on the standalone SDK, which must work without
+ROS2, Autoware, Torch or Lanelet2.
 
 ## Validate at the boundary that owns the requirement
 
@@ -39,7 +39,7 @@ carries map registration and a reference to separately transferable geometry.
 Give each component a `README.md` in its own directory. Explain what a caller
 uses it for, how to enter through its public API, and any assumptions the caller
 must supply. Update that README alongside changes to the interface. For example,
-the wire-format description belongs in `core/proto/README.md`.
+the wire-format description belongs in `t4scene/proto/README.md`.
 
 Use the root README for the project overview, installation and links to the
 component READMEs. Link across components for shared concepts. Each component
@@ -49,8 +49,8 @@ schema identity in `LICENSE`.
 
 ## Verify through installed public interfaces
 
-Keep runnable usage examples in the component tests under `core/python/tests/`
-and `core/cpp/tests/`. Use `core/tests/` for Python/C++ exchange and parity tests.
+Keep runnable usage examples in the component tests under `t4scene/python/tests/`
+and `t4scene/cpp/tests/`. Use `t4scene/tests/` for Python/C++ exchange and parity tests.
 Link to a relevant test when a reader needs a complete example. CI builds and
 installs the SDK before running the Python suite and independent CMake/CTest
 consumers.

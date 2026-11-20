@@ -260,7 +260,7 @@ struct SceneBuilder::Impl {
       return append(rows, {measured, received, std::move(value)},
                     config.monotonic);
     } catch (const std::invalid_argument &error) {
-      RCLCPP_WARN(rclcpp::get_logger("t4scene_scene_generation"),
+      RCLCPP_WARN(rclcpp::get_logger("t4scene_generation"),
                   "Rejected observation on %s received at %lld ns: %s",
                   topic.c_str(), static_cast<long long>(received),
                   error.what());

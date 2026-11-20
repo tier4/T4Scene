@@ -26,7 +26,7 @@ Issues = "https://github.com/tier4/T4Scene/issues"
 build_py = "t4scene_build.BuildPyWithProtos"
 
 [tool.setuptools.packages.find]
-where = ["core/python"]
+where = ["t4scene/python"]
 include = ["t4scene*"]
 
 [tool.setuptools.package-data]
@@ -36,7 +36,7 @@ include = ["t4scene*"]
 
 [tool.ruff]
 line-length = 100
-extend-exclude = ["core/python/t4scene/protobuf/_generated"]
+extend-exclude = ["t4scene/python/t4scene/protobuf/_generated"]
 
 [tool.ruff.lint]
 select = ["E9", "F63", "F7", "F82"]

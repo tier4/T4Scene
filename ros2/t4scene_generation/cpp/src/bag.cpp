@@ -17,7 +17,7 @@ void ingest(SceneBuilder &b, const rosbag2_storage::SerializedBagMessage &m) {
     rclcpp::SerializedMessage serialized(*m.serialized_data);
     rclcpp::Serialization<Msg>().deserialize_message(&serialized, &msg);
   } catch (const std::runtime_error &error) {
-    RCLCPP_WARN(rclcpp::get_logger("t4scene_scene_generation"),
+    RCLCPP_WARN(rclcpp::get_logger("t4scene_generation"),
                 "Skipped unreadable message on %s received at %lld ns: %s",
                 m.topic_name.c_str(), static_cast<long long>(m.time_stamp),
                 error.what());

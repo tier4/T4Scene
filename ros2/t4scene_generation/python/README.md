@@ -1,6 +1,6 @@
 # Build Scenes in Python
 
-`t4scene_scene_generation.SceneBuilder` builds editable `t4scene.T4Scene`
+`t4scene_generation.SceneBuilder` builds editable `t4scene.T4Scene`
 objects from typed ROS2 messages or rosbag2 recordings.
 
 ## Install the Python interface
@@ -28,9 +28,9 @@ window.
 from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
-from t4scene_scene_generation import SceneBuilder
+from t4scene_generation import SceneBuilder
 
-configs = Path(get_package_share_directory("t4scene_scene_generation")) / "configs"
+configs = Path(get_package_share_directory("t4scene_generation")) / "configs"
 bag = Path("/data/drive_01")
 builder = SceneBuilder.open_bag(bag, configs / "window.yaml")
 

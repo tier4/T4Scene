@@ -71,7 +71,7 @@ jobs:
         if: matrix.python-version == '3.12'
         run: uv pip install --python .venv/bin/python 'torch==2.13.0+cpu' --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match
       - name: Test installed Python data interfaces
-        run: .venv/bin/python -I -m pytest core/python/tests -q -ra --junitxml="$RUNNER_TEMP/python.xml"
+        run: .venv/bin/python -I -m pytest t4scene/python/tests -q -ra --junitxml="$RUNNER_TEMP/python.xml"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -87,12 +87,12 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y cmake g++ protobuf-compiler libprotobuf-dev libxtensor-dev
-      - run: cmake -S core -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/install"
+      - run: cmake -S t4scene -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/install"
       - run: cmake --build build -j2
       - run: cmake --install build
       - name: Build independent installed C++ consumers
         run: |
-          cmake -S core/cpp/tests -B build-core-tests -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install" -DT4SCENE_TEST_XTENSOR=ON
+          cmake -S t4scene/cpp/tests -B build-core-tests -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install" -DT4SCENE_TEST_XTENSOR=ON
           cmake --build build-core-tests -j2
           ctest --test-dir build-core-tests --output-on-failure --no-tests=error --output-junit "$RUNNER_TEMP/cpp.xml"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -102,13 +102,13 @@ jobs:
       - run: uv pip install --python .venv/bin/python . pytest
       - name: Build cross-language test tools
         run: |
-          cmake -S core/tests -B build-exchange -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install"
+          cmake -S t4scene/tests -B build-exchange -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install"
           cmake --build build-exchange -j2
       - name: Check Python and C++ exchange
         env:
           T4SCENE_CPP_EXCHANGE: ${{ github.workspace }}/build-exchange/scene_exchange
         run: |
-          .venv/bin/python -I -m pytest core/tests/test_cpp_exchange.py -q -ra --junitxml="$RUNNER_TEMP/cpp-exchange.xml"
+          .venv/bin/python -I -m pytest t4scene/tests/test_cpp_exchange.py -q -ra --junitxml="$RUNNER_TEMP/cpp-exchange.xml"
           .venv/bin/python .github/scripts/check_junit.py "$RUNNER_TEMP/cpp-exchange.xml"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -138,18 +138,18 @@ jobs:
       - name: Exchange a Lanelet2 map and Scene through installed C++ and Python packages
         run: |
           source /opt/ros/humble/setup.bash
-          cmake -S core -B build -DCMAKE_INSTALL_PREFIX="$PWD/install" -DT4SCENE_WITH_MAPS=ON
+          cmake -S t4scene -B build -DCMAKE_INSTALL_PREFIX="$PWD/install" -DT4SCENE_WITH_MAPS=ON
           cmake --build build -j2
           cmake --install build
-          cmake -S core/cpp/tests -B consumers -DCMAKE_PREFIX_PATH="$PWD/install"
+          cmake -S t4scene/cpp/tests -B consumers -DCMAKE_PREFIX_PATH="$PWD/install"
           cmake --build consumers --target native_map_test -j2
           ctest --test-dir consumers -R native_map --output-on-failure --no-tests=error --output-junit "$RUNNER_TEMP/native-map-cpp.xml"
-          cmake -S core/tests -B build-exchange -DCMAKE_PREFIX_PATH="$PWD/install"
+          cmake -S t4scene/tests -B build-exchange -DCMAKE_PREFIX_PATH="$PWD/install"
           cmake --build build-exchange --target map_exchange -j2
           python3 -m venv .venv
           .venv/bin/pip install ".[maps]" pytest
           T4SCENE_MAP_EXCHANGE="$PWD/build-exchange/map_exchange" .venv/bin/python -I -m pytest -q -ra \
-            core/python/tests/test_native_maps.py core/tests/test_map_exchange.py --junitxml="$RUNNER_TEMP/native-map-python.xml"
+            t4scene/python/tests/test_native_maps.py t4scene/tests/test_map_exchange.py --junitxml="$RUNNER_TEMP/native-map-python.xml"
           .venv/bin/python .github/scripts/check_junit.py "$RUNNER_TEMP/native-map-python.xml"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -183,15 +183,15 @@ jobs:
       - name: Build the workspace and exercise installed C++ and Python interfaces
         run: |
           source /opt/ros/humble/setup.bash
-          MAKEFLAGS=-j2 colcon build --base-paths . --symlink-install --packages-up-to t4scene_scene_generation \
+          MAKEFLAGS=-j2 colcon build --base-paths . --symlink-install --packages-up-to t4scene_generation \
             --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
           source install/local_setup.bash
-          cmake -S ros2/scene_generation/cpp/tests -B build-consumer
+          cmake -S ros2/t4scene_generation/cpp/tests -B build-consumer
           cmake --build build-consumer -j2
           ctest --test-dir build-consumer --output-on-failure --no-tests=error --output-junit "$RUNNER_TEMP/ros2-cpp.xml"
           /usr/bin/python3 -m venv .venv
           .venv/bin/pip install . pytest
-          .venv/bin/python -m pytest -q -ra ros2/scene_generation/python/tests/test_generation.py --junitxml="$RUNNER_TEMP/ros2-python.xml"
+          .venv/bin/python -m pytest -q -ra ros2/t4scene_generation/python/tests/test_generation.py --junitxml="$RUNNER_TEMP/ros2-python.xml"
           .venv/bin/python .github/scripts/check_junit.py "$RUNNER_TEMP/ros2-python.xml"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

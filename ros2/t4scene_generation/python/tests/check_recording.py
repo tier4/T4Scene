@@ -11,11 +11,11 @@ from ament_index_python.packages import get_package_share_directory
 from rclpy.serialization import deserialize_message
 from rosidl_runtime_py.utilities import get_message
 import rosbag2_py
-from t4scene_scene_generation import SceneBuilder
+from t4scene_generation import SceneBuilder
 
 
 def check_recording(bag):
-    configs = Path(get_package_share_directory("t4scene_scene_generation")) / "configs"
+    configs = Path(get_package_share_directory("t4scene_generation")) / "configs"
     config = configs / "online.yaml"
     replay = SceneBuilder.open_bag(bag, config)
     live = SceneBuilder(config)

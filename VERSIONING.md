@@ -14,7 +14,7 @@ and patches for compatible fixes. Publish corrections as a new release.
 ## Compatibility
 
 The version covers the documented Python and C++ APIs, ROS2 generator API and
-configuration, and [Protobuf wire contract](core/proto/README.md). Rebuild C++
+configuration, and [Protobuf wire contract](t4scene/proto/README.md). Rebuild C++
 consumers against the release they use.
 
 Preserve the numbers and meanings of released Protobuf fields. Reserve the
@@ -29,12 +29,13 @@ Describe any migration a caller needs to perform.
 
 ## Prepare a release
 
-1. Set the release version in [pyproject.toml](pyproject.toml) and the
-   [C++ SDK](core/package.xml) and [ROS2 generator](ros2/scene_generation/package.xml)
-   manifests. Move the release entries under a heading with the version and
-   date (`YYYY-MM-DD`). Keep `Unreleased` at the top of the changelog.
+1. Set the release version in [pyproject.toml](pyproject.toml) and both
+   package manifests, [`t4scene`](t4scene/package.xml) and
+   [`t4scene_generation`](ros2/t4scene_generation/package.xml). Move the
+   release entries under a heading with the version and date (`YYYY-MM-DD`).
+   Keep `Unreleased` at the top of the changelog.
 2. Build from a clean checkout of the release commit on `main`. Set up the
-   [Python build tools](core/python/README.md#install-in-another-project), then
+   [Python build tools](t4scene/python/README.md#install-in-another-project), then
    run `python -m build` from the repository root. Verify the installed wheel
    in a fresh environment and check that its version matches the manifests.
 3. Tag that commit `vX.Y.Z` and publish the tested wheel and its SHA-256 checksum

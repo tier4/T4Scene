@@ -18,7 +18,7 @@ python -m pip install .
 
 The base package includes NumPy, the generated Protobuf bindings, and Shapely
 for polygon validation. For ROS2 messages or bag input, see the
-[ROS2 Scene generator](../../ros2/scene_generation/README.md).
+[ROS2 Scene generator](../../ros2/t4scene_generation/README.md).
 Install extras for the operations your application uses. For example,
 `python -m pip install ".[maps]"` adds native map support.
 
@@ -117,7 +117,7 @@ each Scene. See [working with maps](maps.md#exchange-a-map-once).
 | Align a map or look up a signal | `map_to_scene(scene)` and `traffic_light_group_ids(map_data, lane_id)`. See [coordinates, routes and lights](maps.md). |
 | Validate Scene data | `scene.validate()` checks the data structure. An adapter can then check the fields and time coverage its model needs. |
 | Use tensors for model inputs | `to_torch` and `to_numpy` in `t4scene.data.array_ops` convert numeric fields explicitly. See [Torch examples](tests/test_torch_scene.py). |
-| Create windows from a bag or live messages | Use the [ROS2 Scene generator](../../ros2/scene_generation/python/README.md) for message selection and resampling. |
+| Create windows from a bag or live messages | Use the [ROS2 Scene generator](../../ros2/t4scene_generation/python/README.md) for message selection and resampling. |
 
 **Model-owned fields.** If `scene.model_data` is nonempty, pass a callback when
 slicing or changing axes. `slice_model_data(payload, start, stop)` receives the
@@ -145,7 +145,7 @@ From the repository root, test the installed SDK:
 
 ```bash
 python -m pip install ".[dev,maps]"
-python -I -m pytest core/python/tests -q
+python -I -m pytest t4scene/python/tests -q
 ```
 
 Add the `tensor` extra to exercise Torch cases. For Python/C++ round trips,

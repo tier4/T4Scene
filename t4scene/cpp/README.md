@@ -13,7 +13,7 @@ prefix your downstream application can access:
 
 ```bash
 export T4SCENE_PREFIX="$PWD/install"
-cmake -S core -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$T4SCENE_PREFIX"
+cmake -S t4scene -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$T4SCENE_PREFIX"
 cmake --build build --parallel
 cmake --install build
 ```
@@ -93,7 +93,7 @@ with `ParseFromIstream`, check the returned boolean, then call
 | Align map geometry, find a lane's lights, or send maps between workers | Follow the [C++ map guide](maps.md) for the headers, encoding choice and resource lifetime. |
 | Validate Scene data | Call `scene.validate()` for structural checks. Use [consumer requirements](#declare-the-scene-inputs-a-consumer-needs) for required blocks and frame counts. |
 | Work with xtensor | Include `<t4_scene/xtensor.hpp>` in a consumer with xtensor installed. See [borrowing, copying and adapting arrays](tests/xtensor_test.cpp). |
-| Generate a Scene from ROS2 | Use the [ROS2 Scene generator](../../ros2/scene_generation/cpp/README.md) for bags and live message buffers. |
+| Generate a Scene from ROS2 | Use the [ROS2 Scene generator](../../ros2/t4scene_generation/cpp/README.md) for bags and live message buffers. |
 
 After editing public records, call `scene.validate()` once before iterating.
 `frame_at` and `slice_time` check the ranges they access. An entirely masked
@@ -138,7 +138,7 @@ See the [installed data consumer](tests/records_test.cpp).
 Back at the repository root, build the tests as a consumer of the installed SDK:
 
 ```bash
-cmake -S core/cpp/tests -B build-cpp-tests -DCMAKE_PREFIX_PATH="$T4SCENE_PREFIX"
+cmake -S t4scene/cpp/tests -B build-cpp-tests -DCMAKE_PREFIX_PATH="$T4SCENE_PREFIX"
 cmake --build build-cpp-tests --parallel
 ctest --test-dir build-cpp-tests --output-on-failure
 ```

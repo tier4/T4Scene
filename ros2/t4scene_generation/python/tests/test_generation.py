@@ -20,10 +20,10 @@ from nav_msgs.msg import Odometry
 from rclpy.serialization import serialize_message
 import rosbag2_py
 
-from t4scene_scene_generation import SceneBuilder
+from t4scene_generation import SceneBuilder
 
 
-CONFIGS = Path(get_package_share_directory("t4scene_scene_generation")) / "configs"
+CONFIGS = Path(get_package_share_directory("t4scene_generation")) / "configs"
 STEP = 100_000_000
 
 
