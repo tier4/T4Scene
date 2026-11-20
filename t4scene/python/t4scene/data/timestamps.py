@@ -14,7 +14,7 @@ from .array_ops import array_mask, validate_shape
 
 
 def as_int64(value, name: str) -> int:
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)):
+    if isinstance(value, (bool, np.timedelta64)) or not isinstance(value, (int, np.integer)):
         raise ValueError(f"{name} must be an integer")
     result = int(value)
     if not -(1 << 63) <= result < (1 << 63):

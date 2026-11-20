@@ -145,7 +145,9 @@ def test_lidar_normalization_preserves_missing_components(masked):
 
 
 @pytest.mark.parametrize("field", ["timestamp_ns", "frame_index"])
-@pytest.mark.parametrize("value", [1.9, True, np.uint64(2**63)])
+@pytest.mark.parametrize(
+    "value", [1.9, True, np.bool_(False), np.timedelta64(1, "ns"), np.uint64(2**63)]
+)
 def test_frame_packing_rejects_invalid_integer_fields(field, value):
     frame = T4Frame(1, 100)
     setattr(frame, field, value)

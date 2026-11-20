@@ -318,8 +318,10 @@ class T4Scene:
 
         This convenience copies dynamic arrays. Sources should construct columns
         directly and compose maps explicitly. Only the current payload is retained.
-        Frame timestamps must form a fixed grid; this helper does not
-        resample observations or replace their timestamps.
+        timestamp_ns is an integer nanosecond time on the recording clock.
+        frame_index is an integer source frame number. Both must fit in int64.
+        Timestamps must form a fixed grid across history, current and future
+        frames. The final entry in frames selects the current row.
         """
         if not frames:
             raise ValueError("frames must include current")

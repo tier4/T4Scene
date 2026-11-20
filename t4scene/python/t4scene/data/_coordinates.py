@@ -227,7 +227,9 @@ def reanchor(scene, origin, reanchor_model_data):
     goal = change.planar_poses(scene.goal_poses)
     reg = scene.global_origin
     if reg is not None:
-        old, new = _paired(_planar_matrix(_floating_registration(reg)), change.for_field(reg).to_old)
+        old, new = _paired(
+            _planar_matrix(_floating_registration(reg)), change.for_field(reg).to_old
+        )
         result = old @ new
         reg = _stack(result[0, 3], result[1, 3], result[0, 0], result[1, 0])
     reg3 = scene.global_origin_3d
