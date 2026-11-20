@@ -1,9 +1,7 @@
 # Build Scenes in Python
 
-`t4scene_scene_generation.SceneBuilder` accepts typed ROS2 messages and
-rosbag2 recordings. It uses the C++ generator and returns editable
-`t4scene.T4Scene` objects. The binding transfers the result internally
-through Protobuf.
+`t4scene_scene_generation.SceneBuilder` builds editable `t4scene.T4Scene`
+objects from typed ROS2 messages or rosbag2 recordings.
 
 ## Install the Python interface
 

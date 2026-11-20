@@ -67,10 +67,8 @@ pre-commit install
 pre-commit run --all-files
 ```
 
-The `ci` job in [GitHub Actions](.github/workflows/ci.yml) summarizes static
-checks and all test jobs. Set `ci` as the required status check in the GitHub
-ruleset for the protected branch. Test jobs upload any generated JUnit reports.
-Required exchange and ROS2 Python suites fail if any selected test skips.
+The [CI workflow](.github/workflows/ci.yml) runs static checks and tests and
+uploads JUnit test reports.
 
 ## Releases
 

@@ -1,10 +1,8 @@
 # T4Scene wire contract
 
-[`t4_scene.proto`](t4_scene.proto) defines Scene data on the wire.
-
-The Scene wire schema defines exchange between Python and C++ while preserving fields, units,
-coordinates, time structure and missing values. The schema identity is recorded
-in [LICENSE](../../LICENSE).
+[`t4_scene.proto`](t4_scene.proto) defines how Python and C++ exchange Scenes,
+including units, coordinates, timestamps, and missing values. The schema
+identity is recorded in [LICENSE](../../LICENSE).
 
 The wire namespace is `t4.devkit.experimental.v1`. Use compatible generated
 bindings when exchanging or archiving data.
@@ -17,8 +15,7 @@ Python installation from the repository root generates bindings and type stubs:
 python -m pip install .
 ```
 
-Handwritten Python codecs live under `core/python/t4scene/protobuf`; generated files
-live in its private `_generated` package and are not maintained by hand.
+Import generated messages through `t4scene.protobuf.t4_scene_pb2`.
 
 ```python
 import numpy as np
@@ -43,7 +40,6 @@ C++ consumers [build and install the SDK](../cpp/README.md#install-the-sdk)
 from `core/`, use `find_package(t4scene CONFIG REQUIRED)`, and link
 `t4scene::protobuf` or `t4scene::data`. Headers are installed under
 `t4_scene/protobuf/`, and helper functions use `t4::scene::protobuf`.
-The `core/proto/` directory holds only the schema and its contract documentation.
 
 ## Scene representation
 
@@ -118,8 +114,8 @@ vectors and transforms use dedicated messages.
 - Masked numeric payload entries are encoded as zero with their original dtype.
 
 Loaded pixels and points travel inline. The fifth LiDAR column retains its
-producer-defined meaning. Conversion through Python records does not preserve
-unknown Protobuf fields and is not a forward-compatible relay.
+producer-defined meaning. Python Scene records retain the fields known to the
+installed SDK. Forward the original bytes to relay the complete payload.
 
 ## Map references
 

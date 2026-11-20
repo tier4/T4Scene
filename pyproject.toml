@@ -19,8 +19,8 @@ tensor = ["torch>=2.1"]
 dev = ["build>=1.2", "ruff>=0.8", "pytest>=8", "scipy>=1.10"]
 
 [project.urls]
-Repository = "https://github.com/xtk8532704/t4scene"
-Issues = "https://github.com/xtk8532704/t4scene/issues"
+Repository = "https://github.com/tier4/T4Scene"
+Issues = "https://github.com/tier4/T4Scene/issues"
 
 [tool.setuptools.cmdclass]
 build_py = "t4scene_build.BuildPyWithProtos"

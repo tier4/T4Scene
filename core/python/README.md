@@ -135,7 +135,7 @@ To build a wheel, run `python -m pip install build` and `python -m build --wheel
 at the repository root. Copy the resulting `.whl` from `dist/` and install it
 with `python -m pip install /path/to/the-wheel.whl` in the consuming environment.
 To depend on a Git revision instead, use a PEP 508 dependency of the form
-`t4scene @ git+https://github.com/OWNER/t4scene.git@COMMIT_SHA` in your
+`t4scene @ git+https://github.com/tier4/T4Scene.git@COMMIT_SHA` in your
 project's dependency list. Substitute the accessible repository and the full
 commit you tested.
 

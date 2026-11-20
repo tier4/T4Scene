@@ -6,15 +6,14 @@ to a C++ tensor adapter.
 
 ## Build in an Autoware workspace
 
-Add T4Scene to the workspace's `.repos` file and replace the version placeholder
-with the commit used for your Autoware build. The account running `vcs import`
-needs read access to the T4Scene repository.
+Add T4Scene to your `.repos` file and set `version` to the release commit you
+want to build.
 
 ```yaml
 repositories:
   deps/t4scene:
     type: git
-    url: git@github.com:tier4/T4Scene.git
+    url: https://github.com/tier4/T4Scene.git
     version: <t4scene-commit-sha>
 ```
 
