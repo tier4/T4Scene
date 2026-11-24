@@ -1,9 +1,10 @@
 # Versioning and releases
 
-A release pairs a Python wheel with a Git tag. Python projects can pin the
-wheel from the GitHub Release or a trusted mirror. Autoware workspaces pin
-the tagged commit in their `.repos` file. See the [Python installation
-guide](t4scene/python/README.md#install-in-another-project) for dependency examples.
+Git tags identify SDK releases. Python projects can pin the tagged source or
+use a wheel when one is published on GitHub or a trusted mirror. Autoware
+workspaces pin the tagged commit in their `.repos` file. See the
+[Python installation guide](t4scene/python/README.md#install-in-another-project)
+for dependency examples.
 
 T4Scene uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 In the `0.x` series, use patches for compatible fixes and minor releases for

@@ -167,17 +167,25 @@ masked NumPy observations with a Torch origin, supply a fixed origin.
 
 ## Install in another project
 
-Download the wheel from the GitHub Release and verify its SHA-256 checksum
-before installing it. A package resolver with access to the release asset can
-pin `t4scene @ WHEEL_URL` using the version-specific wheel URL.
+Install v0.0.0 from the Git tag using credentials with read access to this
+repository.
 
-To build a wheel, run `python -m pip install build` and `python -m build --wheel`
-at the repository root. Copy the resulting `.whl` from `dist/` and install it
-with `python -m pip install /path/to/the-wheel.whl` in the consuming environment.
-To depend on a Git revision instead, use a PEP 508 dependency of the form
-`t4scene @ git+https://github.com/tier4/T4Scene.git@COMMIT_SHA` in your
-project's dependency list. Substitute the accessible repository and the full
-commit you tested.
+```bash
+python -m pip install 't4scene @ git+https://github.com/tier4/T4Scene.git@v0.0.0'
+```
+
+Use the same dependency string in your project's dependency list. To pin the
+exact source commit, replace `v0.0.0` with `04277f074763011a8bbb5a1c9637d5952a51804b`.
+
+When a GitHub Release includes a wheel and a SHA-256 checksum, verify the
+downloaded wheel against that checksum before installing it. A package resolver
+with access to the asset can pin `t4scene @ WHEEL_URL` using the wheel's
+version-specific URL.
+
+To build your own wheel, check out the release tag. Run `python -m pip install build`
+and `python -m build --wheel` at the repository root. Install the resulting `.whl`
+from `dist/` with `python -m pip install /path/to/the-wheel.whl` in the consuming
+environment.
 
 ## Run the tests
 
