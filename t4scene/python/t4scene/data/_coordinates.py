@@ -142,31 +142,34 @@ def _integer_translation_words(value, axes):
     return high if signed else high & mask, bits & mask
 
 
+def _registration_pair(left, right):
+    """Choose one working precision for both inputs of a small rigid transform."""
+    output_device = None
+    if is_tensor(left) or is_tensor(right):
+        tensor = left if is_tensor(left) else right
+        wide = any(
+            value.dtype in (np.dtype(np.float64), torch.float64) or _is_integral(value)
+            for value in (left, right)
+        )
+        dtype = torch.float64 if wide else torch.float32
+        if wide and tensor.device.type == "mps":
+            # Metal has no float64. Round only the final result on the way back.
+            output_device = tensor.device
+            left, right = (value.cpu() if is_tensor(value) else value for value in (left, right))
+    else:
+        dtype = np.result_type(left.dtype, right.dtype, np.float32)
+    left, right = _paired(left, right, dtype=dtype)
+    return left, right, output_device
+
+
 def relative_registration(scene, map_data):
     scene_axes, scene_position = _registration_parts(scene.global_origin_3d)
     map_axes, map_position = _registration_parts(map_data.global_origin_3d, map_data.global_origin)
-    output_device = None
-    # Pair both rotations and translations at the same precision. Rounding
-    # either world origin before subtraction can erase a small local offset.
-    if is_tensor(scene_axes) or is_tensor(map_axes):
-        tensor = scene_axes if is_tensor(scene_axes) else map_axes
-        double = (np.dtype(np.float64), torch.float64)
-        dtype = (
-            torch.float64
-            if scene_axes.dtype in double or map_axes.dtype in double
-            else torch.float32
+    scene_axes, map_axes, output_device = _registration_pair(scene_axes, map_axes)
+    if output_device is not None:
+        scene_position, map_position = (
+            value.cpu() if is_tensor(value) else value for value in (scene_position, map_position)
         )
-        if dtype == torch.float64 and tensor.device.type == "mps":
-            # Metal has no float64. Keep the small registration calculation
-            # in double on CPU and move the relative result back to Metal.
-            output_device = tensor.device
-            scene_axes, map_axes, scene_position, map_position = (
-                value.cpu() if is_tensor(value) else value
-                for value in (scene_axes, map_axes, scene_position, map_position)
-            )
-    else:
-        dtype = np.result_type(scene_axes.dtype, map_axes.dtype, np.float32)
-    scene_axes, map_axes = _paired(scene_axes, map_axes, dtype=dtype)
     if _is_integral(scene_position) and _is_integral(map_position):
         scene_high, scene_low = _integer_translation_words(scene_position, scene_axes)
         map_high, map_low = _integer_translation_words(map_position, scene_axes)
@@ -237,6 +240,8 @@ class _PlanarChange:
         self.origin = origin
         self._double_precision = None
         x, y, self.yaw = origin
+        if _is_integral(origin):
+            self.yaw = self.yaw.float() if is_tensor(origin) else np.float64(self.yaw)
         c, s = ops.cos(self.yaw), ops.sin(self.yaw)
         self.to_old = _planar_matrix((x, y, c, s))
         # Left quaternion product by the yaw rotation from old axes to new.
@@ -297,12 +302,19 @@ class _PlanarChange:
     def registration(self, values):
         if values is None:
             return None
-        values = _promote_half(values)
-        old, change = _paired(values, self.for_field(values).to_old)
+        if not is_tensor(values):
+            values = np.asanyarray(values)
+        old, origin, output_device = _registration_pair(values, self.origin)
+        change = self.to_old
+        if origin is not self.origin:
+            x, y, yaw = origin
+            ops = torch if is_tensor(origin) else np
+            change = _planar_matrix((x, y, ops.cos(yaw), ops.sin(yaw)))
         rotation = old[:3, :3]
         axes = _rigid_matmul(rotation, change[:3, :3])
         offset = _rigid_matmul(rotation, change[:3, 3]) + old[:3, 3]
-        return _homogeneous(axes, offset)
+        result = _homogeneous(axes, offset)
+        return result if output_device is None else result.float().to(output_device)
 
     def objects(self, group):
         headings = group.headings

@@ -22,6 +22,10 @@ compatibility.
 
 ### Fixed
 
+- Python composes the Scene-to-world registration using the precision of both
+  inputs when reanchoring. Integer yaw inputs support signed angle differences.
+- Planar ego constructors preserve rigid rotations for half-precision and integer
+  yaw inputs and check the component count for poses, velocities and accelerations.
 - Python and C++ preserve local displacements and rigid geometry when
   reanchoring Scenes from projected coordinates. Python also preserves point
   coordinates and polygon vertices under Torch autocast.

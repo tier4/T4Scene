@@ -67,6 +67,10 @@ including when reducing derived values such as `longitudinal_speeds`. Raw
 storage can hold values for an unavailable row. For row-wise access,
 `scene.frame_at(i).ego_status` returns `None` for that row.
 
+When using `EgoStatus.from_planar()` or `EgoSequence.from_planar()`, supply
+`(x, y, yaw)` for each pose and both x and y components for each velocity
+or acceleration. Mask an unknown component.
+
 ## Read goals and Scene registration
 
 Read the current goal from `scene.goal_pose_3d` or another row's goal from
@@ -141,7 +145,9 @@ Reanchoring subtracts the origin from point coordinates before rotating them.
 Keep projected world coordinates in float64 until they have been expressed
 relative to a local origin. Reanchoring computes points, vectors, poses,
 registrations and object orientations in at least float32, including inside a
-Torch autocast region.
+Torch autocast region. Scene registration uses the precision of both the stored
+transform and the new origin. On Metal, a double-precision registration is
+computed on CPU and the result is returned on the device in float32.
 
 **Model-owned fields.** If `scene.model_data` is nonempty, pass a callback when
 slicing or changing axes. `slice_model_data(payload, start, stop)` receives the

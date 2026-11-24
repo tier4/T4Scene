@@ -318,7 +318,10 @@ def planar_vector_3d(value):
         raise ValueError(
             "planar lifting requires NumPy component masks; construct explicit 3D tensors"
         )
-    result = np.ma.masked_all((*value.shape[:-1], 3), dtype=np.asarray(value).dtype)
+    value = np.asanyarray(value)
+    if value.shape[-1:] != (2,):
+        raise ValueError("planar vectors require two components (x, y)")
+    result = np.ma.masked_all((*value.shape[:-1], 3), dtype=value.dtype)
     result[..., :2] = value
     return result
 
@@ -332,10 +335,13 @@ def planar_pose_3d(value):
             "planar lifting requires NumPy component masks; construct explicit 3D tensors"
         )
     value = np.ma.asarray(value)
+    if value.shape[-1:] != (3,):
+        raise ValueError("planar poses require three components (x, y, yaw)")
     if value.dtype.kind in "iu" and any(int(x) != float(x) for x in value.compressed()):
         raise ValueError("planar coordinates cannot be converted to float64 without loss")
     result = np.ma.array(np.broadcast_to(np.eye(4), (*value.shape[:-1], 4, 4)).copy(), mask=False)
-    c, s = np.ma.cos(value[..., 2]), np.ma.sin(value[..., 2])
+    yaw = value[..., 2].astype(np.result_type(value.dtype, np.float64), copy=False)
+    c, s = np.ma.cos(yaw), np.ma.sin(yaw)
     result[..., 0, 0], result[..., 1, 1] = c, c
     result[..., 1, 0], result[..., 0, 1] = s, -s
     mask = np.ma.getmaskarray(result)

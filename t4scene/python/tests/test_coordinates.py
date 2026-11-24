@@ -506,3 +506,50 @@ def test_reanchor_keeps_rigid_geometry_serializable_under_autocast(dtype):
     assert restored.goal_pose_3d[0, 0] == pytest.approx(np.cos(0.7))
     local.goal_pose_3d[0, 0].backward()
     assert origin.grad[2].abs() > 0 and pose.grad[0, 0].abs() > 0
+
+
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+def test_reanchoring_the_scene_to_the_map_origin_aligns_the_map(device):
+    torch = pytest.importorskip("torch")
+    if device == "mps" and not torch.backends.mps.is_available():
+        pytest.skip("Apple Metal unavailable")
+    registration = torch.eye(4, device=device)
+    registration[1, 3] = 4_500_000
+    registration.requires_grad_()
+    map_origin = np.eye(4)
+    map_origin[1, 3] = 4_500_000.25
+    scene = T4Scene(
+        SceneMetadata("map-origin"),
+        np.array([0]),
+        0,
+        global_origin_3d=registration,
+        map=MapReference("a" * 64, scope="full", has_elevation=True, global_origin_3d=map_origin),
+    )
+    anchor = (0.0, 0.25, 0.0)
+    if device == "cpu":
+        local = scene.reanchor(anchor)
+        np.testing.assert_array_equal(map_to_scene(local).detach().numpy(), np.eye(4))
+        np.testing.assert_array_equal(local.global_origin_3d.detach().numpy(), map_origin)
+    # Cancellation yields a small translation representable on both devices.
+    local = scene.reanchor((0.0, -4_500_000.25, 0.0))
+    y = local.global_origin_3d[1, 3]
+    assert y.item() == -0.25 and y.device == registration.device
+    y.backward()
+    assert registration.grad[1, 3].item() == 1
+
+
+def test_reanchor_with_integer_radians_matches_floating_point_input():
+    boxes = BoxAnnotations(np.zeros((1, 3)), headings=np.array([0], dtype=np.uint8))
+    scene = T4Scene(
+        SceneMetadata("integer-radians"),
+        np.array([0]),
+        0,
+        goal_poses_3d=np.eye(4, dtype=np.float32)[None],
+        annotations=AnnotationSequence.from_frames([Annotations(boxes=boxes)]),
+    )
+    scene.validate()
+    local = scene.reanchor(np.array([0, 0, 1], dtype=np.uint8))
+    local.validate()
+    reference = scene.reanchor((0.0, 0.0, 1.0))
+    np.testing.assert_allclose(local.goal_pose_3d, reference.goal_pose_3d)
+    assert local.annotations.values.boxes.headings[0] == pytest.approx(-1.0)

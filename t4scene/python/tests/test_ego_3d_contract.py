@@ -90,3 +90,24 @@ def test_protobuf_preserves_scene_vectors():
     restored = from_proto(wire)
     assert restored.ego.velocities_3d.mask[0, 2]
     assert restored.current_frame.ego_status.longitudinal_speed == 4
+
+
+def test_planar_vector_lifting_requires_xy_for_velocity_and_acceleration():
+    for field in ("velocities", "accelerations"):
+        with pytest.raises(ValueError, match="two components"):
+            EgoSequence.from_planar(**{field: np.array([[5.0]])})
+
+
+@pytest.mark.parametrize("width", [2, 4])
+def test_planar_pose_requires_xy_and_yaw(width):
+    with pytest.raises(ValueError, match="three components"):
+        EgoSequence.from_planar(poses=np.zeros((1, width)))
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.int8])
+def test_planar_pose_lifts_low_precision_radians_to_a_rigid_rotation(dtype):
+    pose = np.array([0, 0, 1], dtype=dtype)
+    state = EgoStatus.from_planar(pose)
+    state.validate()
+    expected = Rotation.from_euler("z", 1.0).as_matrix()
+    np.testing.assert_allclose(state.ego_pose_3d[:3, :3], expected, atol=1e-15)
