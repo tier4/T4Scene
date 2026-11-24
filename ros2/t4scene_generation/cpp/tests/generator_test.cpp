@@ -1,3 +1,4 @@
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -38,22 +39,32 @@ void check_polygon_footprints(const fs::path &configs) {
   autoware_perception_msgs::msg::TrackedObjects msg;
   msg.header.frame_id = "map";
   msg.header.stamp = rclcpp::Time(36 * step);
-  auto &bad = msg.objects.emplace_back();
-  bad.shape.type = bad.shape.POLYGON;
-  bad.shape.dimensions.z = 1;
-  auto &pose = bad.kinematics.pose_with_covariance.pose;
-  pose.position.x = 89000;
-  pose.position.y = 42000;
-  pose.orientation.w = 1;
-  for (float x : {-1.0f, -0.3f, 0.4f, 1.0f})
-    bad.shape.footprint.points.emplace_back().x = x;
-
-  auto good = bad;
-  good.object_id.uuid[0] = 1;
-  // The input is clockwise. Its footprint must survive winding normalization.
-  good.shape.footprint.points[1].y = 1;
-  good.shape.footprint.points[2].y = 1;
-  msg.objects.push_back(good);
+  auto polygon = [&](std::initializer_list<std::array<float, 3>> points) {
+    auto &object = msg.objects.emplace_back();
+    object.object_id.uuid[0] = static_cast<uint8_t>(msg.objects.size());
+    object.shape.type = object.shape.POLYGON;
+    object.shape.dimensions.z = 1;
+    auto &pose = object.kinematics.pose_with_covariance.pose;
+    pose.position.x = 89000;
+    pose.position.y = 42000;
+    for (const auto &p : points) {
+      auto &vertex = object.shape.footprint.points.emplace_back();
+      vertex.x = p[0];
+      vertex.y = p[1];
+      vertex.z = p[2];
+    }
+  };
+  polygon({{-1, 0, 0}, {-0.3f, 0, 0}, {0.4f, 0, 0}, {1, 0, 0}});
+  // A thin clockwise ring with a repeated point and closing vertex.
+  polygon({{0, 0, 0}, {0, 1e-6f, 0}, {0, 1e-6f, 0}, {1, 1e-6f, 0},
+           {1, 0, 0}, {0, 0, 0}});
+  // An interior vertex touches the first edge; the next ring backtracks.
+  polygon({{0, 0, 0}, {4, 0, 0}, {4, 4, 0}, {2, 0, 0}, {0, 4, 0}});
+  polygon({{0, 0, 0}, {4, 0, 0}, {2, 0, 0}, {4, 2, 0}, {0, 2, 0}});
+  // Tilted plane with a touching vertex.
+  polygon({{0, 0, 0}, {4, 0, 8}, {4, 4, 8}, {2, 0, 4}, {0, 4, 0}});
+  // A nonplanar ring whose first three points are collinear in object XY.
+  polygon({{0, 0, 0}, {2, 0, 0}, {2, 0, 2}, {0, 0.125f, 2}});
 
   auto check_row = [](const T4Scene &scene, size_t row) {
     scene.validate();
@@ -62,15 +73,15 @@ void check_polygon_footprints(const fs::path &configs) {
     const auto &row_offsets = batch.polygon_offsets.value();
     const auto &vertex_offsets = polygons.offsets.value();
     const auto first = row_offsets.at(row);
-    const auto last = row_offsets.at(row + 1);
-    check(last - first == 2 && polygons.positions->at(3 * first) == 89000,
-          "invalid footprint must preserve the tracked object");
-    check(!polygons.footprint_available->at(first) &&
-              vertex_offsets.at(first + 1) == vertex_offsets.at(first),
-          "collinear footprint must be unavailable");
-    check(polygons.footprint_available->at(first + 1) &&
-              vertex_offsets.at(last) - vertex_offsets.at(first + 1) == 4,
-          "valid clockwise footprint must remain available");
+    const std::array<int64_t, 6> expected{0, 4, 0, 0, 0, 4};
+    check(row_offsets.at(row + 1) - first == int64_t(expected.size()),
+          "invalid footprints must preserve their tracked objects");
+    for (size_t i = 0; i < expected.size(); ++i) {
+      const auto object = first + i;
+      check(polygons.footprint_available->at(object) == (expected[i] > 0) &&
+                vertex_offsets.at(object + 1) - vertex_offsets.at(object) == expected[i],
+            "wrong polygon availability or vertex count");
+    }
   };
 
   SceneBuilder window(configs / "window.yaml");
@@ -78,8 +89,11 @@ void check_polygon_footprints(const fs::path &configs) {
     const double half_yaw = degrees * std::acos(-1.0) / 360;
     for (auto &object : msg.objects) {
       auto &orientation = object.kinematics.pose_with_covariance.pose.orientation;
-      orientation.z = std::sin(half_yaw);
-      orientation.w = std::cos(half_yaw);
+      const double half_roll = (&object == &msg.objects.back()) ? 0.4 : 0.0;
+      orientation.x = std::cos(half_yaw) * std::sin(half_roll);
+      orientation.y = std::sin(half_yaw) * std::sin(half_roll);
+      orientation.z = std::sin(half_yaw) * std::cos(half_roll);
+      orientation.w = std::cos(half_yaw) * std::cos(half_roll);
     }
     check_row(window.convert(msg), 0);
   }

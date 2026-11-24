@@ -68,41 +68,13 @@ static std::string uuid(const std::array<uint8_t, 16> &a) {
   return s;
 }
 
-void append_footprint(const geometry_msgs::msg::Polygon &footprint,
-                      const Eigen::Matrix3d &rotation,
-                      const geometry_msgs::msg::Point &position,
-                      std::vector<double> &vertices) {
-  if (footprint.points.size() < 3)
-    return;
-
-  const auto &first = footprint.points.front();
-  const Eigen::Vector3d origin_local(first.x, first.y, first.z);
-  const Eigen::Vector2d translation(position.x, position.y);
-  Eigen::Vector3d previous_offset = Eigen::Vector3d::Zero();
-  bool spans_area = false;
-  std::vector<Eigen::Vector2d> ring;
-  for (const auto &vertex : footprint.points) {
-    if (!finite_xyz(vertex))
-      return;
-    const Eigen::Vector3d local(vertex.x, vertex.y, vertex.z);
-    if (!spans_area) {
-      // The Scene XY area of a triangle is proportional to its local normal
-      // dotted with the Scene Z axis. Translation can round a line into a sliver.
-      const Eigen::Vector3d offset = local - origin_local;
-      spans_area = rotation.row(2).dot(previous_offset.cross(offset)) != 0;
-      previous_offset = offset;
-    }
-    const Eigen::Vector2d xy = rotation.topRows<2>() * local + translation;
-    if (ring.empty() || ring.back() != xy)
-      ring.push_back(xy);
-  }
-  if (!spans_area)
-    return;
+std::optional<Array<double>> checked_ring(std::vector<Eigen::Vector2d> ring) {
+  ring.erase(std::unique(ring.begin(), ring.end()), ring.end());
   if (ring.size() > 1 && ring.front() == ring.back())
     ring.pop_back();
   const auto n = ring.size();
   if (n < 3)
-    return;
+    return std::nullopt;
 
   auto point = [&](size_t i) -> scene_detail::Vertex {
     return {ring[i].x(), ring[i].y()};
@@ -119,13 +91,66 @@ void append_footprint(const geometry_msgs::msg::Polygon &footprint,
     xy.set(2 * i, ring[i].x());
     xy.set(2 * i + 1, ring[i].y());
   }
-  // Apply the SDK's validation to the same Scene-axis coordinates we emit.
   try {
     scene_detail::check_ring(xy, 0, n);
   } catch (const std::invalid_argument &) {
-    return;
+    return std::nullopt;
   }
-  vertices.insert(vertices.end(), xy.data(), xy.data() + xy.size());
+  return xy;
+}
+
+void append_footprint(const geometry_msgs::msg::Polygon &footprint,
+                      const Eigen::Matrix3d &rotation,
+                      const geometry_msgs::msg::Point &position,
+                      std::vector<double> &vertices) {
+  const auto &points = footprint.points;
+  if (points.size() < 3)
+    return;
+  auto xyz = [](const auto &point) -> Eigen::Vector3d {
+    return {point.x, point.y, point.z};
+  };
+  const Eigen::Vector3d origin = xyz(points.front());
+  const Eigen::Vector2d translation(position.x, position.y);
+  Eigen::Vector3d previous_offset = Eigen::Vector3d::Zero();
+  Eigen::Vector3d normal = Eigen::Vector3d::Zero();
+  bool spans_area = false;
+  std::vector<Eigen::Vector2d> projected;
+  projected.reserve(points.size());
+  for (const auto &point : points) {
+    if (!finite_xyz(point))
+      return;
+    const auto local = xyz(point);
+    if (!spans_area) {
+      const Eigen::Vector3d offset = local - origin;
+      normal = previous_offset.cross(offset);
+      spans_area = rotation.row(2).dot(normal) != 0;
+      previous_offset = offset;
+    }
+    projected.emplace_back(rotation.topRows<2>() * local + translation);
+  }
+  if (!spans_area)
+    return;
+
+  // For a planar footprint, dropping the dominant normal axis preserves its
+  // topology using the original coordinates. Map rounding can hide a contact
+  // between edges. A nonplanar footprint is defined by its Scene XY projection.
+  if (std::all_of(points.begin(), points.end(), [&](const auto &point) {
+        return normal.dot(xyz(point) - origin) == 0;
+      })) {
+    Eigen::Index axis;
+    normal.cwiseAbs().maxCoeff(&axis);
+    const auto u = (axis + 1) % 3, v = (axis + 2) % 3;
+    std::vector<Eigen::Vector2d> local;
+    local.reserve(points.size());
+    for (const auto &point : points) {
+      const auto vertex = xyz(point);
+      local.emplace_back(vertex[u], vertex[v]);
+    }
+    if (!checked_ring(std::move(local)))
+      return;
+  }
+  if (auto xy = checked_ring(std::move(projected)))
+    vertices.insert(vertices.end(), xy->data(), xy->data() + xy->size());
 }
 
 template <class G>
