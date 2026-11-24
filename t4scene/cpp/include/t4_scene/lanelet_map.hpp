@@ -3,7 +3,7 @@
 #include <lanelet2_core/LaneletMap.h>
 #include <t4_scene/scene.hpp>
 
-namespace t4::scene {
+namespace t4scene {
 // Native map order, including every traffic light controlling this lane.
 inline std::vector<int64_t> traffic_light_group_ids(const MapData &map,
                                                     int64_t lane_id) {
@@ -17,4 +17,4 @@ inline std::vector<int64_t> traffic_light_group_ids(const MapData &map,
       ids.push_back(reg->id());
   return ids;
 }
-} // namespace t4::scene
+} // namespace t4scene

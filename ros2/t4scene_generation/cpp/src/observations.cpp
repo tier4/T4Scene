@@ -3,14 +3,12 @@
 #include "observations.hpp"
 #include <Eigen/Geometry>
 #include <algorithm>
-#include <boost/geometry/algorithms/is_valid.hpp>
-#include <boost/geometry/geometries/point_xy.hpp>
-#include <boost/geometry/geometries/ring.hpp>
 #include <cmath>
 #include <limits>
 #include <map>
 #include <set>
-namespace t4::scene::ros2 {
+#include <t4_scene/scene_ops.hpp>
+namespace t4scene::ros2::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &t) {
   if (t.nanosec >= 1000000000)
     throw std::invalid_argument("invalid ROS nanoseconds");
@@ -39,7 +37,7 @@ Array<int64_t> timestamps(const std::vector<const Msg *> &rows, Stamp stamp) {
   for (size_t i = 0; i < rows.size(); ++i) {
     missing.push_back(!rows[i]);
     if (rows[i])
-      times.set(i, measurement_time(stamp(*rows[i])));
+      times.set(i, stamp(*rows[i]));
   }
   if (std::find(missing.begin(), missing.end(), 1) != missing.end())
     times.set_mask(std::move(missing));
@@ -69,44 +67,181 @@ static std::string uuid(const std::array<uint8_t, 16> &a) {
   }
   return s;
 }
+
+std::optional<Array<double>> checked_ring(std::vector<Eigen::Vector2d> ring,
+                                          bool projected) {
+  ring.erase(std::unique(ring.begin(), ring.end()), ring.end());
+  if (ring.size() > 1 && ring.front() == ring.back())
+    ring.pop_back();
+  const auto n = ring.size();
+  if (n < 3)
+    return std::nullopt;
+
+  auto point = [&](size_t i) -> scene_detail::Vertex {
+    return {ring[i].x(), ring[i].y()};
+  };
+  const auto origin = point(0);
+  auto previous = origin;
+  long double twice_area = 0, extent = 0;
+  for (size_t i = 1; i < n; ++i) {
+    const auto current = point(i);
+    twice_area += scene_detail::cross(origin, previous, current);
+    if (projected)
+      extent = std::max({extent, std::abs(current[0] - origin[0]),
+                         std::abs(current[1] - origin[1])});
+    previous = current;
+  }
+  // A nearly edge-on ring can acquire an area from double rounding alone.
+  // Scale the area floor with the size and vertex count of the projected ring.
+  if (projected &&
+      (!std::isfinite(twice_area) ||
+       std::abs(twice_area) <=
+           std::numeric_limits<double>::epsilon() * n * extent * extent))
+    return std::nullopt;
+  if (twice_area < 0)
+    std::reverse(ring.begin(), ring.end());
+
+  Array<double> xy({n, 2});
+  for (size_t i = 0; i < n; ++i) {
+    xy.set(2 * i, ring[i].x());
+    xy.set(2 * i + 1, ring[i].y());
+  }
+  try {
+    scene_detail::check_ring(xy, 0, n);
+  } catch (const std::invalid_argument &) {
+    return std::nullopt;
+  }
+  return xy;
+}
+
+void append_footprint(const geometry_msgs::msg::Polygon &footprint,
+                      const Eigen::Matrix3d &rotation,
+                      const geometry_msgs::msg::Point &position,
+                      std::vector<double> &vertices) {
+  const auto &points = footprint.points;
+  if (points.size() < 3)
+    return;
+  auto xyz = [](const auto &point) -> Eigen::Vector3d {
+    return {point.x, point.y, point.z};
+  };
+  const Eigen::Vector3d origin = xyz(points.front());
+  const Eigen::Vector2d translation(position.x, position.y);
+  Eigen::Vector3d previous_offset = Eigen::Vector3d::Zero();
+  bool spans_projected_area = false;
+  constexpr double projection_roundoff =
+      8 * std::numeric_limits<double>::epsilon();
+  const bool constant_z = std::all_of(points.begin(), points.end(),
+      [&](const auto &point) { return point.z == points.front().z; });
+  std::vector<Eigen::Vector2d> local_ring, scene_ring;
+  local_ring.reserve(points.size());
+  scene_ring.reserve(points.size());
+  for (const auto &point : points) {
+    if (!finite_xyz(point))
+      return;
+    const auto local = xyz(point);
+    if (!spans_projected_area) {
+      const Eigen::Vector3d offset = local - origin;
+      const Eigen::Vector3d normal = previous_offset.cross(offset);
+      // Reject edge-on projections before translation can round them into polygons.
+      spans_projected_area =
+          std::abs(rotation.row(2).dot(normal)) >
+          projection_roundoff * normal.norm();
+      previous_offset = offset;
+    }
+    const Eigen::Vector2d projected = rotation.topRows<2>() * local;
+    local_ring.push_back(constant_z ? Eigen::Vector2d(point.x, point.y)
+                                    : projected);
+    scene_ring.emplace_back(projected + translation);
+  }
+  if (!spans_projected_area)
+    return;
+
+  // Check before map translation can round away a contact between edges.
+  // Constant-height footprints can use their original XY coordinates.
+  if (!checked_ring(std::move(local_ring), false))
+    return;
+  if (auto xy = checked_ring(std::move(scene_ring), true))
+    vertices.insert(vertices.end(), xy->data(), xy->data() + xy->size());
+}
+
 template <class G>
 void group(
     const std::vector<const autoware_perception_msgs::msg::TrackedObject *> &os,
     G *g) {
-  std::vector<double> p, q, v, a, h, d, heights, vertices;
-  std::vector<int64_t> labels, offsets{0};
-  g->track_ids.emplace();
-  std::vector<uint8_t> unknown_rotation, dimension_mask;
+  const uint64_t n = os.size();
+  auto allocate = [](auto &column, std::vector<uint64_t> shape) {
+    return column.emplace(std::move(shape)).mutable_data();
+  };
+  auto *positions = allocate(g->positions, {n, 3});
+  auto *orientations = allocate(g->orientations, {n, 4});
+  auto *headings = allocate(g->headings, {n});
+  auto *velocities = allocate(g->velocities, {n, 2});
+  auto *accelerations = allocate(g->accelerations, {n, 2});
+  auto *labels = allocate(g->labels, {n});
+  auto *shape_values = [&] {
+    if constexpr (std::is_same_v<G, PolygonAnnotations>)
+      return allocate(g->heights, {n});
+    else
+      return allocate(g->dimensions, {n, 3});
+  }();
+  auto &track_ids = g->track_ids.emplace();
+  track_ids.reserve(n);
+
+  std::vector<double> vertices;
+  std::vector<int64_t> offsets;
+  if constexpr (std::is_same_v<G, PolygonAnnotations>) {
+    offsets.reserve(n + 1);
+    offsets.push_back(0);
+  }
+
+  std::vector<uint8_t> unknown_heading, unknown_orientation, unknown_width;
   std::vector<uint8_t> unknown_velocity, unknown_acceleration;
-  for (const auto *o : os) {
+  auto mark_missing = [](std::vector<uint8_t> &mask, size_t size, size_t first,
+                         size_t count) {
+    if (mask.empty())
+      mask.resize(size);
+    std::fill_n(mask.data() + first, count, uint8_t{1});
+  };
+  for (size_t i = 0; i < n; ++i) {
+    const auto *o = os[i];
     const auto &k = o->kinematics;
     const auto &pose = k.pose_with_covariance.pose;
     const auto reported_rotation = quaternion(pose.orientation);
     const bool has_rotation = valid_orientation(reported_rotation);
-    unknown_rotation.push_back(!has_rotation);
+    if (!has_rotation) {
+      mark_missing(unknown_heading, n, i, 1);
+      mark_missing(unknown_orientation, 4 * n, 4 * i, 4);
+    }
     const auto &dim = o->shape.dimensions;
-    p.insert(p.end(), {pose.position.x, pose.position.y, pose.position.z});
+    positions[3 * i] = pose.position.x;
+    positions[3 * i + 1] = pose.position.y;
+    positions[3 * i + 2] = pose.position.z;
     const auto unit =
         has_rotation ? reported_rotation.normalized() : Eigen::Quaterniond::Identity();
     const auto rotation = unit.toRotationMatrix();
-    q.insert(q.end(), {unit.x(), unit.y(), unit.z(), unit.w()});
-    h.push_back(std::atan2(rotation(1, 0), rotation(0, 0)));
-    auto append_motion = [&](const auto &linear, std::vector<double> &values,
-                             std::vector<uint8_t> &missing) {
+    orientations[4 * i] = unit.x();
+    orientations[4 * i + 1] = unit.y();
+    orientations[4 * i + 2] = unit.z();
+    orientations[4 * i + 3] = unit.w();
+    headings[i] = std::atan2(rotation(1, 0), rotation(0, 0));
+    auto write_motion = [&](const auto &linear, double *values,
+                            std::vector<uint8_t> &missing) {
       if (has_rotation && finite_xyz(linear)) {
         const Eigen::Vector2d xy =
             rotation.topRows<2>() * Eigen::Vector3d(linear.x, linear.y, linear.z);
         if (xy.allFinite()) {
-          values.insert(values.end(), {xy.x(), xy.y()});
-          missing.push_back(false);
+          values[2 * i] = xy.x();
+          values[2 * i + 1] = xy.y();
           return;
         }
       }
-      values.insert(values.end(), {0.0, 0.0});
-      missing.push_back(true);
+      // Missing motion retains its zero-initialized values.
+      mark_missing(missing, 2 * n, 2 * i, 2);
     };
-    append_motion(k.twist_with_covariance.twist.linear, v, unknown_velocity);
-    append_motion(k.acceleration_with_covariance.accel.linear, a, unknown_acceleration);
+    write_motion(k.twist_with_covariance.twist.linear, velocities,
+                 unknown_velocity);
+    write_motion(k.acceleration_with_covariance.accel.linear, accelerations,
+                 unknown_acceleration);
     uint8_t label = 0;
     float best = -std::numeric_limits<float>::infinity();
     for (const auto &c : o->classification)
@@ -114,89 +249,47 @@ void group(
         best = c.probability;
         label = c.label;
       }
-    labels.push_back(public_label(label));
-    g->track_ids->emplace_back(uuid(o->object_id.uuid));
-    if constexpr (std::is_same_v<G, BoxAnnotations>)
-      d.insert(d.end(), {dim.y, dim.x, dim.z});
-    if constexpr (std::is_same_v<G, CylinderAnnotations>) {
-      const bool known_y = std::isfinite(dim.y);
-      d.insert(d.end(), {known_y ? dim.y : 0.0, dim.x, dim.z});
-      dimension_mask.insert(dimension_mask.end(), {uint8_t(!known_y), 0, 0});
-    }
+    labels[i] = public_label(label);
+    track_ids.emplace_back(uuid(o->object_id.uuid));
     if constexpr (std::is_same_v<G, PolygonAnnotations>) {
-      std::vector<Eigen::Vector2d> ring;
+      shape_values[i] = dim.z;
       if (has_rotation)
-        for (const auto &vertex : o->shape.footprint.points) {
-          if (!std::isfinite(vertex.x) || !std::isfinite(vertex.y) ||
-              !std::isfinite(vertex.z)) {
-            ring.clear();
-            break;
-          }
-          const Eigen::Vector3d x = rotation * Eigen::Vector3d(vertex.x, vertex.y, vertex.z) +
-                                    Eigen::Vector3d(pose.position.x, pose.position.y, pose.position.z);
-          const Eigen::Vector2d xy = x.head<2>();
-          if (ring.empty() || (ring.back() - xy).squaredNorm() > 0)
-            ring.push_back(xy);
-        }
-      if (ring.size() > 1 && (ring.front() - ring.back()).squaredNorm() == 0)
-        ring.pop_back();
-      using Point = boost::geometry::model::d2::point_xy<double>;
-      boost::geometry::model::ring<Point, false, false> polygon;
-      for (const auto &point : ring)
-        polygon.emplace_back(point.x(), point.y());
-      if (boost::geometry::area(polygon) < 0) {
-        std::reverse(polygon.begin(), polygon.end());
-        std::reverse(ring.begin(), ring.end());
-      }
-      if (!boost::geometry::is_valid(polygon))
-        ring.clear();
-      for (const auto &x : ring) {
-        vertices.push_back(x.x());
-        vertices.push_back(x.y());
-      }
+        append_footprint(o->shape.footprint, rotation, pose.position, vertices);
       offsets.push_back(vertices.size() / 2);
-      heights.push_back(dim.z);
+    } else {
+      shape_values[3 * i] = dim.y;
+      shape_values[3 * i + 1] = dim.x;
+      shape_values[3 * i + 2] = dim.z;
+      if constexpr (std::is_same_v<G, CylinderAnnotations>) {
+        if (!std::isfinite(dim.y)) {
+          shape_values[3 * i] = 0.0;
+          mark_missing(unknown_width, 3 * n, 3 * i, 1);
+        }
+      }
     }
   }
-  const uint64_t n = os.size();
-  g->positions = Array<double>::from_values(p, {n, 3});
-  g->orientations = Array<double>::from_values(q, {n, 4});
-  g->headings = Array<double>::from_values(h, {n});
-  g->velocities = Array<double>::from_values(v, {n, 2});
-  g->accelerations = Array<double>::from_values(a, {n, 2});
-  g->labels = Array<int64_t>::from_values(labels, {n});
-  auto mask = [](auto &field, const auto &missing, size_t width) {
-    if (std::find(missing.begin(), missing.end(), 1) == missing.end())
-      return;
-    std::vector<uint8_t> bits;
-    for (auto value : missing)
-      bits.insert(bits.end(), width, value);
-    field->set_mask(std::move(bits));
+  auto apply_mask = [](std::optional<Array<double>> &field,
+                       std::vector<uint8_t> &mask) {
+    if (!mask.empty())
+      field->set_mask(std::move(mask));
   };
-  mask(g->headings, unknown_rotation, 1);
-  mask(g->orientations, unknown_rotation, 4);
-  mask(g->velocities, unknown_velocity, 2);
-  mask(g->accelerations, unknown_acceleration, 2);
-  if constexpr (std::is_same_v<G, BoxAnnotations>)
-    g->dimensions = Array<double>::from_values(d, {n, 3});
-  if constexpr (std::is_same_v<G, CylinderAnnotations>) {
-    g->dimensions = Array<double>::from_values(d, {n, 3});
-    if (std::find(dimension_mask.begin(), dimension_mask.end(), 1) != dimension_mask.end())
-      g->dimensions->set_mask(std::move(dimension_mask));
-  }
+  apply_mask(g->headings, unknown_heading);
+  apply_mask(g->orientations, unknown_orientation);
+  apply_mask(g->velocities, unknown_velocity);
+  apply_mask(g->accelerations, unknown_acceleration);
+  if constexpr (std::is_same_v<G, CylinderAnnotations>)
+    apply_mask(g->dimensions, unknown_width);
   if constexpr (std::is_same_v<G, PolygonAnnotations>) {
+    const auto vertex_count = vertices.size() / 2;
     g->vertices =
-        Array<double>::from_values(vertices, {vertices.size() / 2, 2});
-    g->offsets = Array<int64_t>::from_values(offsets, {n + 1});
-    std::vector<bool> avail;
+        Array<double>::from_values(std::move(vertices), {vertex_count, 2});
+    auto *available = allocate(g->footprint_available, {n});
     for (size_t i = 0; i < n; ++i)
-      avail.push_back(offsets[i + 1] > offsets[i]);
-    g->footprint_available = Array<bool>::from_values(avail, {n});
-    g->heights = Array<double>::from_values(heights, {n});
+      available[i] = offsets[i + 1] > offsets[i];
+    g->offsets = Array<int64_t>::from_values(std::move(offsets), {n + 1});
   }
 }
 
-} // namespace
 void check_observation(
     const autoware_perception_msgs::msg::TrackedObjects &msg) {
   std::set<std::array<uint8_t, 16>> ids;
@@ -219,6 +312,88 @@ void check_observation(
   }
 }
 
+template <class G, class T>
+Array<T> pack_column(const std::vector<const G *> &groups,
+                     std::optional<Array<T>> G::*member,
+                     std::vector<uint64_t> shape) {
+  Array<T> result(std::move(shape));
+  auto *data = result.mutable_data();
+  std::vector<uint8_t> mask;
+  size_t first = 0;
+  for (const auto *group : groups) {
+    const auto &source = (group->*member).value();
+    std::copy_n(source.data(), source.size(), data + first);
+    if (source.has_mask()) {
+      if (mask.empty())
+        mask.resize(result.size());
+      for (size_t i = 0; i < source.size(); ++i)
+        mask[first + i] = source.masked(i);
+    }
+    first += source.size();
+  }
+  if (!mask.empty())
+    result.set_mask(std::move(mask));
+  return result;
+}
+
+int64_t add_count(int64_t total, uint64_t count) {
+  if (count > uint64_t(std::numeric_limits<int64_t>::max() - total))
+    throw std::overflow_error("too many annotation records in one Scene");
+  return total + int64_t(count);
+}
+
+template <class G>
+void pack_groups(const std::vector<const Annotations *> &rows,
+                 AnnotationSequence &batch, std::optional<G> Annotations::*member,
+                 std::optional<Array<int64_t>> &bounds) {
+  std::vector<const G *> groups;
+  groups.reserve(rows.size());
+  std::vector<int64_t> offsets(rows.size() + 1);
+  for (size_t i = 0; i < rows.size(); ++i) {
+    offsets[i + 1] = offsets[i];
+    if (rows[i] && (rows[i]->*member)) {
+      const auto &group = (rows[i]->*member).value();
+      groups.push_back(&group);
+      offsets[i + 1] = add_count(offsets[i], group.positions->shape()[0]);
+    }
+  }
+  if (groups.empty())
+    return;
+
+  const auto n = uint64_t(offsets.back());
+  bounds = Array<int64_t>::from_values(std::move(offsets), {rows.size() + 1});
+  auto &out = (batch.values.*member).emplace();
+  out.positions = pack_column(groups, &G::positions, {n, 3});
+  out.headings = pack_column(groups, &G::headings, {n});
+  out.velocities = pack_column(groups, &G::velocities, {n, 2});
+  out.accelerations = pack_column(groups, &G::accelerations, {n, 2});
+  out.labels = pack_column(groups, &G::labels, {n});
+  out.orientations = pack_column(groups, &G::orientations, {n, 4});
+  auto &ids = out.track_ids.emplace();
+  ids.reserve(n);
+  for (const auto *group : groups)
+    ids.insert(ids.end(), group->track_ids->begin(), group->track_ids->end());
+  if constexpr (std::is_same_v<G, PolygonAnnotations>) {
+    out.heights = pack_column(groups, &G::heights, {n});
+    auto *vertex_offsets = out.offsets.emplace(std::vector<uint64_t>{n + 1})
+                               .mutable_data();
+    size_t next = 1;
+    int64_t vertex_count = 0;
+    for (const auto *group : groups) {
+      const auto &local = *group->offsets;
+      const auto end = add_count(vertex_count, group->vertices->shape()[0]);
+      for (size_t i = 1; i < local.size(); ++i)
+        vertex_offsets[next++] = vertex_count + local.data()[i];
+      vertex_count = end;
+    }
+    out.vertices = pack_column(groups, &G::vertices, {uint64_t(vertex_count), 2});
+    out.footprint_available =
+        pack_column(groups, &G::footprint_available, {n});
+  } else
+    out.dimensions = pack_column(groups, &G::dimensions, {n, 3});
+}
+} // namespace
+
 void check_observation(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &msg) {
   for (const auto &group : msg.traffic_light_groups)
@@ -229,35 +404,52 @@ void check_observation(
         throw std::invalid_argument("invalid traffic light element");
 }
 
-void pack(
-    T4Scene &scene,
-    const std::vector<const autoware_perception_msgs::msg::TrackedObjects *>
-        &rows) {
-  auto &batch = scene.annotations.emplace();
-  batch.available = availability(rows);
-  batch.timestamps_ns =
-      timestamps(rows, [](const auto &m) { return m.header.stamp; });
+Annotations read_annotations(
+    const autoware_perception_msgs::msg::TrackedObjects &msg) {
+  check_observation(msg);
+  Annotations out;
+  out.timestamp_ns = measurement_time(msg.header.stamp);
   std::array<std::vector<const autoware_perception_msgs::msg::TrackedObject *>,
              3>
       groups;
-  std::array<std::vector<int64_t>, 3> offsets{{{0}, {0}, {0}}};
-  for (const auto *row : rows) {
-    if (row)
-      for (const auto &o : row->objects)
-        groups[o.shape.type].push_back(&o);
-    for (size_t k = 0; k < 3; ++k)
-      offsets[k].push_back(groups[k].size());
-  }
-  auto emit = [&](size_t k, auto &field, auto &bounds) {
-    if (groups[k].empty())
-      return;
-    group(groups[k], &field.emplace());
-    bounds =
-        Array<int64_t>::from_values(std::move(offsets[k]), {rows.size() + 1});
+  for (const auto &object : msg.objects)
+    groups[object.shape.type].push_back(&object);
+  auto emit = [&](size_t k, auto &field) {
+    if (!groups[k].empty())
+      group(groups[k], &field.emplace());
   };
-  emit(0, batch.values.boxes, batch.box_offsets);
-  emit(1, batch.values.cylinders, batch.cylinder_offsets);
-  emit(2, batch.values.polygons, batch.polygon_offsets);
+  emit(0, out.boxes);
+  emit(1, out.cylinders);
+  emit(2, out.polygons);
+  return out;
+}
+
+void pack(T4Scene &scene, const std::vector<const Annotations *> &rows) {
+  auto &batch = scene.annotations.emplace();
+  batch.available = availability(rows);
+  batch.timestamps_ns =
+      timestamps(rows, [](const auto &row) { return row.timestamp_ns.value(); });
+  pack_groups(rows, batch, &Annotations::boxes, batch.box_offsets);
+  pack_groups(rows, batch, &Annotations::cylinders, batch.cylinder_offsets);
+  pack_groups(rows, batch, &Annotations::polygons, batch.polygon_offsets);
+}
+
+void pack(T4Scene &scene, Annotations values) {
+  auto &batch = scene.annotations.emplace();
+  batch.available = Array<bool>::from_values({true}, {1});
+  batch.timestamps_ns =
+      Array<int64_t>::from_values({values.timestamp_ns.value()}, {1});
+  values.timestamp_ns.reset();
+  const auto offsets = [](const auto &group) -> std::optional<Array<int64_t>> {
+    if (!group)
+      return std::nullopt;
+    return Array<int64_t>::from_values({0, int64_t(group->positions->shape()[0])},
+                                        {2});
+  };
+  batch.box_offsets = offsets(values.boxes);
+  batch.cylinder_offsets = offsets(values.cylinders);
+  batch.polygon_offsets = offsets(values.polygons);
+  batch.values = std::move(values);
 }
 void pack(
     T4Scene &scene,
@@ -265,7 +457,8 @@ void pack(
         const autoware_perception_msgs::msg::TrafficLightGroupArray *> &rows) {
   auto &batch = scene.traffic_lights.emplace();
   batch.available = availability(rows);
-  batch.timestamps_ns = timestamps(rows, [](const auto &m) { return m.stamp; });
+  batch.timestamps_ns =
+      timestamps(rows, [](const auto &m) { return measurement_time(m.stamp); });
   std::vector<int64_t> groups{0}, ids, offsets{0}, colors, shapes, statuses,
       times;
   std::vector<double> confidences;
@@ -305,7 +498,7 @@ void pack(
         &rows) {
   auto &ego = *scene.ego;
   ego.turn_indicator_timestamps_ns =
-      timestamps(rows, [](const auto &m) { return m.stamp; });
+      timestamps(rows, [](const auto &m) { return measurement_time(m.stamp); });
   auto &ind = ego.turn_indicators.emplace(std::vector<uint64_t>{rows.size()});
   std::vector<uint8_t> missing;
   for (size_t i = 0; i < rows.size(); ++i) {
@@ -383,4 +576,4 @@ void pack(T4Scene &scene, const std::vector<const RouteObservation *> &rows) {
   }
   goals.set_mask(std::move(missing));
 }
-} // namespace t4::scene::ros2
+} // namespace t4scene::ros2::generation

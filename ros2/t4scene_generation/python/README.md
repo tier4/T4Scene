@@ -91,17 +91,23 @@ If your code already receives decoded ROS messages, construct
 `SceneBuilder(configs / "online.yaml")` and call
 `builder.ingest(msg, received_ns)` in each callback. Use
 `builder.topic("odometry")` and the other [input keys](../configs/README.md#ros2-inputs)
-to look up the configured topic names. Once odometry is available,
+to look up the configured topic names. An unconfigured input returns an empty
+topic name and its `ingest()` calls return `False`. An unknown component name
+raises `ValueError`. Once odometry is available,
 `builder.build_latest_window("decision-42")` uses the latest accepted
 odometry time as the anchor. To anchor at a timer timestamp, use
 `builder.build_window(timer_ns, "decision-42")`.
 
 If you only need to convert an observation while keeping your own history,
-`builder.convert(msg)` returns a one-row Scene at the message's measurement
-time and leaves the buffer untouched. With an ingestion buffer, use
-`discard_before(measurement_ns)` to release old observations while retaining
-support for the earliest history row. Use `reset()` to clear the buffer when
-switching recordings or restarting the clock.
+`builder.convert(tracked_objects_msg)` returns a one-row Scene at the message's
+measurement time and leaves the buffer untouched.
+
+With an ingestion buffer, use `discard_before(measurement_ns)` to release old
+observations while retaining support for the earliest history row. Use
+`reset()` to clear the buffer when switching recordings or restarting the
+clock. Rejected odometry timestamps under the online preset produce a
+rate-limited warning, and the latest window still uses the last buffered
+odometry as its anchor.
 
 See the [installed-package examples](tests/test_generation.py) for message
 ingestion, window generation and bag replay.

@@ -22,6 +22,7 @@ from .array_ops import (
     stack_optional,
     to_numpy,
     validate_origin,
+    validate_planar_goal_poses,
     validate_shape,
     validate_snapshot,
     validate_transform,
@@ -36,7 +37,7 @@ from .model_data import ModelData, validate_model_data
 from .objects import AnnotationSequence
 from .route import RouteData, RouteSequence
 from .tags import normalize_tags
-from .timestamps import scene_interval_ns, validate_current_index
+from .timestamps import as_int64, scene_interval_ns, validate_current_index
 from .traffic_light import TrafficLightSequence
 
 if TYPE_CHECKING:
@@ -138,7 +139,8 @@ class T4Scene:
         """Express the Scene in axes at (x, y, yaw) in the old Scene, defaulting to current ego.
 
         A nonempty model_data needs a callback receiving the payload and old-to-new
-        4x4 matrix. Return its replacement or None. Treat shared inputs as read-only.
+        4x4 matrix computed in at least double precision. Return the replacement payload
+        or None. Treat shared inputs as read-only.
         """
         from ._coordinates import reanchor
 
@@ -244,7 +246,7 @@ class T4Scene:
         return replace(
             self,
             timestamps_ns=cut(self.timestamps_ns),
-            current_index=self.current_index - start,
+            current_index=integer_index(self.current_index) - start,
             model_data=model_data,
             frame_indices=cut(self.frame_indices),
             ego=ego,
@@ -296,11 +298,14 @@ class T4Scene:
     @property
     def frames(self) -> list[T4Frame]:
         """History/current views for existing consumers; no Frames are stored."""
-        return [self.frame_at(i) for i in range(self.current_index + 1)]
+        return [self.frame_at(i) for i in range(integer_index(self.current_index) + 1)]
 
     @property
     def future_frames(self) -> list[T4Frame]:
-        return [self.frame_at(i) for i in range(self.current_index + 1, len(self.timestamps_ns))]
+        return [
+            self.frame_at(i)
+            for i in range(integer_index(self.current_index) + 1, len(self.timestamps_ns))
+        ]
 
     @classmethod
     def from_frames(
@@ -314,15 +319,19 @@ class T4Scene:
 
         This convenience copies dynamic arrays. Sources should construct columns
         directly and compose maps explicitly. Only the current payload is retained.
-        Frame timestamps must form a fixed grid; this helper does not
-        resample observations or replace their timestamps.
+        timestamp_ns is an integer nanosecond time on the recording clock.
+        frame_index is an integer source frame number. Both must fit in int64.
+        Timestamps must form a fixed grid across history, current and future
+        frames. The final entry in frames selects the current row.
         """
         if not frames:
             raise ValueError("frames must include current")
         current = frames[-1]
         current_index = len(frames) - 1
         frames = [*frames, *(future_frames or ())]
-        timestamps_ns = np.array([frame.timestamp_ns for frame in frames], dtype=np.int64)
+        timestamps_ns = np.array(
+            [as_int64(frame.timestamp_ns, "timestamp_ns") for frame in frames], dtype=np.int64
+        )
         scene_interval_ns(timestamps_ns)
         registrations = {
             name: to_numpy(getattr(current, name), detach=True, copy_arrays=False)
@@ -356,7 +365,9 @@ class T4Scene:
             scene_metadata,
             timestamps_ns,
             current_index,
-            frame_indices=np.array([frame.frame_index for frame in frames], dtype=np.int64),
+            frame_indices=np.array(
+                [as_int64(frame.frame_index, "frame_index") for frame in frames], dtype=np.int64
+            ),
             ego=EgoSequence.from_statuses(statuses)
             if any(s is not None for s in statuses)
             else None,
@@ -395,6 +406,7 @@ class T4Scene:
         validate_origin(self.global_origin)
         validate_transform(self.global_origin_3d, "global_origin_3d")
         validate_shape(self.goal_poses, (count, 4), "goal_poses")
+        validate_planar_goal_poses(self.goal_poses)
         validate_shape(self.goal_poses_3d, (count, 4, 4), "goal_poses_3d")
         validate_transforms(self.goal_poses_3d, "goal_poses_3d")
         if self.ego is not None:

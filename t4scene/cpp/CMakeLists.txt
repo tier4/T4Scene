@@ -12,10 +12,14 @@ add_custom_command(
   DEPENDS "${schema_file}"
   VERBATIM)
 
-add_library(t4scene_protobuf "${output}.cc")
+# Protobuf registers the exchange schema once per process. A shared library lets
+# every module in a process use that single registration.
+add_library(t4scene_protobuf SHARED "${output}.cc")
 add_library(t4scene::protobuf ALIAS t4scene_protobuf)
 set_target_properties(t4scene_protobuf PROPERTIES
-  POSITION_INDEPENDENT_CODE ON EXPORT_NAME protobuf)
+  EXPORT_NAME protobuf
+  VERSION ${PROJECT_VERSION}
+  SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR})
 target_compile_features(t4scene_protobuf PUBLIC cxx_std_17)
 target_include_directories(t4scene_protobuf PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -48,10 +52,12 @@ endif()
 if(T4SCENE_WITH_MAPS)
   find_package(lanelet2_io REQUIRED)
   find_package(OpenSSL REQUIRED)
-  add_library(t4scene_protobuf_maps src/maps.cpp)
+  add_library(t4scene_protobuf_maps SHARED src/maps.cpp)
   add_library(t4scene::protobuf_maps ALIAS t4scene_protobuf_maps)
   set_target_properties(t4scene_protobuf_maps PROPERTIES
-    POSITION_INDEPENDENT_CODE ON EXPORT_NAME protobuf_maps)
+    EXPORT_NAME protobuf_maps
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR})
   target_link_libraries(t4scene_protobuf_maps PUBLIC t4scene::protobuf
     lanelet2_io::lanelet2_io PRIVATE OpenSSL::Crypto)
   install(TARGETS t4scene_protobuf_maps EXPORT t4sceneTargets)

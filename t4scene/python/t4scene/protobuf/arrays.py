@@ -80,12 +80,7 @@ SPECS = {
         "velocities_3d": _spec(_F64, (None, 3)),
         "accelerations_3d": _spec(_F64, (None, 3)),
         "angular_velocities_3d": _spec(_F64, (None, 3)),
-        "poses": _spec(_F64, (None, 3)),
-        "velocities": _spec(_F64, (None, 2)),
-        "accelerations": _spec(_F64, (None, 2)),
         "available": _spec("?", (None,), allow_mask=False),
-        "longitudinal_speeds": _spec(_F64, (None,)),
-        "angular_velocities": _spec(_F64, (None, 3)),
         "tire_steering_angles": _spec(_F64, (None,)),
         "steering_wheel_angles": _spec(_F64, (None,)),
         "turn_indicators": _spec(_I64, (None,)),
@@ -170,13 +165,15 @@ def array_to_proto(value, spec=None, name="array"):
     dtype = data.dtype.newbyteorder("<")
     if dtype.str not in _DTYPE_IDS:
         raise ValueError(f"unsupported numeric dtype: {data.dtype}")
+    # NumPy treats any nonzero storage byte as true. The wire allows only 0 and 1.
+    payload = data.astype(np.uint8 if dtype.kind == "b" else dtype, copy=False)
     result = pb.NumericArray(
         dtype=_DTYPE_IDS[dtype.str],
         shape=data.shape,
-        data=data.astype(dtype, copy=False).tobytes(order="C"),
+        data=payload.tobytes(order="C"),
     )
     if mask is not None:
-        result.mask = mask.tobytes(order="C")
+        result.mask = mask.astype(np.uint8).tobytes(order="C")
     return result
 
 

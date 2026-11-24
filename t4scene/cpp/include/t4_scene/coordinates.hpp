@@ -3,7 +3,7 @@
 #include <cmath>
 #include <t4_scene/scene_ops.hpp>
 
-namespace t4::scene {
+namespace t4scene {
 namespace coordinate_detail {
 inline Transform3D planar_matrix(const Pose2D &p) {
   return {p[2], -p[3], 0, p[0], p[3], p[2], 0, p[1], 0, 0, 1, 0, 0, 0, 0, 1};
@@ -217,4 +217,4 @@ T4Scene::reanchor(std::optional<Vector3> origin,
     out.global_origin_3d = compose(*global_origin_3d, change.to_old);
   return out;
 }
-} // namespace t4::scene
+} // namespace t4scene

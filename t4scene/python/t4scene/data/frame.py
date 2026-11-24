@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import numpy as np
-
 from .array_ops import Array, validate_origin, validate_shape, validate_snapshot, validate_transform
 from .camera import Cameras
 from .ego import EgoStatus
@@ -14,6 +12,7 @@ from .map import MapData, MapReference
 from .model_data import ModelData, validate_model_data
 from .objects import Annotations
 from .route import RouteData
+from .timestamps import as_int64
 from .traffic_light import TrafficLights
 
 
@@ -44,10 +43,8 @@ class T4Frame:
     def validate(self) -> None:
         if self.model_data is not None:
             validate_model_data(self.model_data)
-        for name in ("frame_index", "timestamp_ns"):
-            value = getattr(self, name)
-            if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)):
-                raise ValueError(f"{name} must be an integer")
+        as_int64(self.frame_index, "frame_index")
+        as_int64(self.timestamp_ns, "timestamp_ns")
         validate_origin(self.global_origin)
         validate_transform(self.global_origin_3d, "global_origin_3d")
         validate_shape(self.goal_pose, (4,), "goal_pose")

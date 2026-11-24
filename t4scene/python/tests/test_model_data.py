@@ -132,3 +132,15 @@ def test_unsupported_tensor_storage_is_rejected_consistently(kind):
     ]:
         with pytest.raises(ValueError):
             check()
+
+
+def test_boolean_payload_and_mask_use_zero_or_one_on_the_wire():
+    values = np.frombuffer(bytes([255, 0, 127]), dtype=np.bool_)
+    mask = np.frombuffer(bytes([0, 255, 0]), dtype=np.bool_)
+    original = {"flags": values, "masked": np.ma.array(values, mask=mask)}
+    message = model_data_to_proto(original)
+    assert message.entries["flags"].tensor.data == bytes([1, 0, 1])
+    assert message.entries["masked"].tensor.mask == bytes([0, 1, 0])
+    restored = model_data_from_proto(message)
+    np.testing.assert_array_equal(restored["flags"], [True, False, True])
+    np.testing.assert_array_equal(restored["masked"].mask, mask)

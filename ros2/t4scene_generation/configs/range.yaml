@@ -1,4 +1,5 @@
 mode: range
+validate_scene: true
 grid: {interval_ns: 100000000, first_row: first_reference_in_range, reference_input: odometry}
 frames: {scene: map, body: base_link}
 inputs:
@@ -17,4 +18,7 @@ resampling:
   annotations: {method: previous, max_age_ns: 200000000}
   traffic_lights: {method: previous, max_age_ns: 200000000}
   route: {method: previous}
-  acceleration: {method: interpolate_or_hold_previous, max_delta_ns: 200000000}
+  acceleration:
+    method: interpolate_or_hold_previous
+    max_delta_ns: 200000000
+    options: {axes: body}

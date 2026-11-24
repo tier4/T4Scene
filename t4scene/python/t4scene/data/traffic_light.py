@@ -16,7 +16,7 @@ from .array_ops import (
     validate_snapshot,
 )
 from .array_ops import validate_offsets
-from .timestamps import validate_timestamp
+from .timestamps import optional_timestamp, validate_timestamp
 
 
 class SignalState(IntEnum):
@@ -189,16 +189,15 @@ class TrafficLightSequence:
             rows = []
             for frame, count in zip(frames, elements, strict=True):
                 value = None if frame is None else getattr(frame, name)
-                if (
-                    name == "element_timestamps_ns"
-                    and value is None
-                    and frame is not None
-                    and frame.timestamp_ns is not None
-                ):
+                if name == "element_timestamps_ns" and value is None and frame is not None:
+                    inherited_timestamp = optional_timestamp(
+                        frame.timestamp_ns, "signal timestamp_ns"
+                    )
                     # Preserve an inherited batch reference when another frame
                     # introduces an explicit element-time column. Explicitly
                     # masked element times remain unavailable.
-                    value = np.full(count, int(frame.timestamp_ns), dtype=np.int64)
+                    if inherited_timestamp is not None:
+                        value = np.full(count, inherited_timestamp, dtype=np.int64)
                 rows.append(value)
             setattr(values, name, concatenate_optional(rows, elements))
         available = np.array([f is not None for f in frames], dtype=bool)

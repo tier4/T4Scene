@@ -14,8 +14,8 @@ compatibility.
   and C++.
 - The `t4scene_generation` package for ROS2 Humble, with C++ and Python
   interfaces for live Autoware messages and rosbag2 recordings, including zstd
-  file and message compression. Shipped
-  presets cover online planning windows, offline training windows, and
-  recording ranges.
+  file and message compression. Presets cover online planning windows, offline
+  training windows, and recording ranges. All three retain tracked objects
+  and include their valid polygon footprints.
 - Standalone C++ builds with `cmake -S t4scene` and Autoware workspace builds with
   `vcs import` and `colcon`.

@@ -1,7 +1,7 @@
-// Experimental public Scene exchange contract, not a dataset storage format.
+// Public Scene exchange contract.
 // See README.md for the wire contract.
 syntax = "proto3";
-package t4.devkit.experimental.v1;
+package t4scene.protobuf;
 
 // Component timestamps identify the time represented by the accompanying data.
 // Raw samples use measurement time; interpolated or motion-compensated results
@@ -85,21 +85,21 @@ message EgoShape {
   optional double base_link_to_rear_axle = 5;
 }
 message EgoSequence {
-  EgoShape shape = 4;
-  NumericArray available = 5; // bool [T], no masked elements; absent means every time present.
-  NumericArray tire_steering_angles = 8; // float64 [T], rad.
-  NumericArray steering_wheel_angles = 9; // float64 [T], rad.
+  EgoShape shape = 1;
+  NumericArray available = 2; // bool [T], no masked elements; absent means every time present.
+  NumericArray tire_steering_angles = 3; // float64 [T], rad.
+  NumericArray steering_wheel_angles = 4; // float64 [T], rad.
   // int64 [T]: unknown=0, disabled=1, left=2, right=3, hazard=4.
-  NumericArray turn_indicators = 10;
-  NumericArray poses_3d = 11; // float64 [T,4,4], vehicle-to-Scene transforms (partial translation allowed), metres.
-  NumericArray odometry_timestamps_ns = 12; // int64 [T], reference ns, masks mark unknown.
-  NumericArray acceleration_timestamps_ns = 13; // int64 [T].
-  NumericArray tire_steering_timestamps_ns = 14; // int64 [T].
-  NumericArray steering_wheel_timestamps_ns = 15; // int64 [T].
-  NumericArray turn_indicator_timestamps_ns = 16; // int64 [T].
-  NumericArray velocities_3d = 17; // float64 [T,3], Scene axes, m/s.
-  NumericArray accelerations_3d = 18; // float64 [T,3], Scene axes, m/s^2.
-  NumericArray angular_velocities_3d = 19; // float64 [T,3], Scene axes, rad/s.
+  NumericArray turn_indicators = 5;
+  NumericArray poses_3d = 6; // float64 [T,4,4], vehicle-to-Scene transforms (partial translation allowed), metres.
+  NumericArray odometry_timestamps_ns = 7; // int64 [T], reference ns, masks mark unknown.
+  NumericArray acceleration_timestamps_ns = 8; // int64 [T].
+  NumericArray tire_steering_timestamps_ns = 9; // int64 [T].
+  NumericArray steering_wheel_timestamps_ns = 10; // int64 [T].
+  NumericArray turn_indicator_timestamps_ns = 11; // int64 [T].
+  NumericArray velocities_3d = 12; // float64 [T,3], Scene axes, m/s.
+  NumericArray accelerations_3d = 13; // float64 [T,3], Scene axes, m/s^2.
+  NumericArray angular_velocities_3d = 14; // float64 [T,3], Scene axes, rad/s.
 }
 message OptionalString { optional string value = 1; }
 message StringColumn { repeated OptionalString values = 1; }
@@ -118,7 +118,6 @@ message BoxAnnotations {
   NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
 }
 message CylinderAnnotations {
-  reserved 8 to 10;
   NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
   NumericArray headings = 2; // float64 [N], yaw in Frame/Scene axes, radians.
   NumericArray velocities = 3; // float64 [N,2], m/s, Frame/Scene axes.
@@ -126,7 +125,7 @@ message CylinderAnnotations {
   NumericArray labels = 5; // int64 [N], public ObjectCategory values.
   StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
   NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
-  NumericArray dimensions = 11; // float64 [N,3], width/length/height in object axes, metres.
+  NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
 }
 message PolygonAnnotations {
   NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
@@ -213,7 +212,7 @@ message MapReference {
     LOCAL = 2;
   }
   Scope scope = 5;
-  optional bool has_elevation = 7; // Required; false means z is a planar placeholder.
+  optional bool has_elevation = 6; // Required; false means z is a planar placeholder.
 }
 message RouteSegment {
   repeated int64 lane_ids = 1; // Nonempty alternatives; IDs refer to Scene.map.

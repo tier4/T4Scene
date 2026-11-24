@@ -2,7 +2,7 @@
 #include "t4_scene/protobuf/t4_scene.pb.h"
 #include <stdexcept>
 #include <string>
-namespace t4::scene::protobuf {
+namespace t4scene::protobuf {
 // Wire parsing only. Domain-specific requirements belong to the consumer.
 template <typename Message> Message parse(const std::string &bytes) {
   Message message;
@@ -16,4 +16,4 @@ template <typename Message> std::string serialize(const Message &message) {
     throw std::invalid_argument("cannot serialize protobuf message");
   return bytes;
 }
-} // namespace t4::scene::protobuf
+} // namespace t4scene::protobuf

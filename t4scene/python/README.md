@@ -49,18 +49,25 @@ print(frame.timestamp_ns, frame.ego_status.ego_velocity_3d.tolist())
 # 1000000000 [5.0, 0.0, 0.0]
 ```
 
-Call `scene.validate()` after editing public fields. Selecting a frame or a
-window checks the selected rows. An entirely masked goal or ego vector becomes
-`None` on a frame. A partly known vector retains its component mask. A window
-keeps only routes selected by its rows, and omits routes if all are missing.
+After editing public fields, call `scene.validate()` before selecting frames
+or slices. An entirely masked goal or ego vector becomes `None` on a frame.
+A partly known vector retains its component mask. A window keeps only routes
+selected by its rows and omits routes if all are missing.
+Known planar goal components must be finite. When both heading components are
+known, the cosine and sine must have unit length together.
 NumPy time-column slices share storage and reject writes through the view.
 Treat shared sensor payloads and Torch views as read-only.
 
 `frame_at(i)` reads row `i`. To keep only history and current, use
-`scene.slice_time(0, scene.current_index + 1)`. The interval includes its
+`scene.slice_time(0, int(scene.current_index) + 1)`. The interval includes its
 start, excludes its stop, and must contain the current row. Observations keep
 their measurement times. An absent component is `None`. NumPy masks identify
 unavailable values within a present array.
+
+When reading ego columns in bulk, apply `scene.ego.available` if present,
+including when reducing derived values such as `longitudinal_speeds`. Raw
+storage can hold values for an unavailable row. For row-wise access,
+`scene.frame_at(i).ego_status` returns `None` for that row.
 
 ## Declare the Scene inputs a consumer needs
 
@@ -122,14 +129,20 @@ each Scene. See [working with maps](maps.md#exchange-a-map-once).
 **Model-owned fields.** If `scene.model_data` is nonempty, pass a callback when
 slicing or changing axes. `slice_model_data(payload, start, stop)` receives the
 time bounds. `reanchor_model_data(payload, old_to_new)` receives the 4×4
-old-Scene-to-new-Scene transform. Treat the input as read-only and return the
-replacement dictionary, or return `None` to rebuild features later. For example,
+old-Scene-to-new-Scene transform, computed in at least double precision.
+Use the transform's dtype when applying it to Torch payloads. Treat the input
+as read-only and return the replacement dictionary, or return `None` to
+rebuild features later. For example,
 `scene.reanchor((10., 20., 0.), reanchor_model_data=lambda payload, matrix: None)`
 discards cached features in the new Scene. Absent and empty dictionaries skip
 the callback. Dense Torch geometry retains its gradient graph. When combining
 masked NumPy observations with a Torch origin, supply a fixed origin.
 
 ## Install in another project
+
+Download the wheel from the GitHub Release and verify its SHA-256 checksum
+before installing it. A package resolver with access to the release asset can
+pin `t4scene @ WHEEL_URL` using the version-specific wheel URL.
 
 To build a wheel, run `python -m pip install build` and `python -m build --wheel`
 at the repository root. Copy the resulting `.whl` from `dist/` and install it

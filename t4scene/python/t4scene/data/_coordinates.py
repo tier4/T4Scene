@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from .array_ops import is_tensor, torch
+from .array_ops import is_tensor, to_numpy, torch
 from .ego import planar_pose
 
 
@@ -30,7 +30,7 @@ def _paired(left, right):
         # live graph cannot cross into NumPy implicitly.
         if tensor.requires_grad:
             raise ValueError("masked NumPy geometry requires a fixed origin")
-        return tuple(v.detach().cpu().numpy() if is_tensor(v) else v for v in (left, right))
+        return tuple(to_numpy(v, copy_arrays=False) for v in (left, right))
     dtype = tensor.dtype if tensor.is_floating_point() else torch.float64
     return tuple(torch.as_tensor(v, dtype=dtype, device=tensor.device) for v in (left, right))
 
@@ -52,6 +52,11 @@ def _join(*parts):
     return cat(parts, axis=-1)
 
 
+def _transform_xy(values, transform, *, point):
+    xy = _linear(values[..., :2], transform[:2, :2])
+    return xy + transform[:2, 3] if point else xy
+
+
 def _planar_matrix(pose):
     x, y, c, s = pose
     zero = c * 0
@@ -61,20 +66,66 @@ def _planar_matrix(pose):
     )
 
 
-def _registration_matrix(record):
+def _floating_registration(origin):
+    # Rigid transforms need signed arithmetic even for integer-valued source coordinates.
+    if is_tensor(origin):
+        return origin if origin.is_floating_point() else origin.to(dtype=torch.float64)
+    origin = np.asanyarray(origin)
+    return origin.astype(np.float64) if origin.dtype.kind in "biu" else origin
+
+
+def _registration_parts(record):
     if record.global_origin_3d is not None:
-        return record.global_origin_3d
-    if record.global_origin is None:
+        pose = record.global_origin_3d
+        if not is_tensor(pose):
+            pose = np.asanyarray(pose)
+        return _floating_registration(pose[:3, :3]), pose[:3, 3]
+    origin = record.global_origin
+    if origin is None:
         raise ValueError("map_to_scene requires known map and Scene registrations")
-    return _planar_matrix(record.global_origin)
+    if not is_tensor(origin):
+        origin = np.asanyarray(origin)
+    pose = _planar_matrix(_floating_registration(origin))
+    return pose[:3, :3], _join(origin[:2], origin[:1] * 0)
+
+
+def _is_integral(value):
+    if is_tensor(value):
+        return not value.is_floating_point() and not value.is_complex()
+    return value.dtype.kind in "biu"
+
+
+def _integer_translation_words(value, axes):
+    # The high and low 32 bits can each be subtracted exactly in signed int64,
+    # even for mixed signed and unsigned inputs at the limits of their range.
+    if is_tensor(value):
+        signed = value.dtype.is_signed
+        bits = value.to(device=axes.device, dtype=torch.int64)
+    else:
+        signed = value.dtype.kind == "i"
+        bits = np.asarray(value, dtype=np.int64, order="C")
+        if is_tensor(axes):
+            bits = torch.as_tensor(bits, device=axes.device)
+    mask = (1 << 32) - 1
+    high = bits >> 32
+    return high if signed else high & mask, bits & mask
 
 
 def relative_registration(scene, map_data):
-    world_scene, world_map = _paired(_registration_matrix(scene), _registration_matrix(map_data))
-    # A rigid registration's inverse rotation is its transpose.
-    rotation = world_scene[:3, :3].T
-    axes = rotation @ world_map[:3, :3]
-    offset = rotation @ (world_map[:3, 3] - world_scene[:3, 3])
+    scene_axes, scene_position = _registration_parts(scene)
+    map_axes, map_position = _registration_parts(map_data)
+    scene_axes, map_axes = _paired(scene_axes, map_axes)
+    if _is_integral(scene_position) and _is_integral(map_position):
+        scene_high, scene_low = _integer_translation_words(scene_position, scene_axes)
+        map_high, map_low = _integer_translation_words(map_position, scene_axes)
+        high = _floating_registration(map_high - scene_high)
+        delta = high * (1 << 32) + (map_low - scene_low)
+    else:
+        scene_position, map_position = _paired(scene_position, map_position)
+        delta = map_position - scene_position
+    rotation = scene_axes.T
+    axes = rotation @ map_axes
+    offset = rotation @ delta
     zero = axes[0, 0] * 0
     return _matrix(
         (*axes[0], offset[0]),
@@ -82,6 +133,12 @@ def relative_registration(scene, map_data):
         (*axes[2], offset[2]),
         (zero, zero, zero, zero + 1),
     )
+
+
+def _promote_half(value):
+    if is_tensor(value):
+        return value.float() if value.dtype in (torch.float16, torch.bfloat16) else value
+    return value.astype(np.float32) if getattr(value, "dtype", None) == np.float16 else value
 
 
 class _PlanarChange:
@@ -94,6 +151,9 @@ class _PlanarChange:
         ops = torch if is_tensor(origin) else np
         if not ops.isfinite(origin).all():
             raise ValueError("origin must contain finite x, y and yaw")
+        origin = _promote_half(origin)
+        self.origin = origin
+        self._double_precision = None
         x, y, self.yaw = origin
         c, s = ops.cos(self.yaw), ops.sin(self.yaw)
         self.to_old = _planar_matrix((x, y, c, s))
@@ -103,19 +163,51 @@ class _PlanarChange:
         z = b * 0
         self.quaternion = _matrix((a, b, z, z), (-b, a, z, z), (z, z, a, -b), (z, z, b, a))
 
+    def in_double_precision(self):
+        # Compute from the origin to preserve precision in the rotated translation.
+        if self._double_precision is None:
+            if is_tensor(self.origin):
+                origin = self.origin.to(dtype=torch.float64)
+            else:
+                origin = self.origin.astype(
+                    np.result_type(self.origin.dtype, np.float64), copy=False
+                )
+            if origin is self.origin:
+                return self
+            self._double_precision = _PlanarChange(origin)
+        return self._double_precision
+
+    def for_field(self, values):
+        if getattr(values, "dtype", None) == np.float64 or (
+            is_tensor(values) and values.dtype == torch.float64
+        ):
+            return self.in_double_precision()
+        return self
+
     def xy(self, values, *, point=False):
         if values is None:
             return None
-        values, transform = _paired(values, self.to_new)
-        xy = _linear(values[..., :2], transform[:2, :2])
-        if point:
-            xy = xy + transform[:2, 3]
+        values, transform = _paired(values, self.for_field(values).to_new)
+        xy = _transform_xy(values, transform, point=point)
         return _join(xy, values[..., 2:])
+
+    def planar_poses(self, values):
+        if values is None:
+            return None
+        # Half-precision sin/cos pairs can round outside the unit-heading tolerance.
+        values = _promote_half(values)
+        # Select a backend and dtype for the entire field. A mask confined to
+        # position or heading still requires a NumPy result for both halves.
+        values, transform = _paired(values, self.for_field(values).to_new)
+        return _join(
+            _transform_xy(values[..., :2], transform, point=True),
+            _transform_xy(values[..., 2:], transform, point=False),
+        )
 
     def poses(self, values):
         if values is None:
             return None
-        result = _linear(values.swapaxes(-1, -2), self.to_new).swapaxes(-1, -2)
+        result = _linear(values.swapaxes(-1, -2), self.for_field(values).to_new).swapaxes(-1, -2)
         if np.ma.isMaskedArray(result):
             # The data contract represents an unknown rotation as one missing block.
             rotation = result.mask[..., :3, :3]
@@ -125,7 +217,7 @@ class _PlanarChange:
     def objects(self, group):
         headings = group.headings
         if headings is not None:
-            headings, yaw = _paired(headings, self.yaw)
+            headings, yaw = _paired(headings, self.for_field(headings).yaw)
             headings = (headings - yaw + np.pi) % (2 * np.pi) - np.pi
         changes = dict(
             positions=self.xy(group.positions, point=True),
@@ -134,7 +226,7 @@ class _PlanarChange:
             accelerations=self.xy(group.accelerations),
             orientations=None
             if group.orientations is None
-            else _linear(group.orientations, self.quaternion),
+            else _linear(group.orientations, self.for_field(group.orientations).quaternion),
         )
         if hasattr(group, "vertices"):
             changes["vertices"] = self.xy(group.vertices, point=True)
@@ -169,20 +261,20 @@ def reanchor(scene, origin, reanchor_model_data):
     if annotations is not None:
         groups = {name: change.objects(group) for name, group in annotations.values.iter_groups()}
         annotations = replace(annotations, values=replace(annotations.values, **groups))
-    goal = scene.goal_poses
-    if goal is not None:
-        goal = _join(change.xy(goal[..., :2], point=True), change.xy(goal[..., 2:]))
+    goal = change.planar_poses(scene.goal_poses)
     reg = scene.global_origin
     if reg is not None:
-        old, new = _paired(_planar_matrix(reg), change.to_old)
+        old, new = _paired(
+            _planar_matrix(_floating_registration(reg)), change.for_field(reg).to_old
+        )
         result = old @ new
         reg = _stack(result[0, 3], result[1, 3], result[0, 0], result[1, 0])
     reg3 = scene.global_origin_3d
     if reg3 is not None:
-        old, new = _paired(reg3, change.to_old)
+        old, new = _paired(reg3, change.for_field(reg3).to_old)
         reg3 = old @ new
     if model_data:
-        model_data = reanchor_model_data(model_data, change.to_new)
+        model_data = reanchor_model_data(model_data, change.in_double_precision().to_new)
     return replace(
         scene,
         ego=ego,

@@ -5,7 +5,7 @@
 #include <xtensor/xadapt.hpp>
 #include <xtensor/xarray.hpp>
 
-namespace t4::scene {
+namespace t4scene {
 
 // Retain a dense row-major xtensor container as immutable CPU storage.
 // No views/expressions: their data() can precede the logical start of a slice.
@@ -14,8 +14,10 @@ template <class EC, xt::layout_type L, class SC, class Tag>
 auto borrow_xtensor(
     std::shared_ptr<const xt::xarray_container<EC, L, SC, Tag>> tensor) {
   using T = typename EC::value_type;
-  if (!tensor || !tensor->is_contiguous() ||
-      tensor->layout() != xt::layout_type::row_major)
+  if (!tensor || !xt::is_contiguous_container<EC>::value ||
+      tensor->layout() != xt::layout_type::row_major ||
+      !xt::do_strides_match(tensor->shape(), tensor->strides(),
+                            xt::layout_type::row_major, true))
     throw std::invalid_argument(
         "borrow_xtensor requires a contiguous row-major container");
   return Array<T>::borrow(tensor, tensor->data(),
@@ -47,4 +49,4 @@ template <typename T> auto as_xtensor(const Array<T> &array) {
                              std::shared_ptr<const void>(array.owner()));
 }
 
-} // namespace t4::scene
+} // namespace t4scene

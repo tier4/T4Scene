@@ -18,7 +18,6 @@
   <depend>rosbag2_storage</depend>
   <depend>t4scene</depend>
   <depend>yaml-cpp</depend>
-  <build_depend>boost</build_depend>
   <build_depend>eigen</build_depend>
   <build_depend>pybind11-dev</build_depend>
   <exec_depend>rclpy</exec_depend>

@@ -9,7 +9,7 @@
 #include <string_view>
 #include <t4_scene/scene_types.hpp>
 
-namespace t4::scene {
+namespace t4scene {
 namespace scene_detail {
 inline void require(bool condition, const char *message) {
   if (!condition)
@@ -386,6 +386,17 @@ inline void check_pose(const double *m, const Array<double> *column = nullptr,
                      m[2] * (m[4] * m[9] - m[5] * m[8]);
   require(close(det, 1), "rotation must be right-handed");
 }
+inline void check_planar_goal_poses(const Array<double> &poses) {
+  for (std::size_t i = 0; i < poses.size(); i += 4) {
+    for (std::size_t j = 0; j < 4; ++j)
+      if (const auto value = poses.get(i + j))
+        require(std::isfinite(*value),
+                "goal_poses must contain finite values or masks");
+    const auto cosine = poses.get(i + 2), sine = poses.get(i + 3);
+    require(!cosine || !sine || close(std::hypot(*cosine, *sine), 1, 1e-8),
+            "goal_poses must contain unit cos/sin headings where known");
+  }
+}
 inline void check_registration(const std::optional<Pose2D> &planar,
                                const std::optional<Transform3D> &spatial) {
   if (planar) {
@@ -431,31 +442,31 @@ normalized_tags(const std::vector<std::string> &tags) {
   }
   return result;
 }
-template <typename Group>
-void collect_ids(std::set<std::string> &ids, const std::optional<Group> &group,
-                 std::size_t first, std::size_t last) {
-  if (group && group->track_ids)
-    for (auto i = first; i < last; ++i) {
-      const auto &id = group->track_ids->at(i);
-      require(!id || ids.insert(*id).second, "duplicate track ID in one batch");
-    }
-}
 inline void check_ids(const Annotations &objects,
+                      std::vector<std::string_view> &ids,
                       const AnnotationSequence *sequence = nullptr,
                       std::size_t row = 0) {
-  std::set<std::string> ids;
+  ids.clear();
   auto collect = [&](const auto &group, auto member) {
     if (!group || !group->track_ids)
       return;
+    std::size_t first = 0;
+    std::size_t last = group->track_ids->size();
     if (sequence) {
       const auto &bounds = (sequence->*member).value();
-      collect_ids(ids, group, bounds.at(row), bounds.at(row + 1));
-    } else
-      collect_ids(ids, group, 0, group->track_ids->size());
+      first = bounds.at(row);
+      last = bounds.at(row + 1);
+    }
+    for (auto i = first; i < last; ++i)
+      if (const auto &id = group->track_ids->at(i))
+        ids.emplace_back(*id);
   };
   collect(objects.boxes, &AnnotationSequence::box_offsets);
   collect(objects.cylinders, &AnnotationSequence::cylinder_offsets);
   collect(objects.polygons, &AnnotationSequence::polygon_offsets);
+  std::sort(ids.begin(), ids.end());
+  require(std::adjacent_find(ids.begin(), ids.end()) == ids.end(),
+          "duplicate track ID in one batch");
 }
 } // namespace scene_detail
 
@@ -485,6 +496,8 @@ inline void T4Scene::validate() const {
   check_column(goal_poses_3d, count, {4, 4});
   normalized_tags(scene_metadata.tags);
   check_registration(global_origin, global_origin_3d);
+  if (goal_poses)
+    check_planar_goal_poses(*goal_poses);
   if (goal_poses_3d)
     for (std::size_t i = 0; i < count; ++i)
       check_pose(goal_poses_3d->data() + 16 * i, &*goal_poses_3d, 16 * i);
@@ -503,6 +516,7 @@ inline void T4Scene::validate() const {
               "invalid turn indicator");
     }
   }
+  std::vector<std::string_view> ids;
   if (annotations) {
     const auto &s = *annotations;
     shape(s.available, {count});
@@ -515,7 +529,7 @@ inline void T4Scene::validate() const {
     check_group(s.values.cylinders, s.cylinder_offsets, s.available);
     check_group(s.values.polygons, s.polygon_offsets, s.available);
     for (std::size_t i = 0; i < count; ++i)
-      check_ids(s.values, &s, i);
+      check_ids(s.values, ids, &s, i);
   }
   if (traffic_lights) {
     const auto &s = *traffic_lights;
@@ -582,7 +596,7 @@ inline void T4Scene::validate() const {
             shape(*camera.distortion, {camera.distortion->size()});
           if (camera.annotations) {
             check_annotations(*camera.annotations);
-            check_ids(*camera.annotations);
+            check_ids(*camera.annotations, ids);
           }
         }
       }
@@ -748,4 +762,4 @@ inline T4Frame T4Scene::current_frame() const {
   return frame_at(current_index);
 }
 
-} // namespace t4::scene
+} // namespace t4scene

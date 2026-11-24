@@ -4,8 +4,8 @@
 #include "t4_scene/protobuf/routes.hpp"
 #include <fstream>
 #include <iostream>
-using namespace t4::scene::protobuf;
-using t4::scene::Float16;
+using namespace t4scene::protobuf;
+using t4scene::Float16;
 template <typename T> wire::NumericArray rewrite(const wire::NumericArray &a) {
   ArrayView<T> view(a);
   std::vector<T> values(view.size());

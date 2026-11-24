@@ -17,6 +17,13 @@ as the body frame.
 | [window.yaml](window.yaml) | 36 history rows, the current row, and 80 future rows | `sorted` | `decision_snapshot` |
 | [range.yaml](range.yaml) | A whole recording or a bounded interval | `sorted` | `all_observations` |
 
+## Validate generated Scenes
+
+`validate_scene` defaults to `true`. It checks the assembled Scene before
+`build_latest_window()`, `build_window()`, or `build_range()` returns it.
+The online preset sets it to `false`. All presets check incoming messages and
+polygon footprints during import.
+
 ## Set the time grid
 
 Use a positive integer for `grid.interval_ns`. It controls the time between
@@ -50,6 +57,8 @@ outside the interval can still support resampling near its edges.
 
 Each enabled input needs a distinct topic under `inputs` and a matching entry
 under `resampling`. Odometry is required and supplies the reference clock.
+Each resampling entry has a `method` and the limits that apply to that method.
+Input-specific settings belong under its `options` mapping.
 To disable an optional input, remove both entries. The offline presets bind
 acceleration in addition to the six inputs in the online preset.
 
@@ -61,7 +70,7 @@ acceleration in addition to the six inputs in the online preset.
 | `annotations` | `autoware_perception_msgs/msg/TrackedObjects` | Timestamped box, cylinder, and polygon batches |
 | `traffic_lights` | `autoware_perception_msgs/msg/TrafficLightGroupArray` | Signal group IDs and element observations |
 | `route` | `autoware_planning_msgs/msg/LaneletRoute` | Lane alternatives, preferred lanes, and goal pose |
-| `acceleration` | `geometry_msgs/msg/AccelWithCovarianceStamped` | Linear acceleration in Scene axes |
+| `acceleration` | `geometry_msgs/msg/AccelWithCovarianceStamped` | Linear acceleration, rotated into Scene axes |
 
 For bag input, the configured odometry topic must exist. An optional topic may
 be absent. Any bound topic present in the bag must use the listed message type
@@ -74,11 +83,17 @@ Scene frame as its parent and the body frame as its child. The builder stores
 the body-to-Scene pose and rotates both twist vectors into Scene axes. Tracked
 objects and route goals must already be expressed in the Scene frame.
 
-Acceleration can arrive in either configured frame. For a body-frame sample,
-the builder uses the odometry selection rule at that sample's measurement time
-to rotate it into Scene axes before resampling. A sample without supporting
-odometry cannot supply acceleration. For `convert()` on a single body-frame
-acceleration message, ingest supporting odometry first.
+### Acceleration axes
+
+The builder matches `header.frame_id` to `frames.scene` or `frames.body`.
+Set `resampling.acceleration.options.axes` to `body` or `scene` to override
+the header. The offline presets use `body` for Autoware's
+`/localization/acceleration`.
+
+For a body-axis sample, the builder uses the odometry selection rule at that
+sample's measurement time to rotate it into Scene axes before resampling. A
+sample without supporting odometry cannot supply acceleration. For `convert()`
+on a single body-axis acceleration message, ingest supporting odometry first.
 
 ### Tracked objects and routes
 
@@ -94,8 +109,11 @@ object.
 Boxes and cylinders use width, length, and height in object axes, in ROS y,
 x, z order. A nonfinite cylinder width is masked. The builder retains track
 IDs and groups objects by shape. Keep the original ROS traversal order
-separately if a consumer uses it to break ties. Polygon rings are normalized
-to counterclockwise order, and unusable footprints are masked.
+separately if a consumer uses it to break ties.
+
+Scene generation and `convert()` include usable polygon footprints and
+normalize their rings to counterclockwise order in Scene axes. The builder
+marks an unusable footprint as unavailable and retains the tracked object.
 
 The builder retains lane primitives and skips area primitives and area-only
 segments. A primitive with an empty type is treated as a lane. The preferred
@@ -128,6 +146,11 @@ For example, with steering measurements at 9.9 s and 10.1 s, both window
 presets select 9.9 s at a 10.0 s anchor. The training preset can still use the
 10.1 s measurement in future rows. `sorted` also lets training retain late
 observations measured at or before the anchor.
+
+On topics with interleaved publishers, the online preset can drop a message
+whose stamp is older than a message already accepted for that input. This
+includes traffic-light observations. The offline presets use sorted
+measurements and may select different observations for the same grid rows.
 
 ## Resample each input
 

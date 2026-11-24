@@ -14,6 +14,7 @@ from t4scene.data.objects import (
     PolygonAnnotations,
 )
 from t4scene.data.traffic_light import TrafficLights, TrafficLightSequence
+from t4scene.data.timestamps import optional_timestamp
 
 from .arrays import (
     NUMERIC_KINDS,
@@ -65,6 +66,10 @@ def write_block(source, target, *, exclude=()):
         descriptor = target.DESCRIPTOR.fields_by_name.get(field.name)
         if descriptor is None:
             raise ValueError(f"unsupported field: {target.DESCRIPTOR.name}.{field.name}")
+        if field.name == "timestamp_ns":
+            value = optional_timestamp(value, f"{target.DESCRIPTOR.name} timestamp_ns")
+            if value is None:
+                continue
         if descriptor.message_type is None:
             setattr(target, field.name, value)
             continue

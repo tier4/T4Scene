@@ -1,15 +1,19 @@
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <rclcpp/time.hpp>
 #include <rosbag2_cpp/writer.hpp>
+#include <string_view>
 #include <t4_scene/protobuf/scene.hpp>
-#include <t4scene_ros2/generator.hpp>
+#include <t4scene_generation/generator.hpp>
 
 namespace fs = std::filesystem;
-using namespace t4::scene;
-using ros2::SceneBuilder;
+namespace generation = t4scene::ros2::generation;
+using t4scene::SceneMetadata;
+using t4scene::T4Scene;
+using generation::SceneBuilder;
 constexpr int64_t step = 100000000;
 void check(bool condition, const char *why) {
   if (!condition)
@@ -32,6 +36,137 @@ autoware_vehicle_msgs::msg::SteeringReport steer(int64_t time, float angle) {
   msg.steering_tire_angle = angle;
   return msg;
 }
+
+void check_polygon_footprints(const fs::path &configs) {
+  autoware_perception_msgs::msg::TrackedObjects msg;
+  msg.header.frame_id = "map";
+  msg.header.stamp = rclcpp::Time(36 * step);
+  auto polygon = [&](std::initializer_list<std::array<float, 3>> points) {
+    auto &object = msg.objects.emplace_back();
+    object.object_id.uuid[0] = static_cast<uint8_t>(msg.objects.size());
+    object.shape.type = object.shape.POLYGON;
+    object.shape.dimensions.z = 1;
+    auto &pose = object.kinematics.pose_with_covariance.pose;
+    pose.position.x = 89000;
+    pose.position.y = 42000;
+    for (const auto &p : points) {
+      auto &vertex = object.shape.footprint.points.emplace_back();
+      vertex.x = p[0];
+      vertex.y = p[1];
+      vertex.z = p[2];
+    }
+  };
+  polygon({{-1, 0, 0}, {-0.3f, 0, 0}, {0.4f, 0, 0}, {1, 0, 0}});
+  // A thin clockwise ring with a repeated point and closing vertex.
+  polygon({{0, 0, 0}, {0, 1e-6f, 0}, {0, 1e-6f, 0}, {1, 1e-6f, 0},
+           {1, 0, 0}, {0, 0, 0}});
+  // An interior vertex touches the first edge; the next ring backtracks.
+  polygon({{0, 0, 0}, {4, 0, 0}, {4, 4, 0}, {2, 0, 0}, {0, 4, 0}});
+  polygon({{0, 0, 0}, {4, 0, 0}, {2, 0, 0}, {4, 2, 0}, {0, 2, 0}});
+  // Tilted plane with a touching vertex.
+  polygon({{0, 0, 0}, {4, 0, 8}, {4, 4, 8}, {2, 0, 4}, {0, 4, 0}});
+  // A nonplanar ring whose first three points are collinear in object XY.
+  polygon({{0, 0, 0}, {2, 0, 0}, {2, 0, 2}, {0, 0.125f, 2}});
+
+  auto check_row = [](const T4Scene &scene, size_t row) {
+    scene.validate();
+    const auto &batch = scene.annotations.value();
+    const auto &polygons = batch.values.polygons.value();
+    const auto &row_offsets = batch.polygon_offsets.value();
+    const auto &vertex_offsets = polygons.offsets.value();
+    const auto first = row_offsets.at(row);
+    const std::array<int64_t, 6> expected{0, 4, 0, 0, 0, 4};
+    check(row_offsets.at(row + 1) - first == int64_t(expected.size()),
+          "invalid footprints must preserve their tracked objects");
+    for (size_t i = 0; i < expected.size(); ++i) {
+      const auto object = first + i;
+      check(polygons.footprint_available->at(object) == (expected[i] > 0) &&
+                vertex_offsets.at(object + 1) - vertex_offsets.at(object) == expected[i],
+            "wrong polygon availability or vertex count");
+    }
+  };
+
+  SceneBuilder window(configs / "window.yaml");
+  for (int degrees = 0; degrees < 360; ++degrees) {
+    const double half_yaw = degrees * std::acos(-1.0) / 360;
+    for (auto &object : msg.objects) {
+      auto &orientation = object.kinematics.pose_with_covariance.pose.orientation;
+      const double half_roll = (&object == &msg.objects.back()) ? 0.4 : 0.0;
+      orientation.x = std::cos(half_yaw) * std::sin(half_roll);
+      orientation.y = std::sin(half_yaw) * std::sin(half_roll);
+      orientation.z = std::sin(half_yaw) * std::cos(half_roll);
+      orientation.w = std::cos(half_yaw) * std::cos(half_roll);
+    }
+    check_row(window.convert(msg), 0);
+  }
+  check(window.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
+  check(window.ingest(msg, 36 * step), "polygon objects rejected");
+  const auto scene = window.build_latest_window({"polygons"});
+  check_row(scene, scene.current_index);
+
+  SceneBuilder offline(configs / "range.yaml");
+  check(offline.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
+  check(offline.ingest(msg, 36 * step), "polygon objects rejected");
+  check_row(offline.build_range({"polygons"}), 0);
+
+  SceneBuilder online(configs / "online.yaml");
+  check(online.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
+  check(online.ingest(msg, 36 * step), "polygon objects rejected");
+  const auto online_scene = online.build_latest_window({"polygons"});
+  check_row(online_scene, online_scene.current_index);
+
+  // This ring is nearly coplanar. Its small notch survives in Scene XY.
+  msg.objects.clear();
+  polygon({{0, 0, 0}, {4, 0, 4}, {12, 2, -4}, {2, 1e-20f, 2}, {8, 2, -8}});
+  auto &pose = msg.objects.front().kinematics.pose_with_covariance.pose;
+  pose.position.x = pose.position.y = 0;
+  pose.orientation.x = pose.orientation.y = pose.orientation.z = -0.5;
+  pose.orientation.w = 0.5;
+  const auto near_planar = online.convert(msg);
+  const auto &ring = near_planar.annotations->values.polygons.value();
+  check(ring.footprint_available->at(0) && ring.vertices->shape()[0] == 5,
+        "nearly coplanar input must retain its valid projected ring");
+}
+
+void check_annotation_reuse(const fs::path &configs) {
+  SceneBuilder builder(configs / "window.yaml");
+  const auto time = 36 * step;
+  check(builder.ingest(odom(time, 0), time), "odometry rejected");
+  check(builder.ingest(odom(time + step, 0), time + step), "odometry rejected");
+  autoware_perception_msgs::msg::TrackedObjects msg;
+  msg.header.frame_id = "map";
+  msg.header.stamp = rclcpp::Time(time);
+  auto &object = msg.objects.emplace_back();
+  object.shape.type = object.shape.BOUNDING_BOX;
+  auto &pose = object.kinematics.pose_with_covariance.pose;
+  pose.orientation.w = 1;
+  pose.position.x = 1;
+  check(builder.ingest(msg, time), "objects rejected");
+  pose.position.x = 2;
+  check(builder.ingest(msg, time + 1), "object correction rejected");
+
+  const auto earlier = builder.build_window(time, {"earlier"}, time);
+  auto later = builder.build_window(time + step, {"later"}, time + step);
+  const auto current_object = [](const T4Scene &scene) {
+    return 3 * scene.annotations->box_offsets->at(scene.current_index);
+  };
+  check(earlier.annotations->values.boxes->positions->at(
+            current_object(earlier)) == 1,
+        "a correction after the receipt cutoff must be invisible");
+  auto &positions = *later.annotations->values.boxes->positions;
+  check(positions.at(current_object(later)) == 2,
+        "the newer receipt must supply the corrected object");
+  positions.set(current_object(later), 3);
+  const auto rebuilt = builder.build_window(time + step, {"rebuilt"});
+  check(rebuilt.annotations->values.boxes->positions->at(
+            current_object(rebuilt)) == 2,
+        "editing a returned Scene must leave buffered observations intact");
+  builder.discard_before(time + step);
+  const auto pruned = builder.build_latest_window({"pruned"});
+  check(!pruned.annotations->available.at(pruned.current_index),
+        "discarded object observations must be unavailable");
+}
+
 int main(int argc, char **argv) {
   try {
     if (argc != 3)
@@ -41,6 +176,8 @@ int main(int argc, char **argv) {
     if (!mkdtemp(pattern.data()))
       throw std::runtime_error("cannot create test directory");
     fs::path work = pattern, bag = work / "test_bag";
+    check_polygon_footprints(configs);
+    check_annotation_reuse(configs);
     SceneBuilder live(configs / "online.yaml");
     {
       rosbag2_cpp::Writer writer;
@@ -68,11 +205,23 @@ int main(int argc, char **argv) {
               !window.ego->tire_steering_angles->masked(36) &&
               window.ego->tire_steering_angles->at(36) == 0.25,
           "rows before the first admitted steering measurement must be missing");
+    const SceneMetadata invalid_tags{"invalid", std::nullopt, {"invalid-tag"}};
+    const auto rejects_invalid_tag = [](auto &&operation) {
+      try {
+        operation();
+      } catch (const std::invalid_argument &error) {
+        return std::string_view(error.what()) == "expected key:value tag";
+      }
+      return false;
+    };
+    const auto unchecked = live.build_latest_window(invalid_tags);
+    check(rejects_invalid_tag([&] { unchecked.validate(); }),
+          "online scene must still be checked by explicit validation");
     const auto replay =
-        ros2::open_bag(bag, configs / "online.yaml");
-    check(protobuf::to_proto(replay->build_window(36 * step, {"window"}))
+        generation::open_bag(bag, configs / "online.yaml");
+    check(t4scene::protobuf::to_proto(replay->build_window(36 * step, {"window"}))
                   .SerializeAsString() ==
-              protobuf::to_proto(window).SerializeAsString(),
+              t4scene::protobuf::to_proto(window).SerializeAsString(),
           "bag/live parity");
     check(replay->build_window(36 * step, {"decision"}, 36 * step)
               .ego->tire_steering_angles->masked(36),
@@ -82,14 +231,22 @@ int main(int argc, char **argv) {
       std::string cfg((std::istreambuf_iterator<char>(input)), {});
       cfg.replace(cfg.find("decision_snapshot"),
                   std::string("decision_snapshot").size(), "at_anchor");
+      constexpr std::string_view skip_validation = "validate_scene: false";
+      cfg.replace(cfg.find(skip_validation), skip_validation.size(),
+                  "validate_scene: true");
       std::ofstream(work / "strict.yaml") << cfg;
-      auto strict = ros2::open_bag(bag, work / "strict.yaml");
+      auto strict = generation::open_bag(bag, work / "strict.yaml");
       check(strict->build_latest_window({"strict"})
                 .ego->tire_steering_angles->masked(36),
             "late message leaked into at_anchor");
+      check(rejects_invalid_tag(
+                [&] { strict->build_latest_window(invalid_tags); }),
+            "enabled validation must reject invalid scene metadata");
     }
     auto offline =
-        ros2::open_bag(bag, configs / "range.yaml");
+        generation::open_bag(bag, configs / "range.yaml");
+    check(rejects_invalid_tag([&] { offline->build_range(invalid_tags); }),
+          "validation must be enabled when the setting is absent");
     auto range = offline->build_range({"range"}, 34 * step + 1, 36 * step + 1);
     check(range.current_index == 0 && range.size() == 2 &&
               range.timestamps_ns.at(0) == 35 * step,

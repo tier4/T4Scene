@@ -10,7 +10,7 @@
 
 #include <t4_scene/scene.hpp>
 
-namespace t4::scene {
+namespace t4scene {
 namespace requirements_detail {
 using PresenceCheck = bool (*)(const T4Scene &);
 
@@ -115,4 +115,4 @@ private:
   std::uint64_t history_frames_, future_frames_;
 };
 
-} // namespace t4::scene
+} // namespace t4scene

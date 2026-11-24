@@ -4,8 +4,7 @@
 including units, coordinates, timestamps, and missing values. The schema
 identity is recorded in [LICENSE](../../LICENSE).
 
-The wire namespace is `t4.devkit.experimental.v1`. Use compatible generated
-bindings when exchanging or archiving data.
+The fully qualified Scene message name is `t4scene.protobuf.T4Scene`.
 
 ## Build and codec entry points
 
@@ -15,7 +14,8 @@ Python installation from the repository root generates bindings and type stubs:
 python -m pip install .
 ```
 
-Import generated messages through `t4scene.protobuf.t4_scene_pb2`.
+Import the generated message module with `from t4scene.protobuf import t4_scene_pb2`.
+Use serialized bytes when passing a snapshot between worker processes.
 
 ```python
 import numpy as np
@@ -36,10 +36,11 @@ methods. Checked conversion validates the Scene by default. `validate=False`
 skips semantic Scene checks; numeric shape/dtype, supported
 field and route-index checks remain active.
 
-C++ consumers [build and install the SDK](../cpp/README.md#install-the-sdk)
-from `t4scene/`, use `find_package(t4scene CONFIG REQUIRED)`, and link
-`t4scene::protobuf` or `t4scene::data`. Headers are installed under
-`t4_scene/protobuf/`, and helper functions use `t4::scene::protobuf`.
+For C++ exchange, [install the SDK](../cpp/README.md#install-the-sdk),
+use `find_package(t4scene CONFIG REQUIRED)`, and link `t4scene::protobuf`.
+Headers are installed under `t4_scene/protobuf/`. The codec converts between
+the SDK record `t4scene::T4Scene` and the generated message
+`t4scene::protobuf::T4Scene`.
 
 ## Scene representation
 
@@ -142,7 +143,7 @@ an unresolved reference and `None` represents an absent map. In C++, frames
 and time slices retain the `MapData::lanelet_map` shared pointer. Treat shared
 geometry as immutable after publication. Source acquisition and planner-specific
 lane or signal selection remain with the caller. See the
-[Python and C++ examples](../../README.md).
+[Python map examples](../python/maps.md) and [C++ map examples](../cpp/maps.md).
 
 ## Routes over time
 

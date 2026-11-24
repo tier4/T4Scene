@@ -10,8 +10,8 @@
 #include <type_traits>
 #include <vector>
 
-namespace t4::scene::protobuf {
-namespace wire = t4::devkit::experimental::v1;
+namespace t4scene::protobuf {
+namespace wire = ::t4scene::protobuf;
 template <typename T> constexpr wire::NumericArray::DType dtype();
 #define T4_DTYPE(T, D)                                                         \
   template <> constexpr auto dtype<T>()->wire::NumericArray::DType {           \
@@ -26,7 +26,7 @@ T4_DTYPE(uint8_t, UINT8)
 T4_DTYPE(uint16_t, UINT16)
 T4_DTYPE(uint32_t, UINT32)
 T4_DTYPE(uint64_t, UINT64)
-T4_DTYPE(Float16, FLOAT16)
+T4_DTYPE(::t4scene::Float16, FLOAT16)
 T4_DTYPE(float, FLOAT32)
 T4_DTYPE(double, FLOAT64)
 #undef T4_DTYPE
@@ -132,4 +132,4 @@ wire::NumericArray to_array(const std::vector<T> &values,
     array.set_mask(std::string(mask->begin(), mask->end()));
   return array;
 }
-} // namespace t4::scene::protobuf
+} // namespace t4scene::protobuf

@@ -2,16 +2,17 @@
 #include "observations.hpp"
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iterator>
 #include <limits>
 #include <mutex>
 #include <rclcpp/logging.hpp>
 #include <t4_scene/scene.hpp>
-#include <t4scene_ros2/generator.hpp>
+#include <t4scene_generation/generator.hpp>
 #include <tuple>
 
-namespace t4::scene::ros2 {
+namespace t4scene::ros2::generation {
 namespace {
 using Vec = Eigen::Vector3d;
 struct Motion {
@@ -19,14 +20,18 @@ struct Motion {
   Eigen::Quaterniond rotation;
   Vec velocity, angular;
 };
-Motion blend(const Motion &a, const Motion &b, double t) {
-  return {a.position + t * (b.position - a.position),
-          a.rotation.slerp(t, b.rotation),
-          a.velocity + t * (b.velocity - a.velocity),
-          a.angular + t * (b.angular - a.angular)};
+double blend(double a, double b, double t) {
+  const double delta = b - a;
+  // Opposite finite endpoints can have a difference outside the double range.
+  return std::isfinite(delta) ? a + t * delta : (1 - t) * a + t * b;
 }
-double blend(double a, double b, double t) { return a + t * (b - a); }
-Vec blend(const Vec &a, const Vec &b, double t) { return a + t * (b - a); }
+Vec blend(const Vec &a, const Vec &b, double t) {
+  return a.binaryExpr(b, [t](double x, double y) { return blend(x, y, t); });
+}
+Motion blend(const Motion &a, const Motion &b, double t) {
+  return {blend(a.position, b.position, t), a.rotation.slerp(t, b.rotation),
+          blend(a.velocity, b.velocity, t), blend(a.angular, b.angular, t)};
+}
 struct Accel {
   Vec vector;
   bool body;
@@ -38,13 +43,6 @@ template <class T> struct Sample {
 template <class T> using Samples = std::vector<Sample<T>>;
 uint64_t distance(int64_t a, int64_t b) {
   return uint64_t(std::max(a, b)) - uint64_t(std::min(a, b));
-}
-template <class T>
-bool append(Samples<T> &rows, Sample<T> sample, bool monotonic) {
-  if (monotonic && !rows.empty() && rows.back().measured >= sample.measured)
-    return false;
-  rows.push_back(std::move(sample));
-  return true;
 }
 // Filter before resolving duplicate measurement times. A late correction can be
 // visible to a later decision even when the earlier decision used its
@@ -186,11 +184,18 @@ T4Scene observation(int64_t measured) {
 }
 Accel read_acceleration(const geometry_msgs::msg::AccelWithCovarianceStamped &m,
                         const Config &c) {
+  bool body;
+  if (c.acceleration_options.axes) {
+    body = *c.acceleration_options.axes == AccelerationFrame::Body;
+  } else {
+    const auto frame = frame_name(m.header.frame_id);
+    body = frame == c.body_frame;
+    if (!body && frame != c.scene_frame)
+      throw std::invalid_argument(
+          "acceleration needs the configured Scene or body frame");
+  }
   const auto &v = m.accel.accel.linear;
-  Accel a{{v.x, v.y, v.z}, frame_name(m.header.frame_id) == c.body_frame};
-  if (!a.body && frame_name(m.header.frame_id) != c.scene_frame)
-    throw std::invalid_argument(
-        "acceleration needs the configured Scene or body frame");
+  Accel a{{v.x, v.y, v.z}, body};
   if (!a.vector.allFinite())
     throw std::invalid_argument("invalid acceleration");
   return a;
@@ -240,26 +245,47 @@ struct SceneBuilder::Impl {
   Samples<
       std::shared_ptr<const autoware_vehicle_msgs::msg::TurnIndicatorsReport>>
       indicator;
-  Samples<std::shared_ptr<const autoware_perception_msgs::msg::TrackedObjects>>
-      annotations;
+  Samples<std::shared_ptr<const Annotations>> annotations;
   Samples<std::shared_ptr<
       const autoware_perception_msgs::msg::TrafficLightGroupArray>>
       traffic_lights;
   Samples<std::shared_ptr<const RouteObservation>> route;
   Samples<Accel> acceleration;
   std::optional<int64_t> discarded_before;
+  std::optional<std::chrono::steady_clock::time_point> last_odometry_warning;
   template <class T, class Read>
   bool admit(Samples<T> &rows, const std::string &topic, int64_t received,
              Read read) {
     if (topic.empty())
-      throw std::invalid_argument("input is unconfigured");
+      return false;
     try {
       auto [measured, value] = read();
-      std::lock_guard lock(mutex);
-      if (discarded_before && measured < *discarded_before)
-        return false;
-      return append(rows, {measured, received, std::move(value)},
-                    config.monotonic);
+      std::unique_lock lock(mutex);
+      const bool before_cutoff = discarded_before && measured < *discarded_before;
+      const bool non_increasing =
+          config.monotonic && !rows.empty() && measured <= rows.back().measured;
+      if (!before_cutoff && !non_increasing) {
+        rows.push_back({measured, received, std::move(value)});
+        return true;
+      }
+      if (config.monotonic && topic == config.odometry.topic) {
+        const auto now = std::chrono::steady_clock::now();
+        if (!last_odometry_warning ||
+            now - *last_odometry_warning >= std::chrono::seconds(5)) {
+          last_odometry_warning = now;
+          const auto boundary =
+              before_cutoff ? *discarded_before : rows.back().measured;
+          lock.unlock();
+          RCLCPP_WARN(
+              rclcpp::get_logger("t4scene_generation"),
+              "Rejected odometry on %s: measurement stamp %lld ns %s %lld ns. "
+              "Call reset() if the reference clock restarted.",
+              topic.c_str(), static_cast<long long>(measured),
+              before_cutoff ? "precedes discard cutoff" : "did not advance past",
+              static_cast<long long>(boundary));
+        }
+      }
+      return false;
     } catch (const std::invalid_argument &error) {
       RCLCPP_WARN(rclcpp::get_logger("t4scene_generation"),
                   "Rejected observation on %s received at %lld ns: %s",
@@ -402,7 +428,8 @@ struct SceneBuilder::Impl {
       mask_row(acc, missing, 3);
       mask_row(stamps, missing, 1);
     }
-    scene.validate();
+    if (config.validate_scene)
+      scene.validate();
     return scene;
   }
 };
@@ -456,23 +483,19 @@ bool SceneBuilder::ingest(
   return impl_->admit(impl_->annotations, topic("annotations"), received, [&] {
     if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
       throw std::invalid_argument("unexpected annotations frame");
-    check_observation(msg);
-    return std::pair{
-        measurement_time(msg.header.stamp),
-        std::make_shared<const autoware_perception_msgs::msg::TrackedObjects>(
-            msg)};
+    auto objects = read_annotations(msg);
+    const auto stamp = objects.timestamp_ns.value();
+    return std::pair{stamp,
+                     std::make_shared<const Annotations>(std::move(objects))};
   });
 }
 T4Scene SceneBuilder::convert(
     const autoware_perception_msgs::msg::TrackedObjects &msg) const {
   if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
     throw std::invalid_argument("unexpected annotations frame");
-  check_observation(msg);
-  auto scene = observation(measurement_time(msg.header.stamp));
-
-  pack(
-      scene,
-      std::vector<const autoware_perception_msgs::msg::TrackedObjects *>{&msg});
+  auto objects = read_annotations(msg);
+  auto scene = observation(objects.timestamp_ns.value());
+  pack(scene, std::move(objects));
   scene.validate();
   return scene;
 }
@@ -692,7 +715,12 @@ std::string SceneBuilder::topic(const std::string &component) const {
     return impl_->config.steering ? impl_->config.steering->topic
                                   : std::string{};
   auto it = impl_->config.additional.find(component);
-  return it == impl_->config.additional.end() ? std::string{}
-                                              : it->second.topic;
+  if (it != impl_->config.additional.end())
+    return it->second.topic;
+  if (component == "indicator" || component == "annotations" ||
+      component == "traffic_lights" || component == "route" ||
+      component == "acceleration")
+    return {};
+  throw std::invalid_argument("unknown ROS2 input component: " + component);
 }
-} // namespace t4::scene::ros2
+} // namespace t4scene::ros2::generation

@@ -7,9 +7,9 @@
 #include <rosbag2_compression/sequential_compression_reader.hpp>
 #include <rosbag2_cpp/reader.hpp>
 #include <rosbag2_storage/metadata_io.hpp>
-#include <t4scene_ros2/generator.hpp>
+#include <t4scene_generation/generator.hpp>
 
-namespace t4::scene::ros2 {
+namespace t4scene::ros2::generation {
 namespace {
 class TemporaryBagDirectory {
 public:
@@ -155,4 +155,4 @@ std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
   }
   return builder;
 }
-} // namespace t4::scene::ros2
+} // namespace t4scene::ros2::generation

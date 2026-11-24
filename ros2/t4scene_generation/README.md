@@ -22,7 +22,7 @@ From the repository root on Ubuntu 22.04, source Humble and install its
 `rosbag2_compression` and `ament_cmake_python` packages. Install the storage
 plugin for your recording format and the zstd plugin for compressed recordings.
 Install the [C++ SDK prerequisites](../../t4scene/cpp/README.md#install-the-sdk), yaml-cpp,
-Boost headers, Eigen3, pybind11 and Python development headers. Build with the same
+Eigen3, pybind11 and Python development headers. Build with the same
 Python interpreter used by ROS.
 
 Choose an install prefix outside any colcon workspace.
@@ -30,10 +30,10 @@ Choose an install prefix outside any colcon workspace.
 ```bash
 source /opt/ros/humble/setup.bash
 prefix="$HOME/.local/t4scene"
-cmake -S t4scene -B build -DCMAKE_INSTALL_PREFIX="$prefix"
+cmake -S t4scene -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix"
 cmake --build build --parallel && cmake --install build
 export CMAKE_PREFIX_PATH="$prefix:$CMAKE_PREFIX_PATH"
-cmake -S ros2/t4scene_generation -B build-generation \
+cmake -S ros2/t4scene_generation -B build-generation -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$prefix" -DPython3_EXECUTABLE=/usr/bin/python3
 cmake --build build-generation --parallel && cmake --install build-generation
 source "$prefix/share/t4scene_generation/local_setup.bash"
@@ -59,6 +59,16 @@ When `ingest()` rejects a malformed observation, it logs the topic, receipt
 time, and reason and keeps previously accepted observations. The bag reader
 also skips unreadable messages. It reports bag I/O errors and incompatible
 topic types to the caller.
+
+The live builder serializes access to its observation buffers. The caller
+supplies subscriptions and QoS. When a publisher uses transient-local
+durability for the route, request compatible QoS to receive the retained
+route on a late subscription.
+
+`open_bag()` retains the accepted observations from the configured topics
+in memory. File-compressed recordings also need temporary disk space for the
+decompressed files. On Linux this staging uses `TMPDIR` when set, and is
+removed when the read completes.
 
 ## Verify a recording
 

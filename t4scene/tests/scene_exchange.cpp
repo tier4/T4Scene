@@ -7,9 +7,9 @@
 #include <t4_scene/protobuf/scene.hpp>
 #include <t4_scene/requirements.hpp>
 
-namespace codec = t4::scene::protobuf;
-namespace wire = t4::devkit::experimental::v1;
-using namespace t4::scene;
+namespace codec = t4scene::protobuf;
+namespace wire = ::t4scene::protobuf;
+using namespace t4scene;
 
 T4Scene native_scene() {
   T4Scene scene;

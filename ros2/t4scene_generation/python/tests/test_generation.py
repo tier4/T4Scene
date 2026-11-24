@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -21,7 +22,7 @@ from nav_msgs.msg import Odometry
 from rclpy.serialization import serialize_message
 import rosbag2_py
 
-from t4scene_generation import SceneBuilder
+from t4scene_generation import SceneBuilder, _native
 
 
 CONFIGS = Path(get_package_share_directory("t4scene_generation")) / "configs"
@@ -38,7 +39,56 @@ def odometry(index):
     return msg
 
 
+def test_monotonic_odometry_warns_and_can_start_a_new_epoch(capfd):
+    builder = SceneBuilder(CONFIGS / "online.yaml")
+    assert builder.ingest(odometry(100), 100 * STEP)
+    assert not builder.ingest(odometry(100), 101 * STEP)
+    assert not builder.ingest(odometry(1), 102 * STEP)
+    scene = builder.build_latest_window("old-epoch")
+    assert int(scene.timestamps_ns[scene.current_index]) == 100 * STEP
+    warning = capfd.readouterr().err
+    assert warning.count("Rejected odometry") == 1
+    assert "did not advance past" in warning
+    assert "Call reset()" in warning
+
+    builder.reset()
+    assert builder.ingest(odometry(1), 103 * STEP)
+    scene = builder.build_latest_window("new-epoch")
+    assert int(scene.timestamps_ns[scene.current_index]) == STEP
+
+
+def test_monotonic_odometry_warns_after_pruning_the_buffer(capfd):
+    builder = SceneBuilder(CONFIGS / "online.yaml")
+    assert builder.ingest(odometry(100), 100 * STEP)
+    builder.discard_before(101 * STEP)
+    assert not builder.ingest(odometry(1), 102 * STEP)
+    assert "precedes discard cutoff" in capfd.readouterr().err
+    builder.reset()
+    assert builder.ingest(odometry(1), 103 * STEP)
+
+
 class InstalledGenerationTest(unittest.TestCase):
+    def test_native_binding_checks_cdr_header_length(self):
+        builder = _native.Builder(CONFIGS / "online.yaml")
+        for size in range(4):
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, "truncated CDR"):
+                builder.ingest_odometry(bytes(size), 0)
+
+    def test_unconfigured_input_is_discarded(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        self.assertTrue(builder.topic("odometry"))
+        self.assertEqual(builder.topic("acceleration"), "")
+        with self.assertRaisesRegex(ValueError, "unknown ROS2 input component: odom"):
+            builder.topic("odom")
+        accel = AccelWithCovarianceStamped()
+        accel.header.frame_id = "map"
+        accel.accel.accel.linear.x = 2.0
+        self.assertFalse(builder.ingest(accel, 0))
+        self.assertEqual(builder.convert(accel).ego.accelerations_3d[0].tolist(), [2.0, 0.0, 0.0])
+        self.assertTrue(builder.ingest(odometry(0), 0))
+        scene = builder.build_latest_window("unconfigured-input")
+        self.assertIsNone(scene.ego.accelerations_3d)
+
     def test_custom_grid(self):
         template = (CONFIGS / "online.yaml").read_text()
         with TemporaryDirectory() as directory:
@@ -54,6 +104,13 @@ class InstalledGenerationTest(unittest.TestCase):
                 ("history_steps: 36", "history_steps: 4294967296"),
                 ("future_steps: 0", "future_steps: 0, future_steps: 3"),
                 ("mode: window", "mode: range"),
+                ("validate_scene: false", "validate_scene: null"),
+                ("validate_scene: false", "validate_scene: invalid"),
+                (
+                    "indicator: {method: previous, max_age_ns: 200000000}",
+                    "indicator: {method: previous, max_age_ns: 200000000, options: {axes: body}}",
+                ),
+                ("mode: window", "mode: window\nunknown: false"),
             ):
                 with self.subTest(invalid=invalid):
                     config.write_text(template.replace(original, invalid))
@@ -84,6 +141,16 @@ class InstalledGenerationTest(unittest.TestCase):
                 self.assertAlmostEqual(float(scene.ego.tire_steering_angles[row]), 0.25)
                 self.assertEqual(int(scene.ego.tire_steering_timestamps_ns[row]), 12 * STEP)
 
+    def test_odometry_interpolates_between_opposite_finite_extremes(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        for index, x in ((0, -sys.float_info.max), (2, sys.float_info.max)):
+            motion = odometry(index)
+            motion.pose.pose.position.x = x
+            self.assertTrue(builder.ingest(motion, index * STEP))
+        scene = builder.build_latest_window("midpoint")
+        self.assertEqual(scene.ego.poses_3d[scene.current_index - 1, 0, 3], 0.0)
+        scene.validate()
+
     def test_window_anchor_visibility_and_late_arrivals(self):
         for preset in ("online", "window"):
             with self.subTest(preset=preset):
@@ -105,8 +172,59 @@ class InstalledGenerationTest(unittest.TestCase):
                 expected_stamp = anchor if accepted else 9 * STEP
                 self.assertEqual(int(rebuilt.ego.odometry_timestamps_ns[row]), expected_stamp)
 
+    def test_acceleration_axes_use_the_header_or_an_override(self):
+        template = (CONFIGS / "window.yaml").read_text()
+        declared = "    options: {axes: body}\n"
+        self.assertIn(declared, template)
+        motion = odometry(10)
+        motion.pose.pose.orientation.z = 2**-0.5
+        motion.pose.pose.orientation.w = 2**-0.5
+        accel = AccelWithCovarianceStamped()
+        accel.header.stamp = motion.header.stamp
+        accel.accel.accel.linear.x = 2.0
+        with TemporaryDirectory() as directory:
+            config = Path(directory) / "axes.yaml"
+            for options, frame_id, expected in (
+                (declared, "map", (0.0, 2.0)),
+                ("    options: {axes: scene}\n", "base_link", (2.0, 0.0)),
+                ("", "map", (2.0, 0.0)),
+                ("    options: {}\n", "/base_link", (0.0, 2.0)),
+            ):
+                with self.subTest(options=options, frame_id=frame_id):
+                    config.write_text(template.replace(declared, options))
+                    builder = SceneBuilder(config)
+                    accel.header.frame_id = frame_id
+                    self.assertTrue(builder.ingest(motion, 10 * STEP))
+                    self.assertTrue(builder.ingest(accel, 10 * STEP))
+                    scene = builder.build_window(10 * STEP, "axes")
+                    value = scene.ego.accelerations_3d[scene.current_index]
+                    self.assertAlmostEqual(float(value[0]), expected[0])
+                    self.assertAlmostEqual(float(value[1]), expected[1])
+                    single = builder.convert(accel).ego.accelerations_3d[0]
+                    self.assertAlmostEqual(float(single[0]), expected[0])
+                    self.assertAlmostEqual(float(single[1]), expected[1])
+
+            config.write_text(template.replace(declared, ""))
+            builder = SceneBuilder(config)
+            for unknown in ("", "sensor"):
+                with self.subTest(unknown=unknown):
+                    accel.header.frame_id = unknown
+                    self.assertFalse(builder.ingest(accel, 10 * STEP))
+                    with self.assertRaisesRegex(ValueError, "configured Scene or body frame"):
+                        builder.convert(accel)
+
+            config.write_text(template.replace(declared, "    options: {axes: header}\n"))
+            with self.assertRaisesRegex(ValueError, "resampling.acceleration.options.axes"):
+                SceneBuilder(config)
+
     def test_window_acceleration_holds_only_fresh_previous_measurements(self):
-        builder = SceneBuilder(CONFIGS / "window.yaml")
+        with TemporaryDirectory() as directory:
+            # Scene-axis samples need no odometry, which isolates the hold rule.
+            config = Path(directory) / "scene_axes.yaml"
+            config.write_text(
+                (CONFIGS / "window.yaml").read_text().replace("axes: body", "axes: scene")
+            )
+            builder = SceneBuilder(config)
         for index, value in ((9, 2.0), (11, 4.0)):
             msg = AccelWithCovarianceStamped()
             msg.header.frame_id = "map"
@@ -420,12 +538,15 @@ class InstalledGenerationTest(unittest.TestCase):
         cylinder = builder.convert(msg).current_frame.annotations.cylinders
         self.assertEqual(cylinder.dimensions.tolist(), [[None, 0.6, 1.8]])
 
-    def test_polygon_uses_height_from_shape_dimensions(self):
+    def test_polygon_footprints_across_presets(self):
         from geometry_msgs.msg import Point32
+        from t4scene import T4Scene
 
-        builder = SceneBuilder(CONFIGS / "online.yaml")
         obj = TrackedObject()
         obj.kinematics.orientation_availability = obj.kinematics.AVAILABLE
+        pose = obj.kinematics.pose_with_covariance.pose
+        pose.orientation.w = 1.0
+        pose.position.x = 5.0
         obj.shape.type = obj.shape.POLYGON
         obj.shape.dimensions.x = float("nan")
         obj.shape.dimensions.y = float("nan")
@@ -437,12 +558,57 @@ class InstalledGenerationTest(unittest.TestCase):
         ]
         msg = TrackedObjects(objects=[obj])
         msg.header.frame_id = "map"
-        self.assertTrue(builder.ingest(odometry(0), 0))
-        self.assertTrue(builder.ingest(msg, 0))
-        scene = builder.build_latest_window("polygon")
-        polygons = scene.current_frame.annotations.polygons
-        self.assertTrue(polygons.footprint_available[0])
-        self.assertEqual(float(polygons.heights[0]), 2.0)
+
+        for name in ("online.yaml", "window.yaml", "range.yaml"):
+            builder = SceneBuilder(CONFIGS / name)
+            self.assertTrue(builder.ingest(odometry(0), 0))
+            self.assertTrue(builder.ingest(msg, 0))
+            if name == "range.yaml":
+                built = builder.build_range("polygon")
+            else:
+                built = builder.build_latest_window("polygon")
+            for scene in (builder.convert(msg), built):
+                with self.subTest(config=name, rows=len(scene.timestamps_ns)):
+                    restored = T4Scene.from_proto(scene.to_proto())
+                    polygon = restored.current_frame.annotations.polygons
+                    self.assertEqual(polygon.positions.tolist(), [[5.0, 0.0, 0.0]])
+                    self.assertEqual(polygon.heights.tolist(), [2.0])
+                    self.assertEqual(len(polygon.track_ids), 1)
+                    self.assertEqual(polygon.footprint_available.tolist(), [True])
+                    self.assertEqual(
+                        polygon.vertices.tolist(), [[5.0, 0.0], [6.0, 0.0], [5.0, 1.0]]
+                    )
+
+    def test_nearly_edge_on_footprint_can_be_serialized(self):
+        from geometry_msgs.msg import Point32
+        from t4scene import T4Scene
+
+        obj = TrackedObject()
+        pose = obj.kinematics.pose_with_covariance.pose
+        orientation = pose.orientation
+        orientation.x = 0.4427701267914858
+        orientation.y = 0.5513207912105726
+        orientation.z = 0.5513207912105723
+        orientation.w = 0.4427701267914856
+        obj.shape.type = obj.shape.POLYGON
+        obj.shape.dimensions.z = 1.0
+        obj.shape.footprint.points = [
+            Point32(x=0.0, y=0.0),
+            Point32(x=0.3547491315895899, y=0.0),
+            Point32(x=2.841233820733091, y=1.6316352202717053),
+        ]
+        msg = TrackedObjects(objects=[obj])
+        msg.header.frame_id = "map"
+
+        builder = SceneBuilder(CONFIGS / "window.yaml")
+        for x, y in ((0.0, 0.0), (100.1, 120.2), (1000.1, 1200.2), (500000.1, 5700000.2)):
+            with self.subTest(position=(x, y)):
+                pose.position.x, pose.position.y = x, y
+                restored = T4Scene.from_proto(builder.convert(msg).to_proto())
+                polygon = restored.current_frame.annotations.polygons
+                self.assertEqual(polygon.positions.tolist(), [[x, y, 0.0]])
+                self.assertEqual(polygon.footprint_available.tolist(), [False])
+                self.assertEqual(polygon.vertices.shape, (0, 2))
 
     def test_recording_without_steering(self):
         with TemporaryDirectory() as directory:

@@ -4,7 +4,7 @@
 #include <lanelet2_core/LaneletMap.h>
 #include <t4_scene/protobuf/scene.hpp>
 
-namespace t4::scene::protobuf {
+namespace t4scene::protobuf {
 lanelet::LaneletMapPtr decode_map(const wire::MapResource &resource);
 wire::MapResource encode_map(const lanelet::LaneletMap &map);
 wire::MapResource encode_map(const lanelet::LaneletMap &map,
@@ -48,7 +48,7 @@ private:
   std::deque<Binding> bindings_;
 };
 
-inline wire::T4Scene to_proto(const T4Scene &scene,
+inline wire::T4Scene to_proto(const ::t4scene::T4Scene &scene,
                               const MapResourceStore &maps) {
   if (!scene.map || !scene.map->lanelet_map)
     return to_proto(scene);
@@ -59,11 +59,11 @@ inline wire::T4Scene to_proto(const T4Scene &scene,
   return message;
 }
 
-inline T4Scene from_proto(const wire::T4Scene &message,
-                          const MapResourceStore &maps) {
+inline ::t4scene::T4Scene from_proto(const wire::T4Scene &message,
+                                     const MapResourceStore &maps) {
   auto scene = from_proto(message);
   if (scene.map)
     scene.map->lanelet_map = maps.resolve(scene.map->sha256);
   return scene;
 }
-} // namespace t4::scene::protobuf
+} // namespace t4scene::protobuf

@@ -13,6 +13,15 @@ import numpy as np
 from .array_ops import array_mask, validate_shape
 
 
+def as_int64(value, name: str) -> int:
+    if isinstance(value, (bool, np.timedelta64)) or not isinstance(value, (int, np.integer)):
+        raise ValueError(f"{name} must be an integer")
+    result = int(value)
+    if not -(1 << 63) <= result < (1 << 63):
+        raise ValueError(f"{name} must fit in int64")
+    return result
+
+
 def validate_timestamp(value, shape: tuple[int, ...], name: str) -> None:
     """Accept signed integer times, with masks for unknown array entries."""
     if value is None:
@@ -22,9 +31,17 @@ def validate_timestamp(value, shape: tuple[int, ...], name: str) -> None:
         raise ValueError(f"{name} must contain signed integer nanoseconds")
 
 
+def optional_timestamp(value, name: str) -> int | None:
+    """Return one known timestamp, mapping a masked scalar to field absence."""
+    validate_timestamp(value, (), name)
+    if value is None or array_mask(value).any():
+        return None
+    return int(value)
+
+
 def validate_current_index(current_index, row_count: int) -> None:
     if (
-        isinstance(current_index, (bool, np.bool_))
+        isinstance(current_index, (bool, np.bool_, np.timedelta64))
         or not isinstance(current_index, (int, np.integer))
         or not 0 <= current_index < row_count
     ):

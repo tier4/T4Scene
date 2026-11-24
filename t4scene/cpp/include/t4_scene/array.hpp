@@ -11,7 +11,7 @@
 #include <variant>
 #include <vector>
 
-namespace t4::scene {
+namespace t4scene {
 
 // IEEE binary16 storage, not an integer-valued tensor or an arithmetic type.
 struct Float16 {
@@ -184,4 +184,4 @@ using NumericArray =
                  Array<uint32_t>, Array<uint64_t>, Array<Float16>, Array<float>,
                  Array<double>>;
 
-} // namespace t4::scene
+} // namespace t4scene
