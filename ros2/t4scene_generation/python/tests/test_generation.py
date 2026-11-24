@@ -447,7 +447,8 @@ class InstalledGenerationTest(unittest.TestCase):
         route.goal_pose.orientation.w = 1.0
         route.goal_pose.position.x = 57.0
         self.assertTrue(builder.ingest(route, received))
-        self.assertFalse(builder.ingest(route, received + STEP))
+        route.goal_pose.position.x = 58.0
+        self.assertTrue(builder.ingest(route, received + STEP))
 
         before_receipt = builder.build_window(anchor, "before", received_through_ns=received - 1)
         self.assertIsNone(before_receipt.current_frame.route)
@@ -455,6 +456,8 @@ class InstalledGenerationTest(unittest.TestCase):
         after_receipt = builder.build_window(anchor, "after", received_through_ns=received)
         self.assertEqual(after_receipt.current_frame.route.segments[0].preferred_lane_id, 42)
         self.assertEqual(after_receipt.current_frame.goal_pose_3d[0, 3], 57.0)
+        restored = builder.build_window(anchor, "restored", received_through_ns=received + STEP)
+        self.assertEqual(restored.current_frame.goal_pose_3d[0, 3], 58.0)
 
     def test_object_orientation_uses_the_reported_quaternion(self):
         builder = SceneBuilder(CONFIGS / "online.yaml")
