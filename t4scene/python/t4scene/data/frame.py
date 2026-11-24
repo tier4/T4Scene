@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .array_ops import Array, validate_snapshot, validate_transform
 from .camera import Cameras
@@ -34,8 +34,12 @@ class T4Frame:
     model_data: ModelData | None = (
         None  # Optional source-specific prepared tensors; model adapters opt in.
     )
-    global_origin_3d: Array | None = None  # [4,4]: Frame coordinates -> world
-    goal_pose_3d: Array | None = None  # [4,4]: goal coordinates -> Frame
+    # [4,4]: Frame coordinates -> world
+    global_origin_3d: Array | None = field(
+        default=None, metadata={"preserve_torch_precision": True}
+    )
+    # [4,4]: goal coordinates -> Frame
+    goal_pose_3d: Array | None = field(default=None, metadata={"preserve_torch_precision": True})
 
     @validate_snapshot
     def validate(self) -> None:

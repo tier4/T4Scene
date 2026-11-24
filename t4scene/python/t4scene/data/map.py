@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from typing import TYPE_CHECKING
 
@@ -15,8 +15,12 @@ if TYPE_CHECKING:
 @dataclass(eq=False, kw_only=True)
 class _Registration:
     map_id: str | None = None  # Optional source identity, independent of the resource hash.
-    global_origin: Array | None = None  # [3] map-to-world x, y (metres), yaw (radians).
-    global_origin_3d: Array | None = None  # [4,4] map-to-world rigid transform.
+    # [3] map-to-world x, y (metres), yaw (radians).
+    global_origin: Array | None = field(default=None, metadata={"preserve_torch_precision": True})
+    # [4,4] map-to-world rigid transform.
+    global_origin_3d: Array | None = field(
+        default=None, metadata={"preserve_torch_precision": True}
+    )
     scope: str  # "full" supplied map or "local" subset.
     has_elevation: bool  # Whether resource z coordinates represent observed elevation.
 

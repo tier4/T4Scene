@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from enum import IntEnum
 from typing import TYPE_CHECKING, Sequence
 
@@ -66,7 +66,8 @@ class ObjectAttributes:
     track_ids: Sequence[str | None] | None = (
         None  # [N] stable source IDs; None per row if identity is unavailable.
     )
-    orientations: Array | None = None  # [N,4]: object -> Frame quaternion, x/y/z/w
+    # [N,4]: object -> Frame quaternion, x/y/z/w
+    orientations: Array | None = field(default=None, metadata={"preserve_torch_precision": True})
 
     @validate_snapshot
     def validate(self) -> None:
@@ -225,7 +226,8 @@ class PolygonAnnotations(ObjectAttributes):
     does not remove the object's identity or other measured attributes.
     """
 
-    vertices: Array | None = None  # [V,2], metres; fully known vertices.
+    # [V,2], metres; fully known vertices.
+    vertices: Array | None = field(default=None, metadata={"preserve_torch_precision": True})
     offsets: Array | None = None  # [N+1], boundaries into vertices.
     footprint_available: Array | None = None  # [N], fully known bools.
     heights: Array | None = None  # [N], metres.

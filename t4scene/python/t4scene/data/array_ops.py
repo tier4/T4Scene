@@ -6,7 +6,7 @@ import importlib
 import sys
 from copy import copy
 from dataclasses import fields, is_dataclass
-from functools import wraps
+from functools import partial, wraps
 from typing import TYPE_CHECKING, ForwardRef, Sequence, TypeAlias, Union
 
 import numpy as np
@@ -276,30 +276,43 @@ def validate_snapshot(method):
     return checked
 
 
-def _map(value, convert):
+def _map(value, convert, *, convert_geometry=None):
     if isinstance(value, np.ndarray) or is_tensor(value):
         return convert(value)
     if is_dataclass(value) and not isinstance(value, type):
         # Copy the wrapper without running constructors or coercing its arrays.
         result = copy(value)
         for field in fields(value):
-            object.__setattr__(result, field.name, _map(getattr(value, field.name), convert))
+            field_convert = (
+                convert_geometry
+                if convert_geometry is not None and field.metadata.get("preserve_torch_precision")
+                else convert
+            )
+            item = _map(
+                getattr(value, field.name), field_convert, convert_geometry=convert_geometry
+            )
+            object.__setattr__(result, field.name, item)
         return result
     if isinstance(value, dict):
-        return {key: _map(item, convert) for key, item in value.items()}
+        return {
+            key: _map(item, convert, convert_geometry=convert_geometry)
+            for key, item in value.items()
+        }
     if isinstance(value, tuple):
-        return tuple(_map(item, convert) for item in value)
+        return tuple(_map(item, convert, convert_geometry=convert_geometry) for item in value)
     if isinstance(value, list):
-        return [_map(item, convert) for item in value]
+        return [_map(item, convert, convert_geometry=convert_geometry) for item in value]
     return value
 
 
 def to_torch(value, *, device=None, dtype=None, masked="preserve"):
     """Return new record wrappers with numeric arrays on the requested device.
 
-    Only floating arrays adopt dtype. Existing tensor graphs are retained. String
-    arrays and native resources remain unchanged. masked='preserve' keeps masked
-    NumPy arrays (including their device-independent masks); 'reject' refuses any
+    Only floating arrays adopt dtype. For float16 and bfloat16 requests, world
+    registrations, ego and goal poses, object quaternions, and footprint vertices
+    retain their input dtype. Existing tensor graphs are retained. String arrays
+    and native resources remain unchanged. masked='preserve' keeps masked NumPy
+    arrays (including their device-independent masks); 'reject' refuses any
     missing entries. Unmasked arrays, including model_data values, become tensors;
     model_data keys and string values keep their meaning and values.
     Arrays can share storage; consumers must not mutate borrowed records.
@@ -309,7 +322,7 @@ def to_torch(value, *, device=None, dtype=None, masked="preserve"):
     if dtype is not None and not dtype.is_floating_point:
         raise ValueError("dtype must be a floating Torch dtype")
 
-    def convert(array):
+    def convert(array, *, requested_dtype=dtype):
         if np.ma.isMaskedArray(array):
             if np.ma.getmaskarray(array).any():
                 if masked == "reject":
@@ -324,10 +337,17 @@ def to_torch(value, *, device=None, dtype=None, masked="preserve"):
             elif not array.flags.writeable or any(stride < 0 for stride in array.strides):
                 array = array.copy()
             array = torch.as_tensor(array)
-        target = dtype if dtype is not None and array.is_floating_point() else array.dtype
+        target = (
+            requested_dtype
+            if requested_dtype is not None and array.is_floating_point()
+            else array.dtype
+        )
         return array.to(device=device, dtype=target)
 
-    return _map(value, convert)
+    convert_geometry = None
+    if dtype is not None and dtype in (torch.float16, torch.bfloat16):
+        convert_geometry = partial(convert, requested_dtype=None)
+    return _map(value, convert, convert_geometry=convert_geometry)
 
 
 def to_numpy(value, *, detach=False, copy_arrays=True):

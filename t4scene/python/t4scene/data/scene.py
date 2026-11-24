@@ -8,7 +8,7 @@ Temporary fill values must not be written back as valid public observations.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from operator import index as integer_index
 from typing import TYPE_CHECKING, Sequence
 
@@ -82,8 +82,12 @@ class T4Scene:
         None  # [T] named camera payloads; each has its own reference time.
     )
     lidar: Sequence[Lidar | None] | None = None  # [T] point clouds with their own reference times.
-    global_origin_3d: Array | None = None  # [4,4] Scene-to-world rigid transform, translation in m.
-    goal_poses_3d: Array | None = None  # [T,4,4]: goal-to-Scene transforms.
+    # [4,4] Scene-to-world rigid transform, translation in m.
+    global_origin_3d: Array | None = field(
+        default=None, metadata={"preserve_torch_precision": True}
+    )
+    # [T,4,4]: goal-to-Scene transforms.
+    goal_poses_3d: Array | None = field(default=None, metadata={"preserve_torch_precision": True})
     model_data: ModelData | None = (
         None  # Optional current-window source payload; not generic evaluator input.
     )
