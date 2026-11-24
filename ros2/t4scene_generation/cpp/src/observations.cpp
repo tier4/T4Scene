@@ -112,44 +112,34 @@ void append_footprint(const geometry_msgs::msg::Polygon &footprint,
   const Eigen::Vector3d origin = xyz(points.front());
   const Eigen::Vector2d translation(position.x, position.y);
   Eigen::Vector3d previous_offset = Eigen::Vector3d::Zero();
-  Eigen::Vector3d normal = Eigen::Vector3d::Zero();
   bool spans_area = false;
-  std::vector<Eigen::Vector2d> projected;
-  projected.reserve(points.size());
+  const bool constant_z = std::all_of(points.begin(), points.end(),
+      [&](const auto &point) { return point.z == points.front().z; });
+  std::vector<Eigen::Vector2d> local_ring, scene_ring;
+  local_ring.reserve(points.size());
+  scene_ring.reserve(points.size());
   for (const auto &point : points) {
     if (!finite_xyz(point))
       return;
     const auto local = xyz(point);
     if (!spans_area) {
       const Eigen::Vector3d offset = local - origin;
-      normal = previous_offset.cross(offset);
-      spans_area = rotation.row(2).dot(normal) != 0;
+      spans_area = rotation.row(2).dot(previous_offset.cross(offset)) != 0;
       previous_offset = offset;
     }
-    projected.emplace_back(rotation.topRows<2>() * local + translation);
+    const Eigen::Vector2d projected = rotation.topRows<2>() * local;
+    local_ring.push_back(constant_z ? Eigen::Vector2d(point.x, point.y)
+                                    : projected);
+    scene_ring.emplace_back(projected + translation);
   }
   if (!spans_area)
     return;
 
-  // For a planar footprint, dropping the dominant normal axis preserves its
-  // topology using the original coordinates. Map rounding can hide a contact
-  // between edges. A nonplanar footprint is defined by its Scene XY projection.
-  if (std::all_of(points.begin(), points.end(), [&](const auto &point) {
-        return normal.dot(xyz(point) - origin) == 0;
-      })) {
-    Eigen::Index axis;
-    normal.cwiseAbs().maxCoeff(&axis);
-    const auto u = (axis + 1) % 3, v = (axis + 2) % 3;
-    std::vector<Eigen::Vector2d> local;
-    local.reserve(points.size());
-    for (const auto &point : points) {
-      const auto vertex = xyz(point);
-      local.emplace_back(vertex[u], vertex[v]);
-    }
-    if (!checked_ring(std::move(local)))
-      return;
-  }
-  if (auto xy = checked_ring(std::move(projected)))
+  // Check before map translation can round away a contact between edges.
+  // Constant-height footprints can use their original XY coordinates.
+  if (!checked_ring(std::move(local_ring)))
+    return;
+  if (auto xy = checked_ring(std::move(scene_ring)))
     vertices.insert(vertices.end(), xy->data(), xy->data() + xy->size());
 }
 

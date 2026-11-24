@@ -112,6 +112,18 @@ void check_polygon_footprints(const fs::path &configs) {
   check(online.ingest(msg, 36 * step), "polygon objects rejected");
   const auto online_scene = online.build_latest_window({"polygons"});
   check_row(online_scene, online_scene.current_index);
+
+  // This ring is nearly coplanar. Its small notch survives in Scene XY.
+  msg.objects.clear();
+  polygon({{0, 0, 0}, {4, 0, 4}, {12, 2, -4}, {2, 1e-20f, 2}, {8, 2, -8}});
+  auto &pose = msg.objects.front().kinematics.pose_with_covariance.pose;
+  pose.position.x = pose.position.y = 0;
+  pose.orientation.x = pose.orientation.y = pose.orientation.z = -0.5;
+  pose.orientation.w = 0.5;
+  const auto near_planar = online.convert(msg);
+  const auto &ring = near_planar.annotations->values.polygons.value();
+  check(ring.footprint_available->at(0) && ring.vertices->shape()[0] == 5,
+        "nearly coplanar input must retain its valid projected ring");
 }
 
 void check_annotation_reuse(const fs::path &configs) {
