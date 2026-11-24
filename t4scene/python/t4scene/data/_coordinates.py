@@ -89,17 +89,37 @@ def _registration_parts(record):
     return pose[:3, :3], _join(origin[:2], origin[:1] * 0)
 
 
+def _is_integral(value):
+    if is_tensor(value):
+        return not value.is_floating_point() and not value.is_complex()
+    return value.dtype.kind in "biu"
+
+
+def _integer_translation_words(value, axes):
+    # The high and low 32 bits can each be subtracted exactly in signed int64,
+    # even for mixed signed and unsigned inputs at the limits of their range.
+    if is_tensor(value):
+        signed = value.dtype.is_signed
+        bits = value.to(device=axes.device, dtype=torch.int64)
+    else:
+        signed = value.dtype.kind == "i"
+        bits = np.asarray(value, dtype=np.int64, order="C")
+        if is_tensor(axes):
+            bits = torch.as_tensor(bits, device=axes.device)
+    mask = (1 << 32) - 1
+    high = bits >> 32
+    return high if signed else high & mask, bits & mask
+
+
 def relative_registration(scene, map_data):
     scene_axes, scene_position = _registration_parts(scene)
     map_axes, map_position = _registration_parts(map_data)
     scene_axes, map_axes = _paired(scene_axes, map_axes)
-    if (
-        not is_tensor(scene_axes)
-        and scene_position.dtype.kind in "biu"
-        and map_position.dtype.kind in "biu"
-    ):
-        # Subtract as integers first so nearby int64 origins retain their displacement.
-        delta = np.subtract(map_position, scene_position, dtype=object).astype(np.float64)
+    if _is_integral(scene_position) and _is_integral(map_position):
+        scene_high, scene_low = _integer_translation_words(scene_position, scene_axes)
+        map_high, map_low = _integer_translation_words(map_position, scene_axes)
+        high = _floating_registration(map_high - scene_high)
+        delta = high * (1 << 32) + (map_low - scene_low)
     else:
         scene_position, map_position = _paired(scene_position, map_position)
         delta = map_position - scene_position
@@ -115,6 +135,12 @@ def relative_registration(scene, map_data):
     )
 
 
+def _promote_half(value):
+    if is_tensor(value):
+        return value.float() if value.dtype in (torch.float16, torch.bfloat16) else value
+    return value.astype(np.float32) if getattr(value, "dtype", None) == np.float16 else value
+
+
 class _PlanarChange:
     def __init__(self, origin):
         origin = origin if is_tensor(origin) else np.asanyarray(origin)
@@ -125,6 +151,7 @@ class _PlanarChange:
         ops = torch if is_tensor(origin) else np
         if not ops.isfinite(origin).all():
             raise ValueError("origin must contain finite x, y and yaw")
+        origin = _promote_half(origin)
         self.origin = origin
         self._double_precision = None
         x, y, self.yaw = origin
@@ -159,6 +186,8 @@ class _PlanarChange:
     def planar_poses(self, values):
         if values is None:
             return None
+        # Half-precision sin/cos pairs can round outside the unit-heading tolerance.
+        values = _promote_half(values)
         # Select a backend and dtype for the entire field. A mask confined to
         # position or heading still requires a NumPy result for both halves.
         values, transform = _paired(values, self.for_field(values).to_new)

@@ -201,11 +201,20 @@ def test_reanchor_with_unsigned_quarter_turn_registration():
     np.testing.assert_array_equal(shifted.global_origin, [99, 0, 0, 1])
 
 
-def test_map_displacement_between_adjacent_wide_integer_origins():
-    scene_origin = np.eye(4, dtype=np.int64)
-    scene_origin[0, 3] = 2**54
-    map_origin = scene_origin.copy()
-    map_origin[0, 3] -= 1
+@pytest.mark.parametrize("backend", ["numpy", "torch", "mixed"])
+@pytest.mark.parametrize("x", [2**54, 2**63])
+def test_map_displacement_between_adjacent_wide_integer_origins(backend, x):
+    scene_origin = np.eye(4, dtype=np.uint64)
+    scene_origin[0, 3] = x
+    map_origin = np.eye(4, dtype=np.int64)
+    map_origin[0, 3] = x - 1
+    if backend in {"torch", "mixed"}:
+        torch = pytest.importorskip("torch")
+        map_origin = torch.from_numpy(map_origin)
+        if backend == "torch":
+            if not hasattr(torch, "uint64"):
+                pytest.skip("Torch build does not support uint64")
+            scene_origin = torch.from_numpy(scene_origin)
     scene = T4Scene(
         SceneMetadata("nearby"),
         np.array([0]),
@@ -214,3 +223,30 @@ def test_map_displacement_between_adjacent_wide_integer_origins():
         global_origin_3d=scene_origin,
     )
     assert map_to_scene(scene)[0, 3] == -1
+
+
+def test_reanchor_half_precision_numpy_goal_preserves_masks_and_unit_heading():
+    goals = np.ma.array(
+        [[2.0, 3.0, 1.0, 0.0]], dtype=np.float16, mask=[[True, False, False, False]]
+    )
+    scene = T4Scene(SceneMetadata("half"), np.array([0]), 0, goal_poses=goals)
+    local = scene.reanchor(np.array([0, 0, 0.7], dtype=np.float16))
+    local.validate()
+    assert local.goal_poses.dtype == np.float32
+    np.testing.assert_array_equal(local.goal_poses.mask, [[True, True, False, False]])
+    np.testing.assert_allclose(np.hypot(*local.goal_poses[0, 2:]), 1.0, atol=1e-6)
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_reanchor_half_precision_tensor_goal_is_valid_and_differentiable(dtype):
+    torch = pytest.importorskip("torch")
+    options = {"dtype": getattr(torch, dtype), "requires_grad": True}
+    goals = torch.tensor([[2.0, 3.0, 1.0, 0.0]], **options)
+    origin = torch.tensor([0.0, 0.0, 0.7], **options)
+    scene = T4Scene(SceneMetadata("half"), np.array([0]), 0, goal_poses=goals)
+    local = scene.reanchor(origin)
+    local.validate()
+    assert local.goal_poses.dtype == torch.float32
+    assert local.goal_poses.device == goals.device
+    local.goal_poses[0, 3].backward()
+    assert origin.grad[2].abs() > 0 and goals.grad[0, 2].abs() > 0
