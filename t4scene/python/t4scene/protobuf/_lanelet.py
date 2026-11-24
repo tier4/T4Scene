@@ -17,7 +17,6 @@ from xml.etree import ElementTree as ET
 if TYPE_CHECKING:
     from lanelet2.core import LaneletMap
 
-# Keep the established wire metadata key for custom-centerline direction.
 _CENTERLINE_INVERTED = "devkit:centerline_inverted"
 
 
@@ -131,15 +130,18 @@ def load_osm(payload: bytes) -> LaneletMap:
 
     centerlines = {}
     for relation in root.findall("relation"):
+        member = relation.find("member[@role='centerline']")
         direction = relation.find(f"tag[@k='{_CENTERLINE_INVERTED}']")
         if direction is None:
+            if member is not None:
+                raise ValueError("custom centerline requires direction")
             continue
-        member = relation.find("member[@role='centerline']")
-        if member is None or direction.attrib["v"] not in {"yes", "no"}:
+        value = direction.get("v")
+        if member is None or value not in {"yes", "no"}:
             raise ValueError("invalid custom centerline direction")
         centerlines[int(relation.attrib["id"])] = (
             int(member.attrib["ref"]),
-            direction.attrib["v"] == "yes",
+            value == "yes",
         )
         relation.remove(direction)
 

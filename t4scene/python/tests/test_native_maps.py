@@ -1,5 +1,8 @@
 """Using a shared native map in a Scene and transferring its resource once."""
 
+import hashlib
+from xml.etree import ElementTree
+
 import numpy as np
 import pytest
 
@@ -47,6 +50,22 @@ def test_loaded_map_shared_by_frames_and_restored_from_resource(encoding, native
     resource.data += b"x"
     with pytest.raises(ValueError, match="SHA-256"):
         receiver.register(resource)
+
+
+def test_osm_custom_centerline_requires_direction(native_road):
+    road = MapData(native_road, scope="full", has_elevation=True)
+    resource = MapResourceStore().export_map(road)
+    osm = ElementTree.fromstring(resource.data)
+    relation = osm.find("relation[@id='20']")
+    assert relation is not None
+    direction = relation.find("tag[@k='devkit:centerline_inverted']")
+    assert direction is not None
+    relation.remove(direction)
+    resource.data = ElementTree.tostring(osm)
+    resource.sha256 = hashlib.sha256(b"lanelet2-osm\0local-meters\0" + resource.data).hexdigest()
+
+    with pytest.raises(ValueError, match="custom centerline requires direction"):
+        MapResourceStore().register(resource)
 
 
 @pytest.mark.parametrize("encoding", ["lanelet2_osm", "simple_lanelet2_snapshot"])

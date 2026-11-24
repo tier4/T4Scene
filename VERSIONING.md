@@ -26,7 +26,8 @@ to migrate them.
 
 ## Changelog
 
-Record user-facing changes under [Unreleased](CHANGELOG.md#unreleased).
+Record upcoming user-facing changes under an `Unreleased` heading in the
+[changelog](CHANGELOG.md).
 Describe any migration a caller needs to perform.
 
 ## Prepare a release
@@ -34,8 +35,7 @@ Describe any migration a caller needs to perform.
 1. Set the release version in [pyproject.toml](pyproject.toml) and both
    package manifests, [`t4scene`](t4scene/package.xml) and
    [`t4scene_generation`](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/package.xml). Move the release
-   entries under a heading with the version and date (`YYYY-MM-DD`). Keep
-   `Unreleased` at the top of the changelog. Run
+   entries under a heading with the version and date (`YYYY-MM-DD`). Run
    `python .github/scripts/check_versions.py vX.Y.Z` to confirm that the
    three manifests name the release.
 2. Build from a clean checkout of the release commit on `main`. Set up the

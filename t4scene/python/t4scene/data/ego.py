@@ -147,7 +147,7 @@ class EgoStatus:
 
     @property
     def angular_velocity(self) -> Array | None:
-        """Compatibility view in vehicle axes; canonical storage is Scene-axis."""
+        """Angular velocity in vehicle axes, derived from the Scene-axis vector."""
         return rotate_vector(self.angular_velocity_3d, self.ego_pose_3d, inverse=True)
 
     @property
@@ -245,7 +245,7 @@ class EgoSequence:
 
     @property
     def angular_velocities(self) -> Array | None:
-        """Compatibility view in vehicle axes."""
+        """Angular velocities in vehicle axes for each observation."""
         return rotate_vector(self.angular_velocities_3d, self.poses_3d, inverse=True)
 
     @property

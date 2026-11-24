@@ -290,7 +290,7 @@ class T4Scene:
 
     @property
     def frames(self) -> list[T4Frame]:
-        """History/current views for existing consumers; no Frames are stored."""
+        """Return the history and current frames in time order."""
         return [self.frame_at(i) for i in range(integer_index(self.current_index) + 1)]
 
     @property
