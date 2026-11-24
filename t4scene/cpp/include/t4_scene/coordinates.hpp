@@ -65,7 +65,7 @@ struct Rotation {
   }
 };
 
-enum class Geometry { point, vector, pose, flat_pose, quaternion, heading };
+enum class Geometry { point, vector, pose, quaternion, heading };
 
 struct PlanarChange {
   double yaw;
@@ -126,9 +126,6 @@ struct PlanarChange {
         Rotation{half_rotation.c, -half_rotation.s}.apply(in, out, mask, i + 2,
                                                           i + 3);
         break;
-      case Geometry::flat_pose:
-        rotation.apply(in, out, mask, i + 2, i + 3);
-        [[fallthrough]];
       case Geometry::point:
         rotation.apply(in, out, mask, i, i + 1, to_new[3], to_new[7]);
         break;
@@ -176,7 +173,6 @@ T4Scene::reanchor(std::optional<Vector3> origin,
   using namespace coordinate_detail;
   if (ego)
     scene_detail::check_columns(*ego, size());
-  scene_detail::check_column(goal_poses, size(), {4});
   scene_detail::check_column(goal_poses_3d, size(), {4, 4});
   if (!origin) {
     if (!ego || !ego->poses_3d ||
@@ -207,7 +203,6 @@ T4Scene::reanchor(std::optional<Vector3> origin,
     change.objects(groups.cylinders);
     change.objects(groups.polygons);
   }
-  change.transform(out.goal_poses, Geometry::flat_pose);
   change.transform(out.goal_poses_3d, Geometry::pose);
   if (global_origin) {
     const auto m = compose(planar_matrix(*global_origin), change.to_old);

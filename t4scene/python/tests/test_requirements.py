@@ -22,7 +22,7 @@ def test_declaration_snapshots_fields_and_prefers_required_reads():
     "kwargs",
     [
         {"fields": {"routes"}},
-        {"optional_fields": {"goal_poses"}},
+        {"optional_fields": {"goal_poses_3d"}},
         {"history_frames": -1},
         {"future_frames": -1},
         {"history_frames": True},
@@ -51,12 +51,11 @@ def test_reference_rows_exclude_current_and_are_independent_of_observations():
         SceneRequirements().validate(scene)
 
 
-def test_goal_accepts_either_representation_even_when_masked():
+def test_goal_accepts_a_masked_column():
     scene = T4Scene(SceneMetadata("goal"), np.array([10]), current_index=0)
     req = SceneRequirements(fields={"goal"})
-    for member, shape in [("goal_poses", (1, 4)), ("goal_poses_3d", (1, 4, 4))]:
-        setattr(scene, member, np.ma.masked_all(shape))
-        req.validate(scene)
-        setattr(scene, member, None)
+    scene.goal_poses_3d = np.ma.masked_all((1, 4, 4))
+    req.validate(scene)
+    scene.goal_poses_3d = None
     with pytest.raises(ValueError, match="missing Scene fields: goal, route"):
         SceneRequirements(fields={"goal", "route"}).validate(scene)

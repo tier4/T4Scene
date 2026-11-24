@@ -101,22 +101,20 @@ def test_pack_preserves_missing_ego_and_sensor_references():
 
 
 def test_time_varying_goals_survive_frame_roundtrip():
-    first_goal = np.array([1.0, 2.0, 1.0, 0.0])
-    future_goal = np.array([3.0, 4.0, 0.0, 1.0])
-    future_goal_3d = np.eye(4)
-    future_goal_3d[:3, 3] = [3.0, 4.0, 5.0]
+    first_goal = np.eye(4)
+    first_goal[:3, 3] = [1.0, 2.0, 0.0]
+    future_goal = np.eye(4)
+    future_goal[:3, 3] = [3.0, 4.0, 5.0]
     scene = T4Scene.from_frames(
         SceneMetadata("route-update"),
-        [T4Frame(0, 10, goal_pose=first_goal)],
-        [T4Frame(1, 20), T4Frame(2, 30, goal_pose=future_goal, goal_pose_3d=future_goal_3d)],
+        [T4Frame(0, 10, goal_pose_3d=first_goal)],
+        [T4Frame(1, 20), T4Frame(2, 30, goal_pose_3d=future_goal)],
     )
     scene.validate()
-    np.testing.assert_array_equal(scene.goal_pose, first_goal)
-    assert scene.goal_pose_3d is None
-    assert scene.frame_at(1).goal_pose is None
-    np.testing.assert_array_equal(scene.frame_at(2).goal_pose, future_goal)
-    np.testing.assert_array_equal(scene.frame_at(2).goal_pose_3d, future_goal_3d)
-    assert np.shares_memory(scene.frame_at(2).goal_pose, scene.goal_poses)
+    np.testing.assert_array_equal(scene.goal_pose_3d, first_goal)
+    assert scene.frame_at(1).goal_pose_3d is None
+    np.testing.assert_array_equal(scene.frame_at(2).goal_pose_3d, future_goal)
+    assert np.shares_memory(scene.frame_at(2).goal_pose_3d, scene.goal_poses_3d)
 
 
 @pytest.mark.parametrize(

@@ -110,8 +110,9 @@ configuration.
 
 After editing public records, call `scene.validate()` once before iterating.
 `frame_at` and `slice_time` check the ranges they access. An entirely masked
-ego or goal row yields `std::nullopt` on the frame. A window carries only its
-selected routes and omits the route table when every selection is missing.
+ego or goal row yields `std::nullopt` on the frame. A known goal is available
+as the 4×4 transform `frame.goal_pose_3d`. A window carries only its selected
+routes and omits the route table when every selection is missing.
 
 **Ownership.** Frame and slice array handles retain their underlying storage.
 Call `clone()` before editing shared array values independently. A missing

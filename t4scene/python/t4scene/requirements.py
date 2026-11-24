@@ -7,17 +7,17 @@ from .data.scene import T4Scene
 from .data.timestamps import validate_current_index
 
 
-# Public read names may refer to multiple representations of one block.
+# Public read names map to Scene members.
 _FIELD_MEMBERS = {
-    "ego": ("ego",),
-    "annotations": ("annotations",),
-    "map": ("map",),
-    "route": ("routes",),
-    "traffic_lights": ("traffic_lights",),
-    "cameras": ("cameras",),
-    "lidar": ("lidar",),
-    "goal": ("goal_poses", "goal_poses_3d"),
-    "model_data": ("model_data",),
+    "ego": "ego",
+    "annotations": "annotations",
+    "map": "map",
+    "route": "routes",
+    "traffic_lights": "traffic_lights",
+    "cameras": "cameras",
+    "lidar": "lidar",
+    "goal": "goal_poses_3d",
+    "model_data": "model_data",
 }
 
 
@@ -60,9 +60,7 @@ class SceneRequirements:
                 f"future {future}/{self.future_frames} (available/required)"
             )
         missing = sorted(
-            name
-            for name in self.fields
-            if all(getattr(scene, member) is None for member in _FIELD_MEMBERS[name])
+            name for name in self.fields if getattr(scene, _FIELD_MEMBERS[name]) is None
         )
         if missing:
             noun = "field" if len(missing) == 1 else "fields"

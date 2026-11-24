@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .array_ops import Array, validate_origin, validate_shape, validate_snapshot, validate_transform
+from .array_ops import Array, validate_origin, validate_snapshot, validate_transform
 from .camera import Cameras
 from .ego import EgoStatus
 from .lidar import Lidar
@@ -32,7 +32,6 @@ class T4Frame:
     cameras: Cameras | None = None  # Named camera payloads with individual calibration/timestamps.
     lidar: Lidar | None = None  # Point-cloud payload with its own calibration/timestamp.
     global_origin: Array | None = None  # [4] world x/y/cos(yaw)/sin(yaw); None means unregistered.
-    goal_pose: Array | None = None  # [4]: local x/y/cos(yaw)/sin(yaw)
     model_data: ModelData | None = (
         None  # Optional source-specific prepared tensors; model adapters opt in.
     )
@@ -47,7 +46,6 @@ class T4Frame:
         as_int64(self.timestamp_ns, "timestamp_ns")
         validate_origin(self.global_origin)
         validate_transform(self.global_origin_3d, "global_origin_3d")
-        validate_shape(self.goal_pose, (4,), "goal_pose")
         validate_transform(self.goal_pose_3d, "goal_pose_3d")
         for value in (
             self.ego_status,

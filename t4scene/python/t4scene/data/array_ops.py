@@ -54,20 +54,6 @@ def validate_origin(value: Array | None) -> None:
             raise ValueError("global_origin must contain a unit cos/sin heading")
 
 
-def validate_planar_goal_poses(value: Array | None) -> None:
-    if value is None:
-        return
-    values = np.asarray(value)
-    known = ~array_mask(value)
-    if values.dtype.kind not in "biuf" or not np.isfinite(values[known]).all():
-        raise ValueError("goal_poses must contain finite numeric values or masks")
-    with np.errstate(over="ignore"):
-        headings = values[known[:, 2:].all(axis=1), 2:].astype(np.float64, copy=False)
-        lengths = np.hypot(headings[:, 0], headings[:, 1])
-    if not np.isclose(lengths, 1.0, rtol=1e-5, atol=1e-8).all():
-        raise ValueError("goal_poses must contain unit cos/sin headings where known")
-
-
 def rigid_rotation_for_validation(rotation, name):
     if rotation.dtype.kind not in "biuf":
         raise ValueError(f"{name} must contain real numeric values")

@@ -157,15 +157,15 @@ def test_packing_unavailable_polygon_footprints_retains_empty_geometry():
 
 
 def test_window_owns_its_write_protection(packed_scene):
-    parent = np.ma.array(np.ones((5, 4)), mask=False)
-    packed_scene.goal_poses = parent
-    view = packed_scene.slice_time(2, 4).goal_poses
+    parent = np.ma.array(np.repeat(np.eye(4)[None], 5, axis=0), mask=False)
+    packed_scene.goal_poses_3d = parent
+    view = packed_scene.slice_time(2, 4).goal_poses_3d
     with pytest.raises(ValueError):
-        view[0, 0] = 10
+        view[0, 0, 3] = 10
     with pytest.raises(ValueError):
-        view.mask[0, 0] = True
-    parent[2, 0] = 2
-    assert view[0, 0] == 2
+        view.mask[0, 0, 3] = True
+    parent[2, 0, 3] = 2
+    assert view[0, 0, 3] == 2
 
 
 def test_validate_edited_index_and_interval(packed_scene):

@@ -53,8 +53,6 @@ After editing public fields, call `scene.validate()` before selecting frames
 or slices. An entirely masked goal or ego vector becomes `None` on a frame.
 A partly known vector retains its component mask. A window keeps only routes
 selected by its rows and omits routes if all are missing.
-Known planar goal components must be finite. When both heading components are
-known, the cosine and sine must have unit length together.
 NumPy time-column slices share storage and reject writes through the view.
 Treat shared sensor payloads and Torch views as read-only.
 
@@ -63,6 +61,10 @@ Treat shared sensor payloads and Torch views as read-only.
 start, excludes its stop, and must contain the current row. Observations keep
 their measurement times. An absent component is `None`. NumPy masks identify
 unavailable values within a present array.
+
+Read a frame's goal-to-Scene transform from `frame.goal_pose_3d`. For a planar
+view, pass a known matrix to `planar_pose()` from `t4scene.data.ego` to get
+`(x, y, yaw)`.
 
 When reading ego columns in bulk, apply `scene.ego.available` if present,
 including when reducing derived values such as `longitudinal_speeds`. Raw
@@ -90,7 +92,7 @@ inputs.validate(scene)
 
 Both sets accept `ego`, `annotations`, `map`, `route`, `traffic_lights`, `cameras`,
 `lidar`, `goal` and `model_data`. Required fields take precedence on overlap.
-`route` checks `scene.routes`. A `goal` can use either 2D or 3D poses.
+`route` checks `scene.routes`. `goal` checks `scene.goal_poses_3d`.
 The frame minima default to zero and exclude the current row.
 Missing required blocks or insufficient rows raise `ValueError`.
 A present block can contain masked values or empty observations. Consumers

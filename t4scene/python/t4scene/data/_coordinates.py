@@ -52,11 +52,6 @@ def _join(*parts):
     return cat(parts, axis=-1)
 
 
-def _transform_xy(values, transform, *, point):
-    xy = _linear(values[..., :2], transform[:2, :2])
-    return xy + transform[:2, 3] if point else xy
-
-
 def _planar_matrix(pose):
     x, y, c, s = pose
     zero = c * 0
@@ -188,21 +183,10 @@ class _PlanarChange:
         if values is None:
             return None
         values, transform = _paired(values, self.for_field(values).to_new)
-        xy = _transform_xy(values, transform, point=point)
+        xy = _linear(values[..., :2], transform[:2, :2])
+        if point:
+            xy = xy + transform[:2, 3]
         return _join(xy, values[..., 2:])
-
-    def planar_poses(self, values):
-        if values is None:
-            return None
-        # Half-precision sin/cos pairs can round outside the unit-heading tolerance.
-        values = _promote_half(values)
-        # Select a backend and dtype for the entire field. A mask confined to
-        # position or heading still requires a NumPy result for both halves.
-        values, transform = _paired(values, self.for_field(values).to_new)
-        return _join(
-            _transform_xy(values[..., :2], transform, point=True),
-            _transform_xy(values[..., 2:], transform, point=False),
-        )
 
     def poses(self, values):
         if values is None:
@@ -261,7 +245,6 @@ def reanchor(scene, origin, reanchor_model_data):
     if annotations is not None:
         groups = {name: change.objects(group) for name, group in annotations.values.iter_groups()}
         annotations = replace(annotations, values=replace(annotations.values, **groups))
-    goal = change.planar_poses(scene.goal_poses)
     reg = scene.global_origin
     if reg is not None:
         old, new = _paired(
@@ -279,7 +262,6 @@ def reanchor(scene, origin, reanchor_model_data):
         scene,
         ego=ego,
         annotations=annotations,
-        goal_poses=goal,
         goal_poses_3d=change.poses(scene.goal_poses_3d),
         global_origin=reg,
         global_origin_3d=reg3,

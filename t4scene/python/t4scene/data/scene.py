@@ -22,7 +22,6 @@ from .array_ops import (
     stack_optional,
     to_numpy,
     validate_origin,
-    validate_planar_goal_poses,
     validate_shape,
     validate_snapshot,
     validate_transform,
@@ -88,8 +87,7 @@ class T4Scene:
         None  # [4] world x/y/cos(yaw)/sin(yaw), shared by dynamic geometry.
     )
     global_origin_3d: Array | None = None  # [4,4] Scene-to-world rigid transform, translation in m.
-    goal_poses: Array | None = None  # [T,4]: x/y/cos(yaw)/sin(yaw)
-    goal_poses_3d: Array | None = None  # [T,4,4]
+    goal_poses_3d: Array | None = None  # [T,4,4]: goal-to-Scene transforms.
     model_data: ModelData | None = (
         None  # Optional current-window source payload; not generic evaluator input.
     )
@@ -255,7 +253,6 @@ class T4Scene:
             routes=routes,
             cameras=cut(self.cameras),
             lidar=cut(self.lidar),
-            goal_poses=cut(self.goal_poses),
             goal_poses_3d=cut(self.goal_poses_3d),
         )
 
@@ -274,14 +271,9 @@ class T4Scene:
             lidar=None if self.lidar is None else self.lidar[index],
             global_origin=self.global_origin,
             global_origin_3d=self.global_origin_3d,
-            goal_pose=optional_row(self.goal_poses, index),
             goal_pose_3d=optional_row(self.goal_poses_3d, index),
             model_data=self.model_data if index == self.current_index else None,
         )
-
-    @property
-    def goal_pose(self) -> Array | None:
-        return optional_row(self.goal_poses, self.current_index)
 
     @property
     def goal_pose_3d(self) -> Array | None:
@@ -383,7 +375,6 @@ class T4Scene:
             lidar=sequence("lidar"),
             global_origin=current.global_origin,
             global_origin_3d=current.global_origin_3d,
-            goal_poses=stack_optional([frame.goal_pose for frame in frames], (4,)),
             goal_poses_3d=stack_optional([frame.goal_pose_3d for frame in frames], (4, 4)),
             model_data=model_data if model_data is not None else current.model_data,
         )
@@ -405,8 +396,6 @@ class T4Scene:
                 raise ValueError("frame_indices must fit in int64")
         validate_origin(self.global_origin)
         validate_transform(self.global_origin_3d, "global_origin_3d")
-        validate_shape(self.goal_poses, (count, 4), "goal_poses")
-        validate_planar_goal_poses(self.goal_poses)
         validate_shape(self.goal_poses_3d, (count, 4, 4), "goal_poses_3d")
         validate_transforms(self.goal_poses_3d, "goal_poses_3d")
         if self.ego is not None:

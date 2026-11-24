@@ -73,7 +73,6 @@ SPECS = {
     "T4Scene": {
         "timestamps_ns": _spec(_I64, (None,), allow_mask=False),
         "frame_indices": _spec(_I64, (None,), allow_mask=False),
-        "goal_poses": _spec(_F64, (None, 4)),
         "goal_poses_3d": _spec(_F64, (None, 4, 4)),
     },
     "EgoSequence": {

@@ -93,29 +93,32 @@ def test_tensor_geometry_keeps_device_and_gradient():
     assert yaw.grad is not None
 
 
-@pytest.mark.parametrize("mask", [[True, True, False, False], [False, False, True, True]])
 @pytest.mark.parametrize("use_ego_pose", [False, True])
-def test_fixed_tensor_origin_preserves_partially_masked_goal(mask, use_ego_pose):
+def test_fixed_tensor_origin_preserves_missing_goal_rows(use_ego_pose):
     torch = pytest.importorskip("torch")
     x, y, yaw = 1.0, 2.0, 0.5
     c, s = np.cos(yaw), np.sin(yaw)
     pose = torch.tensor([[[c, -s, 0, x], [s, c, 0, y], [0, 0, 1, 0], [0, 0, 0, 1]]])
-    original = np.ma.array([[10.0, 5.0, 1.0, 0.0]], mask=[mask])
+    original = np.eye(4)
+    original[:3, 3] = [10.0, 5.0, 2.0]
+    goals = np.ma.array(np.stack((original, np.eye(4))), mask=False)
+    goals[1] = np.ma.masked
     scene = T4Scene(
         SceneMetadata("masked-goal"),
-        np.array([0]),
+        np.array([0, 10]),
         0,
-        ego=EgoSequence(poses_3d=pose),
-        goal_poses=original,
+        ego=EgoSequence(poses_3d=pose.repeat(2, 1, 1)),
+        goal_poses_3d=goals,
     )
     anchor = None if use_ego_pose else torch.tensor([x, y, yaw], dtype=torch.float64)
     local = scene.reanchor(anchor)
-    goal = local.goal_poses
-    assert np.ma.isMaskedArray(goal)
-    np.testing.assert_array_equal(goal.mask, [mask])
-    expected = np.array([9 * c + 3 * s, -9 * s + 3 * c, c, -s])
-    np.testing.assert_allclose(goal.compressed(), expected[np.logical_not(mask)], atol=1e-12)
-    np.testing.assert_array_equal(original.data, [[10.0, 5.0, 1.0, 0.0]])
+    expected = np.array(
+        [[c, s, 0, 9 * c + 3 * s], [-s, c, 0, -9 * s + 3 * c], [0, 0, 1, 2], [0, 0, 0, 1]]
+    )
+    np.testing.assert_allclose(local.goal_pose_3d, expected, atol=1e-12)
+    assert local.frame_at(1).goal_pose_3d is None
+    np.testing.assert_array_equal(local.goal_poses_3d.mask, goals.mask)
+    np.testing.assert_array_equal(goals[0], original)
     local.validate()
 
 
@@ -125,7 +128,7 @@ def test_differentiable_origin_cannot_drop_a_goal_mask():
         SceneMetadata("masked-goal"),
         np.array([0]),
         0,
-        goal_poses=np.ma.array([[1.0, 2.0, 0.0, 0.0]], mask=[[False, False, True, True]]),
+        goal_poses_3d=np.ma.masked_all((1, 4, 4)),
     )
     with pytest.raises(ValueError, match="requires a fixed origin"):
         scene.reanchor(torch.zeros(3, requires_grad=True))
@@ -138,22 +141,24 @@ def test_numpy_float64_fields_keep_precision_with_float32_tensor_origin(device):
         pytest.skip("CUDA unavailable")
 
     points = np.array([[86123.456789, 42000.123456, 1.0]], dtype=np.float64)
+    goals = np.eye(4)[None]
+    goals[0, :3, 3] = points[0]
     scene = T4Scene(
         SceneMetadata("mixed-precision"),
         np.array([0]),
         0,
         annotations=AnnotationSequence.from_frames([Annotations(boxes=BoxAnnotations(points))]),
-        goal_poses=np.array([[86123.456789, 42000.123456, 1.0, 0.0]], dtype=np.float64),
+        goal_poses_3d=goals,
         global_origin=np.array([0.0, 0.0, 1.0, 0.0], dtype=np.float64),
     )
     coordinates = (86100.0, 42000.0, 0.375)
     reference = scene.reanchor(coordinates)
     origin = torch.tensor(coordinates, device=device, dtype=torch.float32, requires_grad=True)
     result = scene.reanchor(origin)
-    outputs = result.annotations.values.boxes.positions, result.goal_poses, result.global_origin
+    outputs = result.annotations.values.boxes.positions, result.goal_poses_3d, result.global_origin
     expected = (
         reference.annotations.values.boxes.positions,
-        reference.goal_poses,
+        reference.goal_poses_3d,
         reference.global_origin,
     )
     for actual, array in zip(outputs, expected, strict=True):
@@ -171,7 +176,8 @@ def test_reanchor_model_data_uses_the_float64_geometry_transform(backend):
     origin = np.array([10_000_000, 10_000_000, 0.7], dtype=np.float32)
     c, s = np.cos(float(origin[2])), np.sin(float(origin[2]))
     point = np.array([10_000_010, 10_000_010, 0, 1], dtype=np.float64)
-    goal = np.array([[*point[:2], 1, 0]], dtype=np.float64)
+    goal = np.eye(4)[None]
+    goal[0, :, 3] = point
     if backend == "torch":
         torch = pytest.importorskip("torch")
         origin = torch.tensor(origin, requires_grad=True)
@@ -182,7 +188,7 @@ def test_reanchor_model_data_uses_the_float64_geometry_transform(backend):
         SceneMetadata("model-transform"),
         np.array([0]),
         0,
-        goal_poses=goal,
+        goal_poses_3d=goal,
         model_data={"point": point},
     )
 
@@ -190,7 +196,7 @@ def test_reanchor_model_data_uses_the_float64_geometry_transform(backend):
         return {"point": old_to_new @ payload["point"]}
 
     local = scene.reanchor(origin, reanchor_model_data=transform)
-    goal_xy = local.goal_poses[0, :2]
+    goal_xy = local.goal_pose_3d[:2, 3]
     model_xy = local.model_data["point"][:2]
     if backend == "torch":
         assert model_xy.dtype == torch.float64 and model_xy.device == origin.device
@@ -260,28 +266,17 @@ def test_map_displacement_between_adjacent_wide_integer_origins(backend, x):
     assert map_to_scene(scene)[0, 3] == -1
 
 
-def test_reanchor_half_precision_numpy_goal_preserves_masks_and_unit_heading():
-    goals = np.ma.array(
-        [[2.0, 3.0, 1.0, 0.0]], dtype=np.float16, mask=[[True, False, False, False]]
-    )
-    scene = T4Scene(SceneMetadata("half"), np.array([0]), 0, goal_poses=goals)
-    local = scene.reanchor(np.array([0, 0, 0.7], dtype=np.float16))
-    local.validate()
-    assert local.goal_poses.dtype in (np.float32, np.float64)
-    np.testing.assert_array_equal(local.goal_poses.mask, [[True, True, False, False]])
-    np.testing.assert_allclose(np.hypot(*local.goal_poses[0, 2:]), 1.0, atol=1e-6)
-
-
 @pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
-def test_reanchor_half_precision_tensor_goal_is_valid_and_differentiable(dtype):
+def test_reanchor_goal_with_half_precision_origin_is_differentiable(dtype):
     torch = pytest.importorskip("torch")
-    options = {"dtype": getattr(torch, dtype), "requires_grad": True}
-    goals = torch.tensor([[2.0, 3.0, 1.0, 0.0]], **options)
-    origin = torch.tensor([0.0, 0.0, 0.7], **options)
-    scene = T4Scene(SceneMetadata("half"), np.array([0]), 0, goal_poses=goals)
+    goals = torch.eye(4, dtype=torch.float64)[None]
+    goals[0, :2, 3] = torch.tensor([2.0, 3.0])
+    goals.requires_grad_()
+    origin = torch.tensor([0.0, 0.0, 0.7], dtype=getattr(torch, dtype), requires_grad=True)
+    scene = T4Scene(SceneMetadata("half"), np.array([0]), 0, goal_poses_3d=goals)
     local = scene.reanchor(origin)
     local.validate()
-    assert local.goal_poses.dtype == torch.float32
-    assert local.goal_poses.device == goals.device
-    local.goal_poses[0, 3].backward()
-    assert origin.grad[2].abs() > 0 and goals.grad[0, 2].abs() > 0
+    assert local.goal_poses_3d.dtype == goals.dtype
+    assert local.goal_poses_3d.device == goals.device
+    local.goal_pose_3d[0, 3].backward()
+    assert origin.grad[2].abs() > 0 and goals.grad[0, 1, 3].abs() > 0
