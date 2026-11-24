@@ -16,13 +16,17 @@ else:
 from .array_ops import (
     Array,
     array_mask,
+    geometry_array,
+    geometry_pair,
     is_tensor,
-    rigid_rotation_for_validation,
     optional_row,
+    rigid_rotation_for_validation,
+    rotate_components,
     stack_optional,
     to_numpy,
     validate_shape,
     validate_snapshot,
+    world_geometry,
 )
 from .timestamps import validate_timestamp
 
@@ -318,7 +322,10 @@ def planar_vector_3d(value):
         raise ValueError(
             "planar lifting requires NumPy component masks; construct explicit 3D tensors"
         )
-    result = np.ma.masked_all((*value.shape[:-1], 3), dtype=np.asarray(value).dtype)
+    value = np.asanyarray(value)
+    if value.shape[-1:] != (2,):
+        raise ValueError("planar vectors require two components (x, y)")
+    result = np.ma.masked_all((*value.shape[:-1], 3), dtype=value.dtype)
     result[..., :2] = value
     return result
 
@@ -332,10 +339,13 @@ def planar_pose_3d(value):
             "planar lifting requires NumPy component masks; construct explicit 3D tensors"
         )
     value = np.ma.asarray(value)
+    if value.shape[-1:] != (3,):
+        raise ValueError("planar poses require three components (x, y, yaw)")
     if value.dtype.kind in "iu" and any(int(x) != float(x) for x in value.compressed()):
         raise ValueError("planar coordinates cannot be converted to float64 without loss")
     result = np.ma.array(np.broadcast_to(np.eye(4), (*value.shape[:-1], 4, 4)).copy(), mask=False)
-    c, s = np.ma.cos(value[..., 2]), np.ma.sin(value[..., 2])
+    yaw = world_geometry(value[..., 2])
+    c, s = np.ma.cos(yaw), np.ma.sin(yaw)
     result[..., 0, 0], result[..., 1, 1] = c, c
     result[..., 1, 0], result[..., 0, 1] = s, -s
     mask = np.ma.getmaskarray(result)
@@ -347,8 +357,10 @@ def planar_pose_3d(value):
 
 
 def planar_pose(value):
+    """Project a rigid transform to (x, y, yaw in radians)."""
     if value is None:
         return None
+    value = geometry_array(value)
     if is_tensor(value):
         return torch.stack(
             (value[..., 0, 3], value[..., 1, 3], torch.atan2(value[..., 1, 0], value[..., 0, 0])),
@@ -371,34 +383,12 @@ def rotate_vector(vector, pose, *, inverse=False):
     """
     if vector is None or pose is None:
         return None
-    rotation = pose[..., :3, :3]
-    if is_tensor(vector) or is_tensor(pose):
-        if any(np.ma.isMaskedArray(v) and array_mask(v).any() for v in (vector, rotation)):
-            # Preserve component masks in recorded mixed-backend observations.
-            # to_numpy refuses an implicit detach of a live differentiable input.
-            vector = to_numpy(vector, copy_arrays=False)
-            rotation = to_numpy(rotation, copy_arrays=False)
-        else:
-            tensor = vector if is_tensor(vector) else pose
-            vector = torch.as_tensor(
-                vector.data if np.ma.isMaskedArray(vector) else vector, device=tensor.device
-            )
-            rotation = torch.as_tensor(
-                rotation.data if np.ma.isMaskedArray(rotation) else rotation, device=tensor.device
-            )
-            dtype = torch.promote_types(vector.dtype, rotation.dtype)
-            vector, rotation = vector.to(dtype=dtype), rotation.to(dtype=dtype)
-            if inverse:
-                rotation = rotation.transpose(-2, -1)
-            return torch.einsum("...ij,...j->...i", rotation, vector)
-    vector, rotation = np.ma.asarray(vector), np.ma.asarray(rotation)
+    vector, rotation = geometry_pair(
+        geometry_array(vector), geometry_array(pose[..., :3, :3]), promote=True
+    )
     if inverse:
-        rotation = np.swapaxes(rotation, -1, -2)
-    r = rotation.filled(0)
-    result = np.einsum("...ij,...j->...i", r, vector.filled(0))
-    missing = (np.abs(r) > 1e-12) & np.ma.getmaskarray(vector)[..., None, :]
-    mask = missing.any(axis=-1) | np.ma.getmaskarray(rotation).any(axis=(-2, -1))[..., None]
-    return np.ma.array(result, mask=mask)
+        rotation = rotation.swapaxes(-2, -1)
+    return rotate_components(vector if is_tensor(vector) else np.ma.asarray(vector), rotation)
 
 
 def _validate_poses(value):

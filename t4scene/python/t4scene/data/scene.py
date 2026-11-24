@@ -27,7 +27,7 @@ from .array_ops import (
     validate_transforms,
 )
 from .camera import Cameras
-from .ego import EgoSequence
+from .ego import EgoSequence, planar_pose
 from .frame import T4Frame
 from .lidar import Lidar
 from .map import MapData, MapReference
@@ -93,10 +93,8 @@ class T4Scene:
 
     @property
     def global_origin(self) -> Array | None:
-        """Derive the planar world origin as [x, y, cos(yaw), sin(yaw)]."""
-        from ._coordinates import _planar_registration
-
-        return _planar_registration(self.global_origin_3d)
+        """Derive the planar world origin as (x, y, yaw in radians)."""
+        return planar_pose(self.global_origin_3d)
 
     def to_proto(
         self, *, map_resources: MapResourceStore | None = None, validate: bool = True

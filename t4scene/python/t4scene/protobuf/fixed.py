@@ -4,7 +4,6 @@ import numpy as np
 
 _VECTOR3 = ("x", "y", "z")
 _MATRIX3X3 = tuple(f"m{row}{column}" for row in range(3) for column in range(3))
-_POSE2D = ("x", "y", "cos_yaw", "sin_yaw")
 _BOTTOM_ROW = np.array([0.0, 0.0, 0.0, 1.0])
 
 
@@ -66,6 +65,21 @@ def _get(message, names, shape):
     return values
 
 
+def _write_planar(value, target, name):
+    x, y, yaw = _known(value, (3,), name)
+    target.x, target.y = x, y
+    target.cos_yaw, target.sin_yaw = np.cos(yaw), np.sin(yaw)
+
+
+def _read_planar(message, name):
+    c, s = message.cos_yaw, message.sin_yaw
+    if not np.isclose(c * c + s * s, 1.0):
+        raise ValueError(f"{name} requires a unit heading")
+    pose = np.array([message.x, message.y, np.arctan2(s, c)])
+    pose.flags.writeable = False
+    return pose
+
+
 def _write_rigid(value, target, name):
     data = _known(value, (4, 4), name)
     if not np.allclose(data[3], _BOTTOM_ROW):
@@ -95,9 +109,6 @@ FIXED = {
         lambda value, target, name: _set(target, _MATRIX3X3, _known(value, (3, 3), name)),
         lambda message, name: _get(message, _MATRIX3X3, (3, 3)),
     ),
-    "Pose2D": (
-        lambda value, target, name: _set(target, _POSE2D, _known(value, (4,), name)),
-        lambda message, name: _get(message, _POSE2D, (4,)),
-    ),
+    "Pose2D": (_write_planar, _read_planar),
     "RigidTransform3D": (_write_rigid, _read_rigid),
 }

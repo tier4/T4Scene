@@ -17,7 +17,7 @@ namespace t4scene {
 // homogeneous bottom row; coordinates and units follow the shared schema.
 using Vector3 = std::array<double, 3>;
 using Matrix3x3 = std::array<double, 9>;
-using Pose2D = std::array<double, 4>;
+using Pose2D = std::array<double, 3>; // x and y in metres, yaw in radians.
 using Transform3D = std::array<double, 16>;
 enum class MapScope { Unspecified, Full, Local };
 using ModelDataValue = std::variant<NumericArray, std::string>;
@@ -289,7 +289,7 @@ struct T4Scene {
   T4Scene slice_time(std::size_t start, std::size_t stop,
                      const SliceModelData &slice_model_data) const;
   // Planar origin (x, y, yaw) in the old Scene axes; omitted uses current ego.
-  T4Scene reanchor(std::optional<Vector3> origin = std::nullopt,
+  T4Scene reanchor(std::optional<Pose2D> origin = std::nullopt,
                    const ReanchorModelData &reanchor_model_data = {}) const;
   T4Frame frame_at(std::size_t index) const;
   T4Frame current_frame() const;

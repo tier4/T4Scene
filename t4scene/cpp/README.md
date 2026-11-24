@@ -102,7 +102,7 @@ configuration.
 | I want to… | Use |
 | --- | --- |
 | Read a frame or keep a time window | Include `<t4_scene/scene.hpp>`. Use `scene.frame_at(i)` or `scene.slice_time(start, stop)`. The half-open interval must retain the current row. |
-| Work in ego or local coordinates | `scene.reanchor()` uses the current ego pose when available. Supply `scene.reanchor(t4scene::Vector3{x, y, yaw})` for an explicit origin in metres and radians. The result retains the same timestamps and current row. |
+| Work in ego or local coordinates | `scene.reanchor()` uses the current ego pose when available. Supply `scene.reanchor(t4scene::Pose2D{x, y, yaw})` for an explicit origin in metres and radians. The result retains the same timestamps and current row. |
 | Align map geometry, find a lane's lights, or send maps between workers | Follow the [C++ map guide](maps.md) for the headers, encoding choice and resource lifetime. |
 | Validate Scene data | Call `scene.validate()` for structural checks. Use [consumer requirements](#declare-the-scene-inputs-a-consumer-needs) for required blocks and frame counts. |
 | Work with xtensor | Include `<t4_scene/xtensor.hpp>` in a consumer with xtensor installed. See [borrowing, copying and adapting arrays](tests/xtensor_test.cpp). |

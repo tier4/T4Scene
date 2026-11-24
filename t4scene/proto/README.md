@@ -68,7 +68,9 @@ The optional Scene-to-world transform `global_origin_3d` stores a 3×3
 rotation and a 3D translation. Each row of `goal_poses_3d` stores a
 4×4 goal-to-Scene transform or is fully masked if the goal is unavailable.
 A flat source can encode either transform with translation `(x, y, 0)`
-and a rotation about the z axis.
+and a rotation about the z axis. A planar map origin uses the `Pose2D`
+fields `x`, `y`, `cos_yaw` and `sin_yaw` on the wire. Both SDKs expose
+`(x, y, yaw)` and recover the angle with `atan2(sin_yaw, cos_yaw)`.
 
 ## Box and cylinder dimensions
 

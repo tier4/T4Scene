@@ -28,7 +28,7 @@ def test_scene_serialization_preserves_unknown_dimensions_and_category():
 
 def test_construction_shares_arrays_and_static_map_across_frames():
     map_data = MapReference(
-        "a" * 64, scope="full", has_elevation=True, global_origin=np.array([0, 0, 1, 0])
+        "a" * 64, scope="full", has_elevation=True, global_origin=np.array([0, 0, 0])
     )
     frames = [T4Frame(i, i * 100000, map=map_data) for i in range(3)]
     scene = T4Scene.from_frames(SceneMetadata("sample"), frames)

@@ -13,7 +13,7 @@ def test_space_change_preserves_time_and_shared_map(packed_scene):
         [[0.0, -1.0, 0.0, 20.0], [1.0, 0.0, 0.0, 30.0], [0, 0, 1, 0], [0, 0, 0, 1]]
     )
     scene.map = MapReference(
-        "a" * 64, scope="full", has_elevation=True, global_origin=np.array([20.0, 33.0, 0.0, 1.0])
+        "a" * 64, scope="full", has_elevation=True, global_origin=np.array([20.0, 33.0, np.pi / 2])
     )
     old_map = map_to_scene(scene)
     np.testing.assert_allclose(old_map[:3, 3], [3, 0, 0])
@@ -256,13 +256,17 @@ def test_differentiable_origin_cannot_drop_a_goal_mask():
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
-def test_numpy_float64_fields_keep_precision_with_float32_tensor_origin(device):
+@pytest.mark.parametrize(
+    "field_dtype, anchor_dtype",
+    [(np.float64, "float32"), (np.float32, "float64"), (np.float32, "float32")],
+)
+def test_numpy_fields_keep_precision_with_tensor_origin(device, field_dtype, anchor_dtype):
     torch = pytest.importorskip("torch")
     if device == "cuda" and not torch.cuda.is_available():
         pytest.skip("CUDA unavailable")
 
-    points = np.array([[86123.456789, 42000.123456, 1.0]], dtype=np.float64)
-    goals = np.eye(4)[None]
+    points = np.array([[86123.456789, 4_500_000, 1.0]], dtype=field_dtype)
+    goals = np.eye(4, dtype=field_dtype)[None]
     goals[0, :3, 3] = points[0]
     scene = T4Scene(
         SceneMetadata("mixed-precision"),
@@ -272,9 +276,11 @@ def test_numpy_float64_fields_keep_precision_with_float32_tensor_origin(device):
         goal_poses_3d=goals,
         global_origin_3d=np.eye(4),
     )
-    coordinates = (86100.0, 42000.0, 0.375)
+    coordinates = (86100.0, 0.25, 0.375)
     reference = scene.reanchor(coordinates)
-    origin = torch.tensor(coordinates, device=device, dtype=torch.float32, requires_grad=True)
+    origin = torch.tensor(
+        coordinates, device=device, dtype=getattr(torch, anchor_dtype), requires_grad=True
+    )
     result = scene.reanchor(origin)
     outputs = (
         result.annotations.values.boxes.positions,
@@ -288,10 +294,17 @@ def test_numpy_float64_fields_keep_precision_with_float32_tensor_origin(device):
         reference.global_origin_3d,
         reference.global_origin,
     )
-    for actual, array in zip(outputs, expected, strict=True):
-        assert actual.dtype == torch.float64
-        assert actual.device == origin.device and actual.requires_grad
-        np.testing.assert_allclose(actual.detach().cpu(), array, rtol=0, atol=5e-11)
+    local_dtype = torch.from_numpy(
+        np.empty((), dtype=np.result_type(field_dtype, anchor_dtype))
+    ).dtype
+    for actual, array, dtype in zip(
+        outputs, expected, (local_dtype, local_dtype, torch.float64, torch.float64), strict=True
+    ):
+        assert actual.dtype == dtype and actual.device == origin.device and actual.requires_grad
+        if dtype == torch.float64:
+            np.testing.assert_allclose(actual.detach().cpu(), array, rtol=0, atol=5e-10)
+        else:
+            np.testing.assert_allclose(actual.detach().cpu(), array, rtol=2e-7, atol=1e-7)
     outputs[0][0, 0].backward()
     c, s = np.cos(coordinates[2]), np.sin(coordinates[2])
     dx, dy = points[0, :2] - coordinates[:2]
@@ -344,7 +357,7 @@ def test_integer_map_displacement_matches_wire_round_trip(spatial_map, dtype, ma
         map_origin[0, 3] = map_x
         registration = {"global_origin_3d": map_origin}
     else:
-        registration = {"global_origin": np.array([map_x, 0, 1, 0], dtype=dtype)}
+        registration = {"global_origin": np.array([map_x, 0, 0], dtype=dtype)}
     scene = T4Scene(
         SceneMetadata("map"),
         np.array([0]),
@@ -362,7 +375,7 @@ def test_integer_map_displacement_matches_wire_round_trip(spatial_map, dtype, ma
 
 def test_map_alignment_requires_scene_registration_even_with_a_registered_map():
     map_data = MapReference(
-        "a" * 64, scope="full", has_elevation=True, global_origin=np.array([0, 0, 1, 0])
+        "a" * 64, scope="full", has_elevation=True, global_origin=np.array([0, 0, 0])
     )
     scene = T4Scene(SceneMetadata("unregistered"), np.array([0]), 0, map=map_data)
     for record in (scene, scene.current_frame):
@@ -439,7 +452,7 @@ def test_map_displacement_between_adjacent_wide_integer_origins(backend, x, spat
         map_origin[0, 3] = x - 1
     else:
         map_field = "global_origin"
-        map_origin = np.array([x - 1, 0, 1, 0], dtype=np.int64)
+        map_origin = np.array([x - 1, 0, 0], dtype=np.int64)
     if backend in {"torch", "mixed"}:
         torch = pytest.importorskip("torch")
         map_origin = torch.from_numpy(map_origin)
@@ -487,7 +500,7 @@ def test_reanchor_keeps_rigid_geometry_serializable_under_autocast(dtype):
         SceneMetadata("rigid-geometry"),
         np.array([0]),
         0,
-        ego=EgoSequence(poses_3d=pose[None]),
+        ego=EgoSequence(poses_3d=pose[None], velocities_3d=pose.new_tensor([[1, 2, 0]])),
         goal_poses_3d=pose[None],
         global_origin_3d=pose,
         annotations=annotations,
@@ -496,13 +509,152 @@ def test_reanchor_keeps_rigid_geometry_serializable_under_autocast(dtype):
     scene.validate()
     with torch.autocast(device_type="cpu", dtype=torch.bfloat16):
         local = scene.reanchor(origin)
+        speed = local.ego.longitudinal_speeds
 
     work_dtype = torch.float64 if dtype == torch.float64 else torch.float32
     assert local.goal_poses_3d.dtype == work_dtype
+    torch.testing.assert_close(speed, torch.ones(1, dtype=work_dtype))
     assert local.ego.poses_3d.dtype == work_dtype
-    assert local.global_origin_3d.dtype == work_dtype
+    assert local.global_origin_3d.dtype == torch.float64
     assert local.annotations.values.boxes.orientations.dtype == work_dtype
     restored = T4Scene.from_proto(local.to_proto())
     assert restored.goal_pose_3d[0, 0] == pytest.approx(np.cos(0.7))
     local.goal_pose_3d[0, 0].backward()
     assert origin.grad[2].abs() > 0 and pose.grad[0, 0].abs() > 0
+
+
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+def test_reanchoring_the_scene_to_the_map_origin_aligns_the_map(device):
+    torch = pytest.importorskip("torch")
+    if device == "mps" and not torch.backends.mps.is_available():
+        pytest.skip("Apple Metal unavailable")
+    registration = torch.eye(4, device=device)
+    registration[1, 3] = 4_500_000
+    registration.requires_grad_()
+    map_origin = np.eye(4)
+    map_origin[1, 3] = 4_500_000.25
+    scene = T4Scene(
+        SceneMetadata("map-origin"),
+        np.array([0]),
+        0,
+        global_origin_3d=registration,
+        map=MapReference("a" * 64, scope="full", has_elevation=True, global_origin_3d=map_origin),
+    )
+    anchor = torch.tensor([0.0, 0.25, 0.0], dtype=torch.float32, device=device, requires_grad=True)
+    local = scene.reanchor(anchor)
+    world = local.global_origin_3d
+    assert world.dtype == torch.float64
+    assert world.device.type == "cpu"  # CPU also holds the wide transform for a Metal Scene.
+    np.testing.assert_array_equal(world.detach().cpu().numpy(), map_origin)
+    np.testing.assert_array_equal(map_to_scene(local).detach().cpu().numpy(), np.eye(4))
+    world[1, 3].backward()
+    assert registration.grad[1, 3].item() == anchor.grad[1].item() == 1
+
+
+def test_numpy_float32_registration_preserves_a_local_quarter_metre():
+    world = np.eye(4, dtype=np.float32)
+    world[1, 3] = 4_500_000
+    scene = T4Scene(SceneMetadata("projected"), np.array([0]), 0, global_origin_3d=world)
+    local = scene.reanchor(np.array([0, 0.25, 0], dtype=np.float32))
+    assert local.global_origin_3d[1, 3] == 4_500_000.25
+
+
+def test_reanchoring_preserves_world_position_and_composes():
+    pose = np.eye(4, dtype=np.float32)
+    pose[1, 3] = 4_500_000
+    scene = T4Scene(
+        SceneMetadata("projected"),
+        np.array([0]),
+        0,
+        ego=EgoSequence(poses_3d=pose[None]),
+        global_origin_3d=np.eye(4),
+    )
+    shifted = scene.reanchor((0, 0.25, 0))
+    np.testing.assert_array_equal(shifted.global_origin_3d @ shifted.ego.poses_3d[0], pose)
+    in_two_steps = shifted.reanchor((0, 4_500_000, 0))
+    direct = scene.reanchor((0, 4_500_000.25, 0))
+    np.testing.assert_array_equal(in_two_steps.ego.poses_3d, direct.ego.poses_3d)
+
+
+def test_planar_map_keeps_extended_precision_until_world_origins_are_subtracted():
+    if np.finfo(np.longdouble).nmant == np.finfo(np.float64).nmant:
+        pytest.skip("longdouble has the same precision as float64")
+    registration = np.eye(4)
+    registration[0, 3] = 2**52
+    origin = np.array([2**52, 0, 0], dtype=np.longdouble)
+    origin[0] += np.longdouble(0.25)
+    scene = T4Scene(
+        SceneMetadata("mixed-precision"),
+        np.array([0]),
+        0,
+        global_origin_3d=registration,
+        map=MapReference("a" * 64, scope="full", has_elevation=False, global_origin=origin),
+    )
+    scene.validate()
+    assert map_to_scene(scene)[0, 3] == 0.25
+
+
+@pytest.mark.parametrize("torch_scene", [False, True])
+def test_map_projection_accepts_non_native_float32_registration(torch_scene):
+    non_native = np.dtype(np.float32).newbyteorder("S")
+    map_origin = np.eye(4, dtype=non_native)
+    map_origin[1, 3] = 4_500_000.5
+    registration = np.eye(4, dtype=non_native)
+    registration[1, 3] = 4_500_000
+    point = np.array([0, 1, 0, 1], dtype=np.float32)
+    if torch_scene:
+        torch = pytest.importorskip("torch")
+        registration = torch.from_numpy(registration.astype(np.float32))
+        point = torch.from_numpy(point)
+    scene = T4Scene(
+        SceneMetadata("map-points"),
+        np.array([0]),
+        0,
+        global_origin_3d=registration,
+        map=MapReference("a" * 64, scope="full", has_elevation=True, global_origin_3d=map_origin),
+    )
+    transform = map_to_scene(scene)
+    assert transform.dtype == point.dtype
+    np.testing.assert_array_equal(transform @ point, [0, 1.5, 0, 1])
+
+
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+def test_map_projection_before_and_after_reanchor(device):
+    torch = pytest.importorskip("torch")
+    if device == "mps" and not torch.backends.mps.is_available():
+        pytest.skip("Apple Metal unavailable")
+    world = torch.eye(4, device=device, dtype=torch.float32)
+    world[1, 3] = 4_500_000
+    scene = T4Scene(
+        SceneMetadata("map-points"),
+        np.array([0]),
+        0,
+        global_origin_3d=world,
+        map=MapReference("a" * 64, scope="full", has_elevation=True, global_origin_3d=world),
+    )
+    point = world.new_tensor([0, 1, 0, 1])
+    torch.testing.assert_close(map_to_scene(scene) @ point, point)
+    local = scene.reanchor(world.new_tensor([0, 0.25, 0]))
+    transform = map_to_scene(local)
+    assert transform.device == point.device
+    assert transform.dtype == (torch.float32 if device == "mps" else torch.float64)
+    torch.testing.assert_close(
+        transform @ point.to(dtype=transform.dtype), transform.new_tensor([0, 0.75, 0, 1])
+    )
+
+
+def test_reanchor_with_integer_radians_matches_floating_point_input():
+    boxes = BoxAnnotations(np.zeros((1, 3)), headings=np.array([0], dtype=np.uint8))
+    scene = T4Scene(
+        SceneMetadata("integer-radians"),
+        np.array([0]),
+        0,
+        goal_poses_3d=np.eye(4, dtype=np.float32)[None],
+        annotations=AnnotationSequence.from_frames([Annotations(boxes=boxes)]),
+    )
+    scene.validate()
+    local = scene.reanchor(np.array([0, 0, 1], dtype=np.uint8))
+    local.validate()
+    reference = scene.reanchor((0.0, 0.0, 1.0))
+    np.testing.assert_allclose(local.goal_pose_3d, reference.goal_pose_3d)
+    assert local.annotations.values.boxes.headings[0] == pytest.approx(-1.0)

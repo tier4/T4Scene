@@ -390,8 +390,7 @@ inline void check_registration(const std::optional<Pose2D> &planar,
                                const std::optional<Transform3D> &spatial) {
   if (planar) {
     const auto &p = *planar;
-    require(std::isfinite(p[0]) && std::isfinite(p[1]) &&
-                close(p[2] * p[2] + p[3] * p[3], 1, 1e-8),
+    require(std::isfinite(p[0]) && std::isfinite(p[1]) && std::isfinite(p[2]),
             "invalid planar origin");
   }
   if (spatial)

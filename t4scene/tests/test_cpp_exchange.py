@@ -57,7 +57,7 @@ def rich_scene(packed_scene):
     scene.map = MapReference(
         sha256="a" * 64,
         map_id="",
-        global_origin=np.array([0.0, 0.0, 1.0, 0.0]),
+        global_origin=np.array([0.0, 0.0, 0.0]),
         global_origin_3d=np.eye(4),
         scope="local",
         has_elevation=False,
@@ -332,6 +332,25 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
     source.write_bytes(wire.SerializeToString())
     result = subprocess.run([cpp_exchange, source, tmp_path / "out"], capture_output=True)
     assert result.returncode != 0, case
+
+
+def test_existing_wire_heading_round_trips_through_both_sdks(cpp_exchange, rich_scene, tmp_path):
+    wire = rich_scene.to_proto()
+    pose = wire.map.global_origin
+    pose.x, pose.y, pose.cos_yaw, pose.sin_yaw = 10, 20, -0.6, -0.8
+    scene = T4Scene.from_proto(wire)
+    np.testing.assert_allclose(scene.map.global_origin, [10, 20, np.arctan2(-0.8, -0.6)])
+    source, output = tmp_path / "in", tmp_path / "out"
+    source.write_bytes(wire.SerializeToString())
+    subprocess.run([cpp_exchange, source, output], check=True)
+    for encoded in (scene.to_proto(), pb.T4Scene.FromString(output.read_bytes())):
+        origin = encoded.map.global_origin
+        np.testing.assert_allclose(
+            [origin.x, origin.y, origin.cos_yaw, origin.sin_yaw],
+            [10, 20, -0.6, -0.8],
+            atol=1e-15,
+            rtol=0,
+        )
 
 
 def test_tags_normalized_in_both_decoders(cpp_exchange, rich_scene, tmp_path):

@@ -203,7 +203,7 @@ void spatial_origin_defaults_to_current_ego() {
   rejects<std::invalid_argument>([&] { map_to_scene(local); });
   local.map.emplace();
   rejects<std::invalid_argument>([&] { map_to_scene(local); });
-  local.map->global_origin = Pose2D{14, 25, 1, 0};
+  local.map->global_origin = Pose2D{14, 25, 0};
   const auto map_transform = map_to_scene(local);
   check(std::abs(map_transform[3]) < 1e-12 &&
             std::abs(map_transform[7]) < 1e-12 && map_transform[11] == -3,
