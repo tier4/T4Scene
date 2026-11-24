@@ -165,16 +165,14 @@ message T4Scene {
   NumericArray frame_indices = 4; // int64 [T], original source indices; no masked elements.
   EgoSequence ego = 5;
   AnnotationSequence annotations = 6;
-  Pose2D global_origin = 7; // World pose of the Scene axes.
-  RigidTransform3D global_origin_3d = 8; // Scene-to-world.
-  NumericArray goal_poses = 9; // float64 [T,4] Scene x/y/cos(yaw)/sin(yaw).
-  NumericArray goal_poses_3d = 10; // float64 [T,4,4] goal-to-Scene transforms.
-  MapReference map = 11; // One static map for the interval; no map bytes in a Scene.
-  RouteSequence routes = 12; // Optional timestamped routes; IDs refer to the static Scene map.
-  TrafficLightSequence traffic_lights = 13;
-  CameraSequence cameras = 14; // Already-loaded pixels only; no implicit IO.
-  LidarSequence lidar = 15; // Already-loaded arrays only; no implicit IO.
-  ModelData model_data = 16; // Absent differs from a present empty dictionary.
+  RigidTransform3D global_origin_3d = 7; // Scene-to-world.
+  NumericArray goal_poses_3d = 8; // float64 [T,4,4] goal-to-Scene transforms; whole rows may be masked.
+  MapReference map = 9; // One static map for the interval; no map bytes in a Scene.
+  RouteSequence routes = 10; // Optional timestamped routes; IDs refer to the static Scene map.
+  TrafficLightSequence traffic_lights = 11;
+  CameraSequence cameras = 12; // Already-loaded pixels only; no implicit IO.
+  LidarSequence lidar = 13; // Already-loaded arrays only; no implicit IO.
+  ModelData model_data = 14; // Absent differs from a present empty dictionary.
 }
 
 // Registered separately, once per resource. SHA-256 covers the encoding,

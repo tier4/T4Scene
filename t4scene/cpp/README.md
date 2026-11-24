@@ -109,9 +109,10 @@ configuration.
 | Generate a Scene from ROS2 | Use the [ROS2 Scene generator](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/cpp/README.md) for bags and live message buffers. |
 
 After editing public records, call `scene.validate()` once before iterating.
-`frame_at` and `slice_time` check the ranges they access. An entirely masked
-ego or goal row yields `std::nullopt` on the frame. A window carries only its
-selected routes and omits the route table when every selection is missing.
+`frame_at` and `slice_time` check the ranges they access. Read a known goal
+from `frame.goal_pose_3d` as a 4×4 goal-to-Scene transform. A fully masked
+goal or ego vector yields `std::nullopt` on the frame. A window carries only
+its selected routes and omits the route table when every selection is missing.
 
 **Ownership.** Frame and slice array handles retain their underlying storage.
 Call `clone()` before editing shared array values independently. A missing

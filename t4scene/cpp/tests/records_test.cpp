@@ -1,4 +1,5 @@
 // Usage scenarios for independently owned, shared and borrowed Scene data.
+#include <algorithm>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -109,13 +110,10 @@ void consumer_requirements_check_block_and_frame_coverage() {
   scene.current_index = 1;
   const SceneRequirements goal{{"goal"}};
   rejects<std::invalid_argument>([&] { goal.validate(scene); });
-  scene.goal_poses.emplace(std::vector<uint64_t>{3, 4});
-  goal.validate(scene);
-  scene.goal_poses.reset();
   scene.goal_poses_3d.emplace(std::vector<uint64_t>{3, 4, 4});
   goal.validate(scene);
   rejects<std::invalid_argument>([] { SceneRequirements{{"routes"}}; });
-  rejects<std::invalid_argument>([] { SceneRequirements{{}, {"goal_poses"}}; });
+  rejects<std::invalid_argument>([] { SceneRequirements{{}, {"goal_poses_3d"}}; });
   rejects<std::invalid_argument>([] { SceneRequirements{{}, {}, -1, 0}; });
   rejects<std::invalid_argument>([] { SceneRequirements{{}, {}, 0, -1}; });
 }
@@ -189,17 +187,30 @@ void spatial_origin_defaults_to_current_ego() {
     poses.insert(poses.end(), pose.begin(), pose.end());
   }
   scene.ego->poses_3d = Array<double>::from_values(poses, {3, 4, 4});
+  scene.global_origin_3d =
+      Transform3D{1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 3, 0, 0, 0, 1};
   // Selection and coordinate changes can be used while unrelated fields are
   // being edited.
   scene.routes.emplace();
   auto local = scene.reanchor();
   scene.routes.reset();
+  local.routes.reset();
 
   const auto pose = local.ego->poses_3d->row(local.current_index);
   check(std::abs(pose.at(3)) < 1e-12 && std::abs(pose.at(7)) < 1e-12 &&
             std::abs(pose.at(0) - 1) < 1e-12,
         "default origin must use current ego axes");
   rejects<std::invalid_argument>([&] { map_to_scene(local); });
+  local.map.emplace();
+  rejects<std::invalid_argument>([&] { map_to_scene(local); });
+  local.map->global_origin = Pose2D{14, 25, 1, 0};
+  const auto map_transform = map_to_scene(local);
+  check(std::abs(map_transform[3]) < 1e-12 &&
+            std::abs(map_transform[7]) < 1e-12 && map_transform[11] == -3,
+        "planar map registration must compose with the reanchored Scene");
+  check(map_to_scene(local.current_frame()) == map_transform &&
+            map_to_scene(local.slice_time(1, 3)) == map_transform,
+        "frame and slice must retain Scene registration");
   scene.model_data.emplace();
   const auto ignored = [](const ModelData &,
                           const Transform3D &) -> std::optional<ModelData> {
@@ -243,23 +254,37 @@ void validation_distinguishes_invalid_missing_and_empty() {
   rejects<std::invalid_argument>([&] { scene.validate(); });
 }
 
-void planar_goals_require_finite_values_and_unit_headings() {
+void goals_are_rigid_transforms_or_missing() {
   auto scene = make_scene();
   const auto nan = std::numeric_limits<double>::quiet_NaN();
-  scene.goal_poses = Array<double>::from_values(
-      {1, 2, 0.6, 0.8, nan, 2, 0.5, nan, nan, nan, nan, nan}, {3, 4});
-  scene.goal_poses->set_mask({0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 1});
+  const Transform3D pose{0.6, -0.8, 0, 1,
+                         0.8,  0.6, 0, 2,
+                           0,    0, 1, 0,
+                           0,    0, 0, 1};
+  std::vector<double> goals(pose.begin(), pose.end());
+  goals.insert(goals.end(), pose.begin(), pose.end());
+  goals.resize(3 * pose.size(), nan);
+  scene.goal_poses_3d = Array<double>::from_values(std::move(goals), {3, 4, 4});
+  std::vector<uint8_t> mask(scene.goal_poses_3d->size(), 1);
+  std::fill_n(mask.begin(), 2 * pose.size(), 0);
+  scene.goal_poses_3d->set_mask(mask);
   scene.validate();
   {
-    const auto partial = scene.frame_at(1).goal_pose;
-    check(partial && partial->masked(3), "keep partial goal masks");
+    const auto current = scene.current_frame().goal_pose_3d;
+    check(current && current->at(3) == 1 && current->at(7) == 2,
+          "frame retains its goal pose");
   }
-  check(!scene.frame_at(2).goal_pose, "fully masked goal is unavailable");
+  check(!scene.frame_at(2).goal_pose_3d, "fully masked goal is unavailable");
 
-  scene.goal_poses->set(2, 0.7);
+  scene.goal_poses_3d->set(0, 0.7);
   rejects<std::invalid_argument>([&] { scene.validate(); });
-  scene.goal_poses->set(2, 0.6);
-  scene.goal_poses->set(6, nan);
+  scene.goal_poses_3d->set(0, 0.6);
+  const auto second_goal_x = pose.size() + 3;
+  scene.goal_poses_3d->set(second_goal_x, nan);
+  rejects<std::invalid_argument>([&] { scene.validate(); });
+  scene.goal_poses_3d->set(second_goal_x, 1);
+  mask[second_goal_x] = 1;
+  scene.goal_poses_3d->set_mask(std::move(mask));
   rejects<std::invalid_argument>([&] { scene.validate(); });
 }
 } // namespace
@@ -273,7 +298,7 @@ int main() {
     slice_model_data_callback();
     spatial_origin_defaults_to_current_ego();
     validation_distinguishes_invalid_missing_and_empty();
-    planar_goals_require_finite_values_and_unit_headings();
+    goals_are_rigid_transforms_or_missing();
     std::cout
         << "Native data ownership, selection and validation scenarios passed\n";
     return 0;

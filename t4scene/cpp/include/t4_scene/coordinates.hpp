@@ -30,20 +30,17 @@ inline Transform3D inverse_rigid(const Transform3D &m) {
   return inverse;
 }
 
-template <class Record> Transform3D registration(const Record &record) {
-  if (record.global_origin_3d)
-    return *record.global_origin_3d;
-  if (record.global_origin)
-    return planar_matrix(*record.global_origin);
-  throw std::invalid_argument(
-      "map_to_scene requires known map and Scene registrations");
-}
-
 template <class Record> Transform3D map_transform(const Record &record) {
   if (!record.map)
     throw std::invalid_argument("map_to_scene requires a map registration");
-  return compose(inverse_rigid(registration(record)),
-                 registration(*record.map));
+  const auto &map = *record.map;
+  if (!record.global_origin_3d || (!map.global_origin_3d && !map.global_origin))
+    throw std::invalid_argument(
+        "map_to_scene requires known map and Scene registrations");
+  const auto map_to_world = map.global_origin_3d
+                                ? *map.global_origin_3d
+                                : planar_matrix(*map.global_origin);
+  return compose(inverse_rigid(*record.global_origin_3d), map_to_world);
 }
 
 // Rotate one pair of coordinates or components. Unknown inputs affect only
@@ -65,7 +62,7 @@ struct Rotation {
   }
 };
 
-enum class Geometry { point, vector, pose, flat_pose, quaternion, heading };
+enum class Geometry { point, vector, pose, quaternion, heading };
 
 struct PlanarChange {
   double yaw;
@@ -126,9 +123,6 @@ struct PlanarChange {
         Rotation{half_rotation.c, -half_rotation.s}.apply(in, out, mask, i + 2,
                                                           i + 3);
         break;
-      case Geometry::flat_pose:
-        rotation.apply(in, out, mask, i + 2, i + 3);
-        [[fallthrough]];
       case Geometry::point:
         rotation.apply(in, out, mask, i, i + 1, to_new[3], to_new[7]);
         break;
@@ -176,7 +170,6 @@ T4Scene::reanchor(std::optional<Vector3> origin,
   using namespace coordinate_detail;
   if (ego)
     scene_detail::check_columns(*ego, size());
-  scene_detail::check_column(goal_poses, size(), {4});
   scene_detail::check_column(goal_poses_3d, size(), {4, 4});
   if (!origin) {
     if (!ego || !ego->poses_3d ||
@@ -207,12 +200,7 @@ T4Scene::reanchor(std::optional<Vector3> origin,
     change.objects(groups.cylinders);
     change.objects(groups.polygons);
   }
-  change.transform(out.goal_poses, Geometry::flat_pose);
   change.transform(out.goal_poses_3d, Geometry::pose);
-  if (global_origin) {
-    const auto m = compose(planar_matrix(*global_origin), change.to_old);
-    out.global_origin = Pose2D{m[3], m[7], m[0], m[4]};
-  }
   if (global_origin_3d)
     out.global_origin_3d = compose(*global_origin_3d, change.to_old);
   return out;

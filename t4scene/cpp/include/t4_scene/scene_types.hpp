@@ -265,12 +265,8 @@ struct T4Scene {
   std::optional<Array<int64_t>> frame_indices{};
   std::optional<EgoSequence> ego{};
   std::optional<AnnotationSequence> annotations{};
-  // World pose of the Scene axes.
-  std::optional<Pose2D> global_origin{};
   // Scene-to-world.
   std::optional<Transform3D> global_origin_3d{};
-  // float64 [T,4] Scene x/y/cos(yaw)/sin(yaw).
-  std::optional<Array<double>> goal_poses{};
   // float64 [T,4,4] goal-to-Scene transforms.
   std::optional<Array<double>> goal_poses_3d{};
   // One static map for the interval; no map bytes in a Scene.
@@ -320,9 +316,8 @@ struct T4Frame {
   std::optional<MapData> map;
   std::optional<Cameras> cameras;
   std::optional<Lidar> lidar;
-  std::optional<Pose2D> global_origin;
   std::optional<Transform3D> global_origin_3d;
-  std::optional<Array<double>> goal_pose, goal_pose_3d;
+  std::optional<Array<double>> goal_pose_3d;
   std::optional<ModelData> model_data;
 };
 

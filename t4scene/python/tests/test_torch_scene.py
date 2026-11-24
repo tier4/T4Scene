@@ -325,18 +325,34 @@ def test_frame_packing_converts_shared_registration_only_once(device):
             Registration.transfers += 1
             return super().cpu(*args, **kwargs)
 
-    origin = torch.tensor([0.0, 0.0, 1.0, 0.0], device=device).as_subclass(Registration)
     transform = torch.eye(4, device=device).as_subclass(Registration)
-    frames = [
-        T4Frame(i, i * 100_000_000, global_origin=origin, global_origin_3d=transform)
-        for i in range(32)
-    ]
+    frames = [T4Frame(i, i * 100_000_000, global_origin_3d=transform) for i in range(32)]
     scene = T4Scene.from_frames(SceneMetadata("shared-registration"), frames)
-    assert Registration.transfers <= 2
-    assert scene.global_origin is origin and scene.global_origin_3d is transform
-    origin[0] = float("nan")
+    assert Registration.transfers <= 1
+    assert scene.global_origin_3d is transform
+    transform[0, 3] = float("nan")
     with pytest.raises(ValueError, match="shared coordinates"):
         T4Scene.from_frames(SceneMetadata("invalid-registration"), frames)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dtype", [torch.float64, torch.float16, torch.bfloat16])
+def test_scene_planar_origin_preserves_tensor_device_and_gradient(device, dtype):
+    transform = torch.tensor(
+        [[0.0, -1.0, 0.0, 10.0], [1.0, 0.0, 0.0, 20.0], [0, 0, 1, 3], [0, 0, 0, 1]],
+        dtype=dtype,
+        device=device,
+        requires_grad=True,
+    )
+    scene = T4Scene(SceneMetadata("spatial-origin"), np.array([0]), 0, global_origin_3d=transform)
+
+    origin = scene.global_origin
+    expected_dtype = torch.float64 if dtype == torch.float64 else torch.float32
+    torch.testing.assert_close(
+        origin, torch.tensor([10.0, 20.0, 0.0, 1.0], dtype=expected_dtype, device=device)
+    )
+    (origin[0] + origin[2]).backward()
+    torch.testing.assert_close(transform.grad[0, [0, 3]], transform.new_tensor([1.0, 1.0]))
 
 
 def test_tensor_projection_requires_aligned_acceleration_times():

@@ -26,7 +26,7 @@ inline constexpr std::pair<std::string_view, PresenceCheck> field_members[]{
     {"traffic_lights", present<&T4Scene::traffic_lights>},
     {"cameras", present<&T4Scene::cameras>},
     {"lidar", present<&T4Scene::lidar>},
-    {"goal", [](const T4Scene &s) { return s.goal_poses || s.goal_poses_3d; }},
+    {"goal", present<&T4Scene::goal_poses_3d>},
     {"model_data", present<&T4Scene::model_data>}};
 inline PresenceCheck find_field(std::string_view name) {
   for (const auto &[field, check] : field_members) {

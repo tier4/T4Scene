@@ -49,7 +49,7 @@ the SDK record `t4scene::T4Scene` and the generated message
 | Identity/time | Scene and recording IDs, tags, uniform int64-nanosecond grid, current index and optional source indices. |
 | Ego | Canonical 3D pose/motion columns and shared vehicle dimensions. |
 | Annotations | Packed box/cylinder/polygon columns, temporal offsets/availability and nullable IDs. |
-| Coordinates/goals | Shared Scene-to-world origins and per-time goal poses. |
+| Coordinates/goals | One optional Scene-to-world transform and per-time 4×4 goal-to-Scene transforms. |
 | Cameras | Per-time named cameras with loaded RGB pixels, calibration and reference times. |
 | LiDAR | Loaded point arrays with column meanings and reference times. |
 | Map/routes/signals | Map-resource reference metadata, indexed route observations and packed raw signals. |
@@ -63,6 +63,12 @@ The wire format preserves columns and packed boundaries. An availability flag
 distinguishes a missing annotation batch from an observed empty set. Camera and
 LiDAR row wrappers distinguish missing entries from present empty payloads.
 Frame access is derived from these columns.
+
+The optional Scene-to-world transform `global_origin_3d` stores a 3×3
+rotation and a 3D translation. Each row of `goal_poses_3d` stores a
+4×4 goal-to-Scene transform or is fully masked if the goal is unavailable.
+A flat source can encode either transform with translation `(x, y, 0)`
+and a rotation about the z axis.
 
 ## Box and cylinder dimensions
 

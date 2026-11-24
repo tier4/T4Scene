@@ -48,9 +48,12 @@ def rich_scene(packed_scene):
         "turn_indicator_timestamps_ns",
     ]:
         setattr(scene.ego, name, scene.timestamps_ns.copy())
-    scene.global_origin = np.array([1.0, 2.0, 1.0, 0.0])
     scene.global_origin_3d = np.eye(4)
-    scene.goal_poses = np.tile([1.0, 2.0, 1.0, 0.0], (5, 1))
+    scene.global_origin_3d[:3, 3] = (1.0, 2.0, 3.0)
+    goal = np.eye(4)
+    goal[:2, 3] = (1.0, 2.0)
+    scene.goal_poses_3d = np.ma.array(np.repeat(goal[None], 5, axis=0), mask=False)
+    scene.goal_poses_3d.mask[1] = True
     scene.map = MapReference(
         sha256="a" * 64,
         map_id="",
@@ -148,12 +151,8 @@ def test_consumer_requirements_match_on_the_same_scene(cpp_exchange, rich_scene,
             text=True,
         )
 
-    for goal in ("goal_poses", "goal_poses_3d"):
-        rich_scene.goal_poses = rich_scene.goal_poses_3d = None
-        value = [1.0, 2.0, 1.0, 0.0] if goal == "goal_poses" else np.eye(4)
-        setattr(rich_scene, goal, np.stack([value] * len(rich_scene.timestamps_ns)))
-        req.validate(rich_scene)
-        check_cpp().check_returncode()
+    req.validate(rich_scene)
+    check_cpp().check_returncode()
 
     rich_scene.goal_poses_3d = rich_scene.routes = None
     with pytest.raises(ValueError, match="missing Scene fields: goal, route") as error:
@@ -228,7 +227,6 @@ def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
     poses.mask[0, 3, 3] = True
     poses.mask[1, 3, 0] = True
     rich_scene.ego.poses_3d = poses
-    rich_scene.goal_poses_3d = np.broadcast_to(np.eye(4), (5, 4, 4)).copy()
     origin = (3, -4, 0.7)
     source, output = tmp_path / "input.pb", tmp_path / "anchored.pb"
     source.write_bytes(rich_scene.to_proto().SerializeToString())
@@ -239,7 +237,6 @@ def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
     for a, b in [
         (actual.ego.poses_3d, expected.ego.poses_3d),
         (actual.ego.velocities_3d, expected.ego.velocities_3d),
-        (actual.goal_poses, expected.goal_poses),
         (actual.goal_poses_3d, expected.goal_poses_3d),
         (
             actual.annotations.values.polygons.vertices,
@@ -270,7 +267,7 @@ def test_single_row_route_table(cpp_exchange, rich_scene, tmp_path, row):
     "case",
     [
         "scale",
-        "planar",
+        "map-planar",
         "goal",
         "ego",
         "indicator",
@@ -293,8 +290,6 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
     boxes = scene.annotations.values.boxes
     if case == "scale":
         scene.global_origin_3d[0, 0] = 2
-    elif case == "planar":
-        scene.global_origin[2:] = 0
     elif case == "goal":
         scene.goal_poses_3d = np.tile(np.diag([-1.0, 1.0, 1.0, 1.0]), (5, 1, 1))
     elif case == "ego":
@@ -324,6 +319,8 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
         points = scene.annotations.values.polygons.vertices
         points[[0, 1]] = points[[1, 0]]
     wire = scene.to_proto(validate=False)
+    if case == "map-planar":
+        wire.map.global_origin.cos_yaw = 0
     if case.startswith("tag"):
         wire.scene_metadata.tags.append("rain" if case == "tag" else "rain:\u3000heavy")
     with pytest.raises(ValueError):

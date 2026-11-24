@@ -840,14 +840,8 @@ inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
   if (in.annotations) {
     write(*in.annotations, *out.mutable_annotations());
   }
-  if (in.global_origin) {
-    write(*in.global_origin, *out.mutable_global_origin());
-  }
   if (in.global_origin_3d) {
     write(*in.global_origin_3d, *out.mutable_global_origin_3d());
-  }
-  if (in.goal_poses) {
-    write(*in.goal_poses, *out.mutable_goal_poses());
   }
   if (in.goal_poses_3d) {
     write(*in.goal_poses_3d, *out.mutable_goal_poses_3d());
@@ -897,14 +891,8 @@ inline ::t4scene::T4Scene read(const wire::T4Scene &in) {
   if (in.has_annotations()) {
     out.annotations = read(in.annotations());
   }
-  if (in.has_global_origin()) {
-    out.global_origin = read(in.global_origin());
-  }
   if (in.has_global_origin_3d()) {
     out.global_origin_3d = read(in.global_origin_3d());
-  }
-  if (in.has_goal_poses()) {
-    out.goal_poses = read_array<double>(in.goal_poses());
   }
   if (in.has_goal_poses_3d()) {
     out.goal_poses_3d = read_array<double>(in.goal_poses_3d());
