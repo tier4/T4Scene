@@ -153,12 +153,6 @@ inside autocast. Use float64 tensors if local point coordinates still have
 projected-map magnitudes. The [map guide](maps.md) describes the result dtype
 for relative map transforms.
 
-With `to_torch(scene, dtype=torch.float16)` or `torch.bfloat16`, world
-registrations, ego and goal poses, object quaternions, and footprint vertices
-keep their input dtype. Model features and other floating arrays use the
-requested dtype. Reanchor projected point coordinates before narrowing them,
-or convert only the model features.
-
 **Model-owned fields.** If `scene.model_data` is nonempty, pass a callback when
 slicing or changing axes. `slice_model_data(payload, start, stop)` receives the
 time bounds. `reanchor_model_data(payload, old_to_new)` receives the 4×4

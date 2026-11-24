@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import IntEnum
 from typing import TYPE_CHECKING, Sequence
 
@@ -82,8 +82,7 @@ class EgoStatus:
     only supply heading must explicitly choose a planar orientation assumption.
     """
 
-    # [4,4], vehicle-to-Scene transform; translation in m.
-    ego_pose_3d: Array | None = field(default=None, metadata={"preserve_torch_precision": True})
+    ego_pose_3d: Array | None = None  # [4,4], vehicle-to-Scene transform; translation in m.
     ego_velocity_3d: Array | None = None  # [3], Scene vx/vy/vz, m/s.
     ego_acceleration_3d: Array | None = None  # [3], Scene ax/ay/az, m/s².
     angular_velocity_3d: Array | None = None  # [3], Scene angular velocity, rad/s.
@@ -165,8 +164,7 @@ class EgoStatus:
 class EgoSequence:
     """Time columns of canonical Scene-axis ego observations and derived views."""
 
-    # [T,4,4], vehicle-to-Scene transform; translation in m.
-    poses_3d: Array | None = field(default=None, metadata={"preserve_torch_precision": True})
+    poses_3d: Array | None = None  # [T,4,4], vehicle-to-Scene transform; translation in m.
     velocities_3d: Array | None = None  # [T,3], Scene vx/vy/vz, m/s.
     accelerations_3d: Array | None = None  # [T,3], Scene ax/ay/az, m/s².
     angular_velocities_3d: Array | None = None  # [T,3], Scene angular velocity, rad/s.

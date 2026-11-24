@@ -44,5 +44,3 @@ compatibility.
   map alignment from the rigid rotation and translation blocks.
 - Python preserves valid rigid geometry when reanchoring half-precision
   inputs or running under Torch autocast.
-- Python retains the input precision of registrations, poses, object quaternions,
-  and footprint vertices when converting a Scene to float16 or bfloat16 Torch tensors.

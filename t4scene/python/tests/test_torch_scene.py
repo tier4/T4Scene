@@ -9,8 +9,8 @@ from t4scene.data.array_ops import detach, to_numpy, to_torch
 from t4scene.data.ego import EgoSequence, EgoStatus, planar_pose_3d
 from t4scene.data.frame import T4Frame
 from t4scene.data.lidar import Lidar
-from t4scene.data.map import MapReference, map_to_scene
-from t4scene.data.objects import Annotations, BoxAnnotations, PolygonAnnotations
+from t4scene.data.map import MapReference
+from t4scene.data.objects import Annotations, BoxAnnotations
 from t4scene.data.scene import SceneMetadata, T4Scene
 
 DEVICES = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
@@ -72,61 +72,6 @@ def test_map_conversions_keep_independent_wrappers_without_serializing(monkeypat
     for scene in (first, second, left, right, detached):
         assert scene.map.sha256 == "a" * 64
         assert scene.map.map_id == "shared-map"
-
-
-@pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
-def test_half_precision_scene_conversion_preserves_valid_geometry(device, dtype):
-    yaw = 0.7
-    local = planar_pose_3d(np.array([1.0, 2.0, yaw]))
-    local = np.ma.filled(local, 0.0)
-    world = local.copy()
-    world[1, 3] = 4_500_000.25
-    map_pose = world.copy()
-    map_pose[1, 3] += 0.25
-    quaternion = np.array([[0, 0, np.sin(yaw), np.cos(yaw)]])
-    footprint = np.array([[2000, 0], [2000.25, 0], [2000.25, 0.25], [2000, 0.25]])
-    frame = T4Frame(
-        0,
-        0,
-        global_origin_3d=world,
-        goal_pose_3d=local,
-        ego_status=EgoStatus(ego_pose_3d=local),
-        map=MapReference(
-            "a" * 64,
-            scope="full",
-            has_elevation=True,
-            global_origin=np.array([1, 4_500_000.5, yaw]),
-            global_origin_3d=map_pose,
-        ),
-        annotations=Annotations(
-            polygons=PolygonAnnotations(
-                positions=np.array([[2000.125, 0.125, 0]]),
-                orientations=quaternion,
-                vertices=footprint,
-                offsets=np.array([0, 4]),
-                footprint_available=np.array([True]),
-            )
-        ),
-        model_data={"goal_poses_3d": np.array([0.25])},
-    )
-    frame.validate()
-    to_torch(frame, device=device, dtype=dtype).validate()
-    scene = T4Scene.from_frames(SceneMetadata("half-precision"), [frame])
-    converted = to_torch(scene, device=device, dtype=dtype)
-    assert converted.model_data["goal_poses_3d"].dtype == dtype
-    assert converted.map.global_origin.dtype == torch.float64
-    assert converted.global_origin_3d.device.type == device
-    np.testing.assert_allclose(
-        map_to_scene(converted).cpu().numpy(), map_to_scene(scene), atol=1e-12
-    )
-
-    restored = T4Scene.from_proto(converted.to_proto())
-    np.testing.assert_array_equal(restored.global_origin_3d, world)
-    np.testing.assert_array_equal(restored.ego.poses_3d[0], local)
-    np.testing.assert_array_equal(restored.goal_poses_3d[0], local)
-    np.testing.assert_array_equal(restored.annotations.values.polygons.orientations, quaternion)
-    np.testing.assert_array_equal(restored.annotations.values.polygons.vertices, footprint)
 
 
 @pytest.mark.parametrize("device", DEVICES)
