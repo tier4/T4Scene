@@ -173,7 +173,8 @@ With `decision_snapshot`, the window's current row uses the explicit
 `received_through_ns` when supplied. A route received after the odometry
 anchor can therefore be active in that decision. Other rows use their grid
 times, with the same receipt cutoff when supplied. Omitting a cutoff uses the
-grid times for every row. The online preset selects `latest_received`.
+grid times for every row. The online, window, and range presets select
+`latest_received` and hold tracked-object observations for up to one second.
 
 The interpolation methods behave as follows for a target row at 10.0 s. The
 measurements shown are eligible and within the configured time limits.
