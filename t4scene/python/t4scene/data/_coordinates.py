@@ -145,11 +145,11 @@ def _correct_heading_roundoff(heading, tolerance):
     if is_tensor(heading):
         length = torch.linalg.vector_norm(heading, dim=-1)
         error = (length - 1).abs()
-        scale = torch.where((error > 0) & (error <= tolerance), length, 1)
+        scale = torch.where(error <= tolerance, length, 1)
     else:
         length = np.hypot(heading[..., 0], heading[..., 1])
         error = np.abs(length - 1)
-        near_unit = np.ma.filled((error > 0) & (error <= tolerance), False)
+        near_unit = np.ma.filled(error <= tolerance, False)
         scale = np.where(near_unit, np.ma.getdata(length), 1)
     return heading / scale[..., None]
 

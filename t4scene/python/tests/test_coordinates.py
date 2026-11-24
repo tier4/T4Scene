@@ -320,6 +320,18 @@ def test_reanchor_leaves_materially_non_unit_planar_goals_invalid():
         scene.reanchor((0, 0, 1)).to_proto()
 
 
+@pytest.mark.parametrize("cosine", [1 - 2**-11, 1, 1 + 2**-10])
+def test_reanchor_normalizes_exact_and_rounded_half_goals_consistently(cosine):
+    torch = pytest.importorskip("torch")
+    goals = torch.tensor([[0, 0, cosine, 0]], dtype=torch.float16, requires_grad=True)
+    scene = T4Scene(SceneMetadata("half-gradient"), np.array([0]), 0, goal_poses=goals)
+    local = scene.reanchor((0, 0, 0.7))
+    local.goal_poses[0, 2].backward()
+
+    assert goals.grad[0, 2] == 0
+    assert goals.grad[0, 3] != 0
+
+
 def test_reanchor_model_data_can_use_promoted_transform_with_half_values():
     torch = pytest.importorskip("torch")
     origin = torch.tensor([1, 2, 0], dtype=torch.float16)
@@ -335,3 +347,24 @@ def test_reanchor_model_data_can_use_promoted_transform_with_half_values():
     torch.testing.assert_close(
         local.model_data["point"], torch.tensor([0, 0, 0, 1], dtype=torch.float64)
     )
+
+
+def test_reanchor_model_data_matrix_stays_finite_for_large_half_origin():
+    torch = pytest.importorskip("torch")
+    origin = torch.tensor([60000, 60000, np.pi / 4], dtype=torch.float16)
+    point = torch.tensor([60000, 60000, 0, 1], dtype=torch.float32)
+    scene = T4Scene(
+        SceneMetadata("large-half-origin"),
+        np.array([0]),
+        0,
+        goal_poses=torch.tensor([[60000, 60000, 1, 0]], dtype=torch.float32),
+        model_data={"point": point},
+    )
+    local = scene.reanchor(
+        origin,
+        reanchor_model_data=lambda payload, matrix: {"point": matrix @ payload["point"].to(matrix)},
+    )
+
+    result = local.model_data["point"]
+    assert result.dtype == torch.float64 and result.isfinite().all()
+    torch.testing.assert_close(result[:2], local.goal_poses[0, :2].to(result), atol=0.01, rtol=0)
