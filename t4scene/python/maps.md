@@ -24,8 +24,9 @@ point_in_map = np.array([11.0, 22.0, 0.0, 1.0])
 print(map_to_scene(local) @ point_in_map)  # [1. 2. 0. 1.]
 ```
 
-`map_to_scene` accepts a Scene or a frame. It uses each side's 3D registration
-when present and otherwise uses its planar registration. Both must be known.
+`map_to_scene` uses `global_origin_3d` from a Scene or frame and the map's
+registration. The map can supply a 3D or planar registration,
+with 3D taking precedence when both are present.
 The transform can also be computed with only a `MapReference`. Geometric
 queries require the loaded map. Frames, slices and reanchored Scenes share
 that geometry, so treat it as read-only.

@@ -483,7 +483,8 @@ inline void T4Scene::validate() const {
     known(*frame_indices);
   check_column(goal_poses_3d, count, {4, 4});
   normalized_tags(scene_metadata.tags);
-  check_registration(global_origin, global_origin_3d);
+  if (global_origin_3d)
+    check_pose(global_origin_3d->data());
   if (goal_poses_3d)
     for (std::size_t i = 0; i < count; ++i)
       check_pose(goal_poses_3d->data() + 16 * i, &*goal_poses_3d, 16 * i);
@@ -611,7 +612,6 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
   const auto count = stop - start;
   T4Scene out;
   out.scene_metadata = scene_metadata;
-  out.global_origin = global_origin;
   out.global_origin_3d = global_origin_3d;
   out.map = map;
   if (model_data && !model_data->empty()) {
@@ -693,7 +693,6 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
   if (index == current_index)
     out.model_data = model_data;
   out.map = map;
-  out.global_origin = global_origin;
   out.global_origin_3d = global_origin_3d;
   out.goal_pose_3d = row(goal_poses_3d, index);
   if (ego && (!ego->available || ego->available->at(index))) {

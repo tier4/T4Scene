@@ -151,6 +151,36 @@ def test_float16_transforms_validate_and_round_trip():
     assert scene.global_origin_3d.dtype == np.float16
 
 
+def test_scene_planar_origin_is_a_derived_projection_of_the_wire_transform():
+    scene = T4Scene(SceneMetadata("registration"), np.array([0]), 0)
+    assert scene.global_origin is None
+    assert not hasattr(scene.current_frame, "global_origin")
+    yaw, pitch = 0.7, 0.6
+    c, s = np.cos(yaw), np.sin(yaw)
+    cp, sp = np.cos(pitch), np.sin(pitch)
+    matrix = np.array(
+        [
+            [c * cp, -s, c * sp, 10.0],
+            [s * cp, c, s * sp, 20.0],
+            [-sp, 0.0, cp, 3.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    )
+    scene.global_origin_3d = matrix
+    expected = np.array([10.0, 20.0, c, s])
+    np.testing.assert_allclose(scene.global_origin, expected)
+    with pytest.raises(AttributeError):
+        scene.global_origin = expected
+    derived = scene.global_origin
+    derived[0] = 0.0
+    np.testing.assert_allclose(scene.global_origin, expected)
+    message = scene.to_proto()
+    assert "global_origin" not in message.DESCRIPTOR.fields_by_name
+    restored = T4Scene.from_proto(message)
+    np.testing.assert_array_equal(restored.global_origin_3d, matrix)
+    np.testing.assert_allclose(restored.global_origin, expected)
+
+
 @pytest.mark.parametrize(
     "route",
     [

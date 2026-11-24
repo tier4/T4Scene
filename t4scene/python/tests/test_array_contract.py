@@ -41,12 +41,11 @@ def test_array_is_the_same_alias_at_both_public_entry_points():
             (
                 "timestamps_ns",
                 "frame_indices",
-                "global_origin",
                 "global_origin_3d",
                 "goal_poses_3d",
             ),
         ),
-        (T4Frame, ("global_origin", "global_origin_3d", "goal_pose_3d")),
+        (T4Frame, ("global_origin_3d", "goal_pose_3d")),
         (
             EgoStatus,
             ("ego_pose_3d", "ego_velocity_3d", "ego_acceleration_3d", "angular_velocity_3d"),

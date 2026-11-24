@@ -69,13 +69,19 @@ def _floating_registration(origin):
     return origin.astype(np.float64) if origin.dtype.kind in "biu" else origin
 
 
-def _registration_parts(record):
-    if record.global_origin_3d is not None:
-        pose = record.global_origin_3d
+def _planar_registration(pose):
+    if pose is None:
+        return None
+    x, y, yaw = planar_pose(_floating_registration(pose))
+    ops = torch if is_tensor(yaw) else np
+    return _stack(x, y, ops.cos(yaw), ops.sin(yaw))
+
+
+def _registration_parts(pose, origin=None):
+    if pose is not None:
         if not is_tensor(pose):
             pose = np.asanyarray(pose)
         return _floating_registration(pose[:3, :3]), pose[:3, 3]
-    origin = record.global_origin
     if origin is None:
         raise ValueError("map_to_scene requires known map and Scene registrations")
     if not is_tensor(origin):
@@ -107,8 +113,8 @@ def _integer_translation_words(value, axes):
 
 
 def relative_registration(scene, map_data):
-    scene_axes, scene_position = _registration_parts(scene)
-    map_axes, map_position = _registration_parts(map_data)
+    scene_axes, scene_position = _registration_parts(scene.global_origin_3d)
+    map_axes, map_position = _registration_parts(map_data.global_origin_3d, map_data.global_origin)
     scene_axes, map_axes = _paired(scene_axes, map_axes)
     if _is_integral(scene_position) and _is_integral(map_position):
         scene_high, scene_low = _integer_translation_words(scene_position, scene_axes)
@@ -245,13 +251,6 @@ def reanchor(scene, origin, reanchor_model_data):
     if annotations is not None:
         groups = {name: change.objects(group) for name, group in annotations.values.iter_groups()}
         annotations = replace(annotations, values=replace(annotations.values, **groups))
-    reg = scene.global_origin
-    if reg is not None:
-        old, new = _paired(
-            _planar_matrix(_floating_registration(reg)), change.for_field(reg).to_old
-        )
-        result = old @ new
-        reg = _stack(result[0, 3], result[1, 3], result[0, 0], result[1, 0])
     reg3 = scene.global_origin_3d
     if reg3 is not None:
         old, new = _paired(reg3, change.for_field(reg3).to_old)
@@ -263,7 +262,6 @@ def reanchor(scene, origin, reanchor_model_data):
         ego=ego,
         annotations=annotations,
         goal_poses_3d=change.poses(scene.goal_poses_3d),
-        global_origin=reg,
         global_origin_3d=reg3,
         model_data=model_data,
     )

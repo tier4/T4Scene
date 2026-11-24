@@ -62,6 +62,10 @@ start, excludes its stop, and must contain the current row. Observations keep
 their measurement times. An absent component is `None`. NumPy masks identify
 unavailable values within a present array.
 
+Set `scene.global_origin_3d` to register the Scene in world coordinates.
+`scene.global_origin` is a read-only `(x, y, cos(yaw), sin(yaw))` view of
+that transform. It returns `None` for an unregistered Scene.
+
 Read a frame's goal-to-Scene transform from `frame.goal_pose_3d`. For a planar
 view, pass a known matrix to `planar_pose()` from `t4scene.data.ego` to get
 `(x, y, yaw)`.

@@ -82,20 +82,20 @@ def test_ragged_objects_preserve_empty_missing_and_partial_columns():
 
 
 def test_pack_preserves_missing_ego_and_sensor_references():
-    origin = np.array([0.0, 0.0, 1.0, 0.0])
+    origin = np.eye(4)
     frames = [
-        T4Frame(3, 10, global_origin=origin),
+        T4Frame(3, 10, global_origin_3d=origin),
         T4Frame(
-            4, 20, global_origin=origin, ego_status=EgoStatus.from_planar(ego_pose=np.zeros(3))
+            4, 20, global_origin_3d=origin, ego_status=EgoStatus.from_planar(ego_pose=np.zeros(3))
         ),
     ]
     scene = T4Scene.from_frames(SceneMetadata("case"), frames)
     scene.validate()
     assert scene.frame_at(0).ego_status is None
     assert scene.current_frame.ego_status.ego_velocity is None
-    assert scene.frame_at(0).global_origin is origin
-    frames[0].global_origin = np.array([100000.0, 200000.0, 1.0, 0.0])
-    frames[1].global_origin = np.array([100001.0, 200001.0, 1.0, 0.0])
+    assert scene.frame_at(0).global_origin_3d is origin
+    frames[0].global_origin_3d = origin.copy()
+    frames[0].global_origin_3d[0, 3] = 1.0
     with pytest.raises(ValueError, match="shared coordinates"):
         T4Scene.from_frames(SceneMetadata("case"), frames)
 

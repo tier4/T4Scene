@@ -187,17 +187,30 @@ void spatial_origin_defaults_to_current_ego() {
     poses.insert(poses.end(), pose.begin(), pose.end());
   }
   scene.ego->poses_3d = Array<double>::from_values(poses, {3, 4, 4});
+  scene.global_origin_3d =
+      Transform3D{1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 3, 0, 0, 0, 1};
   // Selection and coordinate changes can be used while unrelated fields are
   // being edited.
   scene.routes.emplace();
   auto local = scene.reanchor();
   scene.routes.reset();
+  local.routes.reset();
 
   const auto pose = local.ego->poses_3d->row(local.current_index);
   check(std::abs(pose.at(3)) < 1e-12 && std::abs(pose.at(7)) < 1e-12 &&
             std::abs(pose.at(0) - 1) < 1e-12,
         "default origin must use current ego axes");
   rejects<std::invalid_argument>([&] { map_to_scene(local); });
+  local.map.emplace();
+  rejects<std::invalid_argument>([&] { map_to_scene(local); });
+  local.map->global_origin = Pose2D{14, 25, 1, 0};
+  const auto map_transform = map_to_scene(local);
+  check(std::abs(map_transform[3]) < 1e-12 &&
+            std::abs(map_transform[7]) < 1e-12 && map_transform[11] == -3,
+        "planar map registration must compose with the reanchored Scene");
+  check(map_to_scene(local.current_frame()) == map_transform &&
+            map_to_scene(local.slice_time(1, 3)) == map_transform,
+        "frame and slice must retain Scene registration");
   scene.model_data.emplace();
   const auto ignored = [](const ModelData &,
                           const Transform3D &) -> std::optional<ModelData> {

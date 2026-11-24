@@ -48,8 +48,8 @@ def rich_scene(packed_scene):
         "turn_indicator_timestamps_ns",
     ]:
         setattr(scene.ego, name, scene.timestamps_ns.copy())
-    scene.global_origin = np.array([1.0, 2.0, 1.0, 0.0])
     scene.global_origin_3d = np.eye(4)
+    scene.global_origin_3d[:3, 3] = (1.0, 2.0, 3.0)
     goal = np.eye(4)
     goal[:2, 3] = (1.0, 2.0)
     scene.goal_poses_3d = np.ma.array(np.repeat(goal[None], 5, axis=0), mask=False)
@@ -267,7 +267,7 @@ def test_single_row_route_table(cpp_exchange, rich_scene, tmp_path, row):
     "case",
     [
         "scale",
-        "planar",
+        "map-planar",
         "goal",
         "ego",
         "indicator",
@@ -290,8 +290,6 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
     boxes = scene.annotations.values.boxes
     if case == "scale":
         scene.global_origin_3d[0, 0] = 2
-    elif case == "planar":
-        scene.global_origin[2:] = 0
     elif case == "goal":
         scene.goal_poses_3d = np.tile(np.diag([-1.0, 1.0, 1.0, 1.0]), (5, 1, 1))
     elif case == "ego":
@@ -321,6 +319,8 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
         points = scene.annotations.values.polygons.vertices
         points[[0, 1]] = points[[1, 0]]
     wire = scene.to_proto(validate=False)
+    if case == "map-planar":
+        wire.map.global_origin.cos_yaw = 0
     if case.startswith("tag"):
         wire.scene_metadata.tags.append("rain" if case == "tag" else "rain:\u3000heavy")
     with pytest.raises(ValueError):
