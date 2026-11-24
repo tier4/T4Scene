@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -135,6 +136,16 @@ class InstalledGenerationTest(unittest.TestCase):
                 self.assertAlmostEqual(float(scene.ego.poses_3d[row, 0, 3]), 12.0)
                 self.assertAlmostEqual(float(scene.ego.tire_steering_angles[row]), 0.25)
                 self.assertEqual(int(scene.ego.tire_steering_timestamps_ns[row]), 12 * STEP)
+
+    def test_odometry_interpolates_between_opposite_finite_extremes(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        for index, x in ((0, -sys.float_info.max), (2, sys.float_info.max)):
+            motion = odometry(index)
+            motion.pose.pose.position.x = x
+            self.assertTrue(builder.ingest(motion, index * STEP))
+        scene = builder.build_latest_window("midpoint")
+        self.assertEqual(scene.ego.poses_3d[scene.current_index - 1, 0, 3], 0.0)
+        scene.validate()
 
     def test_window_anchor_visibility_and_late_arrivals(self):
         for preset in ("online", "window"):

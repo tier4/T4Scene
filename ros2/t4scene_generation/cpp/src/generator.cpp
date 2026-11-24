@@ -20,14 +20,18 @@ struct Motion {
   Eigen::Quaterniond rotation;
   Vec velocity, angular;
 };
-Motion blend(const Motion &a, const Motion &b, double t) {
-  return {a.position + t * (b.position - a.position),
-          a.rotation.slerp(t, b.rotation),
-          a.velocity + t * (b.velocity - a.velocity),
-          a.angular + t * (b.angular - a.angular)};
+double blend(double a, double b, double t) {
+  const double delta = b - a;
+  // Opposite finite endpoints can have a difference outside the double range.
+  return std::isfinite(delta) ? a + t * delta : (1 - t) * a + t * b;
 }
-double blend(double a, double b, double t) { return a + t * (b - a); }
-Vec blend(const Vec &a, const Vec &b, double t) { return a + t * (b - a); }
+Vec blend(const Vec &a, const Vec &b, double t) {
+  return a.binaryExpr(b, [t](double x, double y) { return blend(x, y, t); });
+}
+Motion blend(const Motion &a, const Motion &b, double t) {
+  return {blend(a.position, b.position, t), a.rotation.slerp(t, b.rotation),
+          blend(a.velocity, b.velocity, t), blend(a.angular, b.angular, t)};
+}
 struct Accel {
   Vec vector;
   bool body;
