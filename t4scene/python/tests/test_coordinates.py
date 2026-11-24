@@ -252,11 +252,14 @@ def test_map_alignment_requires_scene_registration_even_with_a_registered_map():
 
 
 @pytest.mark.parametrize("torch_scene", [False, True])
-def test_map_alignment_keeps_the_precision_of_both_registrations(torch_scene):
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+def test_map_alignment_keeps_the_precision_of_both_registrations(torch_scene, device):
     torch = pytest.importorskip("torch")
+    if device == "mps" and not torch.backends.mps.is_available():
+        pytest.skip("Apple Metal unavailable")
     double = np.eye(4)
     double[0, 3] = 4_000_000.05
-    single = torch.eye(4, dtype=torch.float32)
+    single = torch.eye(4, dtype=torch.float32, device=device)
     single[0, 3] = 4_000_000.25
     single.requires_grad_()
     scene_origin, map_origin = (single, double) if torch_scene else (double, single)
@@ -270,11 +273,30 @@ def test_map_alignment_keeps_the_precision_of_both_registrations(torch_scene):
 
     result = map_to_scene(scene)
     restored = map_to_scene(T4Scene.from_proto(scene.to_proto()))
-    assert result.dtype == torch.float64 and result.device == single.device
+    expected_dtype = torch.float32 if device == "mps" else torch.float64
+    assert result.dtype == expected_dtype and result.device == single.device
     assert result[0, 3].item() == pytest.approx(-0.2 if torch_scene else 0.2)
-    np.testing.assert_allclose(result.detach().numpy(), restored, atol=1e-9, rtol=0)
+    np.testing.assert_allclose(result.detach().cpu().numpy(), restored, atol=1e-8, rtol=0)
     result[0, 3].backward()
     assert single.grad[0, 3] == (-1 if torch_scene else 1)
+
+
+@pytest.mark.parametrize("legacy_torch", [False, True])
+def test_map_alignment_on_a_torch_device_without_autocast(monkeypatch, legacy_torch):
+    torch = pytest.importorskip("torch")
+    if legacy_torch:
+        monkeypatch.delattr(torch.amp.autocast_mode, "is_autocast_available", raising=False)
+    registration = torch.eye(4, dtype=torch.float32, device="meta")
+    scene = T4Scene(
+        SceneMetadata("shape-only"),
+        np.array([0]),
+        0,
+        global_origin_3d=registration,
+        map=MapReference("a" * 64, scope="full", has_elevation=True, global_origin_3d=registration),
+    )
+    result = map_to_scene(scene)
+    assert result.device == registration.device
+    assert result.dtype == registration.dtype and result.shape == (4, 4)
 
 
 def test_reanchor_with_integer_quarter_turn_registration():

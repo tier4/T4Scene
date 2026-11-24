@@ -38,9 +38,18 @@ def _paired(left, right, *, dtype=None):
 
 def _rigid_matmul(left, right):
     if is_tensor(left):
-        # Autocast may round a float32 product enough to lose orthonormality.
-        with torch.autocast(device_type=left.device.type, enabled=False):
-            return left @ right
+        device_type = left.device.type
+        is_available = getattr(torch.amp.autocast_mode, "is_autocast_available", None)
+        # Torch 2.1 predates the availability query and rejects other devices.
+        can_autocast = (
+            is_available(device_type)
+            if is_available is not None
+            else device_type in ("cpu", "cuda", "xpu", "ipu", "hpu", "xla")
+        )
+        if can_autocast:
+            # Autocast may round a float32 product enough to lose orthonormality.
+            with torch.autocast(device_type=device_type, enabled=False):
+                return left @ right
     return left @ right
 
 
@@ -124,15 +133,25 @@ def _integer_translation_words(value, axes):
 def relative_registration(scene, map_data):
     scene_axes, scene_position = _registration_parts(scene.global_origin_3d)
     map_axes, map_position = _registration_parts(map_data.global_origin_3d, map_data.global_origin)
+    output_device = None
     # Pair both rotations and translations at the same precision. Rounding
     # either world origin before subtraction can erase a small local offset.
     if is_tensor(scene_axes) or is_tensor(map_axes):
+        tensor = scene_axes if is_tensor(scene_axes) else map_axes
         double = (np.dtype(np.float64), torch.float64)
         dtype = (
             torch.float64
             if scene_axes.dtype in double or map_axes.dtype in double
             else torch.float32
         )
+        if dtype == torch.float64 and tensor.device.type == "mps":
+            # Metal has no float64. Keep the small registration calculation
+            # in double on CPU and move the relative result back to Metal.
+            output_device = tensor.device
+            scene_axes, map_axes, scene_position, map_position = (
+                value.cpu() if is_tensor(value) else value
+                for value in (scene_axes, map_axes, scene_position, map_position)
+            )
     else:
         dtype = np.result_type(scene_axes.dtype, map_axes.dtype, np.float32)
     scene_axes, map_axes = _paired(scene_axes, map_axes, dtype=dtype)
@@ -148,12 +167,13 @@ def relative_registration(scene, map_data):
     axes = _rigid_matmul(rotation, map_axes)
     offset = _rigid_matmul(rotation, delta)
     zero = axes[0, 0] * 0
-    return _matrix(
+    result = _matrix(
         (*axes[0], offset[0]),
         (*axes[1], offset[1]),
         (*axes[2], offset[2]),
         (zero, zero, zero, zero + 1),
     )
+    return result if output_device is None else result.float().to(output_device)
 
 
 def _promote_half(value):
