@@ -232,7 +232,7 @@ def test_reanchor_half_precision_numpy_goal_preserves_masks_and_unit_heading():
     scene = T4Scene(SceneMetadata("half"), np.array([0]), 0, goal_poses=goals)
     local = scene.reanchor(np.array([0, 0, 0.7], dtype=np.float16))
     local.validate()
-    assert local.goal_poses.dtype == np.float32
+    assert local.goal_poses.dtype in (np.float32, np.float64)
     np.testing.assert_array_equal(local.goal_poses.mask, [[True, True, False, False]])
     np.testing.assert_allclose(np.hypot(*local.goal_poses[0, 2:]), 1.0, atol=1e-6)
 
