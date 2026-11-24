@@ -388,7 +388,7 @@ def test_map_alignment_requires_scene_registration_even_with_a_registered_map():
 def test_map_alignment_keeps_the_precision_of_both_registrations(torch_scene, device):
     torch = pytest.importorskip("torch")
     if device == "mps" and not torch.backends.mps.is_available():
-        pytest.skip("Apple Metal unavailable")
+        pytest.skip(f"{device} device unavailable")
     double = np.eye(4)
     double[0, 3] = 4_000_000.05
     single = torch.eye(4, dtype=torch.float32, device=device)
@@ -527,7 +527,7 @@ def test_reanchor_keeps_rigid_geometry_serializable_under_autocast(dtype):
 def test_reanchoring_the_scene_to_the_map_origin_aligns_the_map(device):
     torch = pytest.importorskip("torch")
     if device == "mps" and not torch.backends.mps.is_available():
-        pytest.skip("Apple Metal unavailable")
+        pytest.skip(f"{device} device unavailable")
     registration = torch.eye(4, device=device)
     registration[1, 3] = 4_500_000
     registration.requires_grad_()
@@ -544,7 +544,7 @@ def test_reanchoring_the_scene_to_the_map_origin_aligns_the_map(device):
     local = scene.reanchor(anchor)
     world = local.global_origin_3d
     assert world.dtype == torch.float64
-    assert world.device.type == "cpu"  # CPU also holds the wide transform for a Metal Scene.
+    assert world.device.type == "cpu"
     np.testing.assert_array_equal(world.detach().cpu().numpy(), map_origin)
     np.testing.assert_array_equal(map_to_scene(local).detach().cpu().numpy(), np.eye(4))
     world[1, 3].backward()
@@ -622,7 +622,7 @@ def test_map_projection_accepts_non_native_float32_registration(torch_scene):
 def test_map_projection_before_and_after_reanchor(device):
     torch = pytest.importorskip("torch")
     if device == "mps" and not torch.backends.mps.is_available():
-        pytest.skip("Apple Metal unavailable")
+        pytest.skip(f"{device} device unavailable")
     world = torch.eye(4, device=device, dtype=torch.float32)
     world[1, 3] = 4_500_000
     scene = T4Scene(
