@@ -72,7 +72,7 @@ def _floating_registration(origin):
 def _planar_registration(pose):
     if pose is None:
         return None
-    x, y, yaw = planar_pose(_floating_registration(pose))
+    x, y, yaw = planar_pose(_promote_half(_floating_registration(pose)))
     ops = torch if is_tensor(yaw) else np
     return _stack(x, y, ops.cos(yaw), ops.sin(yaw))
 

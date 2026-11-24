@@ -24,12 +24,12 @@ point_in_map = np.array([11.0, 22.0, 0.0, 1.0])
 print(map_to_scene(local) @ point_in_map)  # [1. 2. 0. 1.]
 ```
 
-`map_to_scene` uses `global_origin_3d` from a Scene or frame and the map's
-registration. The map can supply a 3D or planar registration,
-with 3D taking precedence when both are present.
-The transform can also be computed with only a `MapReference`. Geometric
-queries require the loaded map. Frames, slices and reanchored Scenes share
-that geometry, so treat it as read-only.
+`map_to_scene` requires `global_origin_3d` on the Scene or frame and a
+map-to-world registration. It uses the map's `global_origin_3d` when present
+and its planar `global_origin` otherwise.
+A `MapReference` supplies enough map metadata for this transform. Geometric
+queries require the loaded map. Frames, slices and reanchored Scenes share that
+geometry, so treat it as read-only.
 
 ## Follow a route to the observed lights
 

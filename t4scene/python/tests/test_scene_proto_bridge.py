@@ -181,6 +181,18 @@ def test_scene_planar_origin_is_a_derived_projection_of_the_wire_transform():
     np.testing.assert_allclose(restored.global_origin, expected)
 
 
+def test_half_precision_planar_origin_matches_wire_round_trip():
+    matrix = np.eye(4, dtype=np.float16)
+    matrix[:2, :2] = [[-0.64501953125, 0.76416015625], [-0.76416015625, -0.64501953125]]
+    matrix[:3, 3] = (10, 20, 3)
+    scene = T4Scene(SceneMetadata("half-registration"), np.array([0]), 0, global_origin_3d=matrix)
+
+    restored = T4Scene.from_proto(scene.to_proto())
+    origin = scene.global_origin
+    np.testing.assert_allclose(origin, restored.global_origin, atol=3e-7, rtol=0)
+    np.testing.assert_allclose(np.linalg.norm(origin[2:]), 1.0, atol=3e-7, rtol=0)
+
+
 @pytest.mark.parametrize(
     "route",
     [

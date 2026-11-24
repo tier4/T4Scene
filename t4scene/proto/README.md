@@ -64,10 +64,11 @@ distinguishes a missing annotation batch from an observed empty set. Camera and
 LiDAR row wrappers distinguish missing entries from present empty payloads.
 Frame access is derived from these columns.
 
-The optional `global_origin_3d` registers the Scene in world coordinates.
-Each row of `goal_poses_3d` contains a complete 4×4 rigid transform or is
-fully masked. A flat source can encode either transform with translation
-`(x, y, 0)` and a rotation about the z axis.
+The optional Scene-to-world transform `global_origin_3d` stores a 3×3
+rotation and a 3D translation. Each row of `goal_poses_3d` stores a
+4×4 goal-to-Scene transform or is fully masked if the goal is unavailable.
+A flat source can encode either transform with translation `(x, y, 0)`
+and a rotation about the z axis.
 
 ## Box and cylinder dimensions
 

@@ -50,7 +50,7 @@ print(frame.timestamp_ns, frame.ego_status.ego_velocity_3d.tolist())
 ```
 
 After editing public fields, call `scene.validate()` before selecting frames
-or slices. An entirely masked goal or ego vector becomes `None` on a frame.
+or slices. An entirely masked ego vector becomes `None` on a frame.
 A partly known vector retains its component mask. A window keeps only routes
 selected by its rows and omits routes if all are missing.
 NumPy time-column slices share storage and reject writes through the view.
@@ -62,18 +62,23 @@ start, excludes its stop, and must contain the current row. Observations keep
 their measurement times. An absent component is `None`. NumPy masks identify
 unavailable values within a present array.
 
-Set `scene.global_origin_3d` to register the Scene in world coordinates.
-`scene.global_origin` is a read-only `(x, y, cos(yaw), sin(yaw))` view of
-that transform. It returns `None` for an unregistered Scene.
-
-Read a frame's goal-to-Scene transform from `frame.goal_pose_3d`. For a planar
-view, pass a known matrix to `planar_pose()` from `t4scene.data.ego` to get
-`(x, y, yaw)`.
-
 When reading ego columns in bulk, apply `scene.ego.available` if present,
 including when reducing derived values such as `longitudinal_speeds`. Raw
 storage can hold values for an unavailable row. For row-wise access,
 `scene.frame_at(i).ego_status` returns `None` for that row.
+
+## Read goals and Scene registration
+
+Read the current goal from `scene.goal_pose_3d` or another row's goal from
+`scene.frame_at(i).goal_pose_3d`. A known goal is a 4×4 goal-to-Scene
+transform. A missing goal returns `None`. For planar coordinates,
+`planar_pose()` from `t4scene.data.ego` projects the transform to
+`(x, y, yaw)`. See the
+[goal exchange example](tests/test_goal_poses_3d.py).
+
+Set `scene.global_origin_3d` to a 4×4 Scene-to-world transform.
+`scene.global_origin` derives `(x, y, cos(yaw), sin(yaw))` as a read-only
+property. An unregistered Scene returns `None` for both.
 
 ## Declare the Scene inputs a consumer needs
 

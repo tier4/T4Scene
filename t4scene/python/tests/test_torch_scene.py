@@ -336,17 +336,21 @@ def test_frame_packing_converts_shared_registration_only_once(device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-def test_scene_planar_origin_preserves_tensor_device_and_gradient(device):
+@pytest.mark.parametrize("dtype", [torch.float64, torch.float16, torch.bfloat16])
+def test_scene_planar_origin_preserves_tensor_device_and_gradient(device, dtype):
     transform = torch.tensor(
         [[0.0, -1.0, 0.0, 10.0], [1.0, 0.0, 0.0, 20.0], [0, 0, 1, 3], [0, 0, 0, 1]],
-        dtype=torch.float64,
+        dtype=dtype,
         device=device,
         requires_grad=True,
     )
     scene = T4Scene(SceneMetadata("spatial-origin"), np.array([0]), 0, global_origin_3d=transform)
 
     origin = scene.global_origin
-    torch.testing.assert_close(origin, transform.new_tensor([10.0, 20.0, 0.0, 1.0]))
+    expected_dtype = torch.float64 if dtype == torch.float64 else torch.float32
+    torch.testing.assert_close(
+        origin, torch.tensor([10.0, 20.0, 0.0, 1.0], dtype=expected_dtype, device=device)
+    )
     (origin[0] + origin[2]).backward()
     torch.testing.assert_close(transform.grad[0, [0, 3]], transform.new_tensor([1.0, 1.0]))
 
