@@ -262,26 +262,76 @@ def test_map_displacement_between_adjacent_wide_integer_origins(backend, x):
 
 def test_reanchor_half_precision_numpy_goal_preserves_masks_and_unit_heading():
     goals = np.ma.array(
-        [[2.0, 3.0, 1.0, 0.0]], dtype=np.float16, mask=[[True, False, False, False]]
+        [[2, 3, np.cos(0.3), np.sin(0.3)], [2, 3, 1, 0]],
+        dtype=np.float16,
+        mask=[[True, False, False, False], [False, False, False, True]],
     )
-    scene = T4Scene(SceneMetadata("half"), np.array([0]), 0, goal_poses=goals)
+    scene = T4Scene(SceneMetadata("half"), np.array([0, 10]), 0, goal_poses=goals)
     local = scene.reanchor(np.array([0, 0, 0.7], dtype=np.float16))
-    local.validate()
     assert local.goal_poses.dtype in (np.float32, np.float64)
-    np.testing.assert_array_equal(local.goal_poses.mask, [[True, True, False, False]])
-    np.testing.assert_allclose(np.hypot(*local.goal_poses[0, 2:]), 1.0, atol=1e-6)
+    restored = T4Scene.from_proto(local.to_proto())
+    np.testing.assert_array_equal(
+        restored.goal_poses.mask, [[True, True, False, False], [False, False, True, True]]
+    )
+    np.testing.assert_allclose(np.hypot(*restored.goal_poses[0, 2:]), 1.0, atol=1e-6)
 
 
-@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
-def test_reanchor_half_precision_tensor_goal_is_valid_and_differentiable(dtype):
+@pytest.mark.parametrize(
+    ("field_dtype", "origin_dtype", "autocast"),
+    [
+        ("float16", "float16", False),
+        ("bfloat16", "bfloat16", False),
+        ("float32", "float32", True),
+        ("float32", "float16", True),
+    ],
+)
+def test_reanchored_planar_goal_validates_under_low_precision(field_dtype, origin_dtype, autocast):
     torch = pytest.importorskip("torch")
-    options = {"dtype": getattr(torch, dtype), "requires_grad": True}
-    goals = torch.tensor([[2.0, 3.0, 1.0, 0.0]], **options)
-    origin = torch.tensor([0.0, 0.0, 0.7], **options)
+    heading = 0.3
+    goals = torch.tensor(
+        [[1, 2, np.cos(heading), np.sin(heading)]],
+        dtype=getattr(torch, field_dtype),
+        requires_grad=True,
+    )
+    origin = torch.tensor([1, 2, np.pi / 4], dtype=getattr(torch, origin_dtype), requires_grad=True)
     scene = T4Scene(SceneMetadata("half"), np.array([0]), 0, goal_poses=goals)
-    local = scene.reanchor(origin)
-    local.validate()
+    with torch.autocast("cpu", dtype=torch.bfloat16, enabled=autocast):
+        local = scene.reanchor(origin)
+
     assert local.goal_poses.dtype == torch.float32
     assert local.goal_poses.device == goals.device
-    local.goal_poses[0, 3].backward()
-    assert origin.grad[2].abs() > 0 and goals.grad[0, 2].abs() > 0
+    local.validate()
+    restored = T4Scene.from_proto(local.to_proto())
+    c, s = goals[0, 2:].detach().tolist()
+    yaw = np.arctan2(s, c) - origin[2].item()
+    np.testing.assert_allclose(
+        restored.goal_poses[0], [0, 0, np.cos(yaw), np.sin(yaw)], rtol=0, atol=4e-7
+    )
+    local.goal_poses[0, 2].backward()
+    assert torch.isfinite(goals.grad).all() and goals.grad[0, 2] != 0
+    assert torch.isfinite(origin.grad).all() and origin.grad[2] != 0
+
+
+def test_reanchor_leaves_materially_non_unit_planar_goals_invalid():
+    goals = np.array([[0, 0, 0.5, 0.5]], dtype=np.float16)
+    scene = T4Scene(SceneMetadata("invalid-goal"), np.array([0]), 0, goal_poses=goals)
+
+    with pytest.raises(ValueError, match="unit cos/sin"):
+        scene.reanchor((0, 0, 1)).to_proto()
+
+
+def test_reanchor_model_data_can_use_promoted_transform_with_half_values():
+    torch = pytest.importorskip("torch")
+    origin = torch.tensor([1, 2, 0], dtype=torch.float16)
+    point = torch.tensor([1, 2, 0, 1], dtype=origin.dtype)
+    scene = T4Scene(
+        SceneMetadata("half-precision-callback"), np.array([0]), 0, model_data={"point": point}
+    )
+    local = scene.reanchor(
+        origin,
+        reanchor_model_data=lambda payload, matrix: {"point": matrix @ payload["point"].to(matrix)},
+    )
+
+    torch.testing.assert_close(
+        local.model_data["point"], torch.tensor([0, 0, 0, 1], dtype=torch.float64)
+    )

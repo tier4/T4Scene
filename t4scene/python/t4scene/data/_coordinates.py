@@ -141,6 +141,26 @@ def _promote_half(value):
     return value.astype(np.float32) if getattr(value, "dtype", None) == np.float16 else value
 
 
+def _correct_heading_roundoff(heading, tolerance):
+    if is_tensor(heading):
+        length = torch.linalg.vector_norm(heading, dim=-1)
+        error = (length - 1).abs()
+        scale = torch.where((error > 0) & (error <= tolerance), length, 1)
+    else:
+        length = np.hypot(heading[..., 0], heading[..., 1])
+        error = np.abs(length - 1)
+        near_unit = np.ma.filled((error > 0) & (error <= tolerance), False)
+        scale = np.where(near_unit, np.ma.getdata(length), 1)
+    return heading / scale[..., None]
+
+
+def _rotate_planar(values, rotation):
+    if is_tensor(values):
+        # Autocast can narrow matmul operands and invalidate a unit heading.
+        return (values[..., None, :] * rotation).sum(dim=-1)
+    return _linear(values, rotation)
+
+
 class _PlanarChange:
     def __init__(self, origin):
         origin = origin if is_tensor(origin) else np.asanyarray(origin)
@@ -194,14 +214,20 @@ class _PlanarChange:
     def planar_poses(self, values):
         if values is None:
             return None
-        # Half-precision sin/cos pairs can round outside the unit-heading tolerance.
-        values = _promote_half(values)
+        source = values if is_tensor(values) else np.asanyarray(values)
+        working = _promote_half(source)
         # Select a backend and dtype for the entire field. A mask confined to
         # position or heading still requires a NumPy result for both halves.
-        values, transform = _paired(values, self.for_field(values).to_new)
+        values, transform = _paired(working, self.for_field(working).to_new)
+        heading = values[..., 2:]
+        if working is not source:
+            # Correct only rounding expected from the original storage dtype.
+            info = torch.finfo(source.dtype) if is_tensor(source) else np.finfo(source.dtype)
+            heading = _correct_heading_roundoff(heading, info.eps)
+        rotation = transform[:2, :2]
         return _join(
-            _transform_xy(values[..., :2], transform, point=True),
-            _transform_xy(values[..., 2:], transform, point=False),
+            _rotate_planar(values[..., :2], rotation) + transform[:2, 3],
+            _rotate_planar(heading, rotation),
         )
 
     def poses(self, values):
