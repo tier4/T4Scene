@@ -253,15 +253,24 @@ struct SceneBuilder::Impl {
   Samples<Accel> acceleration;
   std::optional<int64_t> discarded_before;
   std::optional<std::chrono::steady_clock::time_point> last_odometry_warning;
+
+  bool route_is_persistent() const {
+    const auto input = config.additional.find("route");
+    return input != config.additional.end() &&
+           input->second.rule.method == Method::Previous &&
+           !input->second.rule.limit_ns;
+  }
+
   template <class T, class Read>
   bool admit(Samples<T> &rows, const std::string &topic, int64_t received,
-             Read read) {
+             Read read, bool allow_before_cutoff = false) {
     if (topic.empty())
       return false;
     try {
       auto [measured, value] = read();
       std::unique_lock lock(mutex);
-      const bool before_cutoff = discarded_before && measured < *discarded_before;
+      const bool before_cutoff = !allow_before_cutoff && discarded_before &&
+                                 measured < *discarded_before;
       const bool non_increasing =
           config.monotonic && !rows.empty() && measured <= rows.back().measured;
       if (!before_cutoff && !non_increasing) {
@@ -526,14 +535,16 @@ T4Scene SceneBuilder::convert(
 }
 bool SceneBuilder::ingest(const autoware_planning_msgs::msg::LaneletRoute &msg,
                           int64_t received) {
-  return impl_->admit(impl_->route, topic("route"), received, [&] {
+  auto read = [&] {
     if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
       throw std::invalid_argument("unexpected route frame");
     auto route = read_route(msg);
     const auto measured = *route.route.timestamp_ns;
     return std::pair{
         measured, std::make_shared<const RouteObservation>(std::move(route))};
-  });
+  };
+  return impl_->admit(impl_->route, topic("route"), received, read,
+                      impl_->route_is_persistent());
 }
 T4Scene SceneBuilder::convert(
     const autoware_planning_msgs::msg::LaneletRoute &msg) const {
@@ -639,9 +650,7 @@ void SceneBuilder::discard_before(int64_t cutoff) {
   drop(impl_->traffic_lights);
   drop(impl_->acceleration);
   auto &routes = impl_->route;
-  if (auto it = impl_->config.additional.find("route");
-      it != impl_->config.additional.end() && !it->second.rule.limit_ns &&
-      it->second.rule.method == Method::Previous) {
+  if (impl_->route_is_persistent()) {
     // Keep the winning persistent route for each possible receipt cutoff.
     Samples<std::shared_ptr<const RouteObservation>> prior;
     for (auto &route : routes)

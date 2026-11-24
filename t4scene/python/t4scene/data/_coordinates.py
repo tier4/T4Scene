@@ -20,10 +20,10 @@ def _matrix(*rows):
     return _stack(*(_stack(*row) for row in rows)).swapaxes(-1, -2)
 
 
-def _paired(left, right):
-    """Use the field's device and floating dtype, preserving differentiable operands."""
+def _paired(left, right, *, dtype=None):
+    """Use the field's device and default floating dtype, preserving gradients."""
     if not (is_tensor(left) or is_tensor(right)):
-        return np.asanyarray(left), np.asanyarray(right)
+        return np.asanyarray(left, dtype=dtype), np.asanyarray(right, dtype=dtype)
     tensor = left if is_tensor(left) else right
     if any(np.ma.isMaskedArray(v) and np.ma.getmaskarray(v).any() for v in (left, right)):
         # A masked NumPy field has no dense Torch equivalent. An anchor with a
@@ -31,18 +31,27 @@ def _paired(left, right):
         if tensor.requires_grad:
             raise ValueError("masked NumPy geometry requires a fixed origin")
         return tuple(to_numpy(v, copy_arrays=False) for v in (left, right))
-    dtype = tensor.dtype if tensor.is_floating_point() else torch.float64
+    if dtype is None:
+        dtype = tensor.dtype if tensor.is_floating_point() else torch.float64
     return tuple(torch.as_tensor(v, dtype=dtype, device=tensor.device) for v in (left, right))
 
 
-def _linear(values, matrix):
+def _rigid_matmul(left, right):
+    if is_tensor(left):
+        # Autocast may round a float32 product enough to lose orthonormality.
+        with torch.autocast(device_type=left.device.type, enabled=False):
+            return left @ right
+    return left @ right
+
+
+def _linear(values, matrix, *, rigid=False):
     values, matrix = _paired(values, matrix)
     if np.ma.isMaskedArray(values):
         mask = np.ma.getmaskarray(values)
         rotated = values.filled(0) @ matrix.T
         missing = (mask[..., None, :] & (np.abs(matrix) > 1e-12)).any(axis=-1)
         return np.ma.array(rotated, mask=missing)
-    return values @ matrix.T
+    return _rigid_matmul(values, matrix.T) if rigid else values @ matrix.T
 
 
 def _join(*parts):
@@ -115,18 +124,29 @@ def _integer_translation_words(value, axes):
 def relative_registration(scene, map_data):
     scene_axes, scene_position = _registration_parts(scene.global_origin_3d)
     map_axes, map_position = _registration_parts(map_data.global_origin_3d, map_data.global_origin)
-    scene_axes, map_axes = _paired(scene_axes, map_axes)
+    # Pair both rotations and translations at the same precision. Rounding
+    # either world origin before subtraction can erase a small local offset.
+    if is_tensor(scene_axes) or is_tensor(map_axes):
+        double = (np.dtype(np.float64), torch.float64)
+        dtype = (
+            torch.float64
+            if scene_axes.dtype in double or map_axes.dtype in double
+            else torch.float32
+        )
+    else:
+        dtype = np.result_type(scene_axes.dtype, map_axes.dtype, np.float32)
+    scene_axes, map_axes = _paired(scene_axes, map_axes, dtype=dtype)
     if _is_integral(scene_position) and _is_integral(map_position):
         scene_high, scene_low = _integer_translation_words(scene_position, scene_axes)
         map_high, map_low = _integer_translation_words(map_position, scene_axes)
         high = _floating_registration(map_high - scene_high)
         delta = high * (1 << 32) + (map_low - scene_low)
     else:
-        scene_position, map_position = _paired(scene_position, map_position)
+        scene_position, map_position = _paired(scene_position, map_position, dtype=scene_axes.dtype)
         delta = map_position - scene_position
     rotation = scene_axes.T
-    axes = rotation @ map_axes
-    offset = rotation @ delta
+    axes = _rigid_matmul(rotation, map_axes)
+    offset = _rigid_matmul(rotation, delta)
     zero = axes[0, 0] * 0
     return _matrix(
         (*axes[0], offset[0]),
@@ -197,7 +217,10 @@ class _PlanarChange:
     def poses(self, values):
         if values is None:
             return None
-        result = _linear(values.swapaxes(-1, -2), self.for_field(values).to_new).swapaxes(-1, -2)
+        values = _promote_half(values)
+        result = _linear(
+            values.swapaxes(-1, -2), self.for_field(values).to_new, rigid=True
+        ).swapaxes(-1, -2)
         if np.ma.isMaskedArray(result):
             # The data contract represents an unknown rotation as one missing block.
             rotation = result.mask[..., :3, :3]
@@ -209,14 +232,15 @@ class _PlanarChange:
         if headings is not None:
             headings, yaw = _paired(headings, self.for_field(headings).yaw)
             headings = (headings - yaw + np.pi) % (2 * np.pi) - np.pi
+        orientations = _promote_half(group.orientations)
         changes = dict(
             positions=self.xy(group.positions, point=True),
             headings=headings,
             velocities=self.xy(group.velocities),
             accelerations=self.xy(group.accelerations),
             orientations=None
-            if group.orientations is None
-            else _linear(group.orientations, self.for_field(group.orientations).quaternion),
+            if orientations is None
+            else _linear(orientations, self.for_field(orientations).quaternion, rigid=True),
         )
         if hasattr(group, "vertices"):
             changes["vertices"] = self.xy(group.vertices, point=True)
@@ -233,7 +257,7 @@ def reanchor(scene, origin, reanchor_model_data):
             or (ego.available is not None and not ego.available[i])
         ):
             raise ValueError("reanchor requires an origin or a known current ego pose")
-        origin = planar_pose(ego.poses_3d[i])
+        origin = planar_pose(_promote_half(ego.poses_3d[i]))
     change = _PlanarChange(origin)
     model_data = scene.model_data
     if model_data and reanchor_model_data is None:
@@ -251,10 +275,10 @@ def reanchor(scene, origin, reanchor_model_data):
     if annotations is not None:
         groups = {name: change.objects(group) for name, group in annotations.values.iter_groups()}
         annotations = replace(annotations, values=replace(annotations.values, **groups))
-    reg3 = scene.global_origin_3d
+    reg3 = _promote_half(scene.global_origin_3d)
     if reg3 is not None:
         old, new = _paired(reg3, change.for_field(reg3).to_old)
-        reg3 = old @ new
+        reg3 = _rigid_matmul(old, new)
     if model_data:
         model_data = reanchor_model_data(model_data, change.in_double_precision().to_new)
     return replace(

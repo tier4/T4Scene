@@ -40,7 +40,22 @@ template <class Record> Transform3D map_transform(const Record &record) {
   const auto map_to_world = map.global_origin_3d
                                 ? *map.global_origin_3d
                                 : planar_matrix(*map.global_origin);
-  return compose(inverse_rigid(*record.global_origin_3d), map_to_world);
+  const auto &scene_to_world = *record.global_origin_3d;
+  const Vector3 offset{map_to_world[3] - scene_to_world[3],
+                       map_to_world[7] - scene_to_world[7],
+                       map_to_world[11] - scene_to_world[11]};
+  // Rotate the world-space difference and use the rigid homogeneous row.
+  Transform3D result{};
+  result[15] = 1;
+  for (std::size_t i = 0; i < 3; ++i) {
+    for (std::size_t k = 0; k < 3; ++k) {
+      const double axis = scene_to_world[4 * k + i];
+      for (std::size_t j = 0; j < 3; ++j)
+        result[4 * i + j] += axis * map_to_world[4 * k + j];
+      result[4 * i + 3] += axis * offset[k];
+    }
+  }
+  return result;
 }
 
 // Rotate one pair of coordinates or components. Unknown inputs affect only

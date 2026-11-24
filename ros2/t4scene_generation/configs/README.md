@@ -191,7 +191,10 @@ for odometry and steering, and for acceleration in the offline presets. They
 use a 200 ms `max_age_ns` for turn indicators, tracked objects, and traffic
 lights. Routes use `previous` without an age limit so the last route can
 persist until a new one arrives. `discard_before()` retains preceding route
-updates that can still be selected at different receipt cutoffs.
+updates that can still be selected at different receipt cutoffs. An unbounded
+`previous` route can also arrive after pruning with a measurement stamp before
+the cutoff. The configured timestamp ordering and snapshot receipt cutoffs
+still apply.
 
 ## Example with odometry only
 

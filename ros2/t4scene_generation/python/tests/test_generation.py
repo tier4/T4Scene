@@ -434,6 +434,28 @@ class InstalledGenerationTest(unittest.TestCase):
                 scene = builder.build_window(10 * STEP, "replay", received_through_ns=cutoff * STEP)
                 self.assertEqual(scene.current_frame.route.segments[0].preferred_lane_id, expected)
 
+    def test_first_persistent_route_can_arrive_after_pruning(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        anchor, received = 100 * STEP, 101 * STEP
+        self.assertTrue(builder.ingest(odometry(100), anchor))
+        builder.discard_before(60 * STEP)
+
+        lane = LaneletPrimitive(id=42, primitive_type="lane")
+        route = LaneletRoute(segments=[LaneletSegment(preferred_primitive=lane, primitives=[lane])])
+        route.header.frame_id = "map"
+        route.header.stamp.sec = 1
+        route.goal_pose.orientation.w = 1.0
+        route.goal_pose.position.x = 57.0
+        self.assertTrue(builder.ingest(route, received))
+        self.assertFalse(builder.ingest(route, received + STEP))
+
+        before_receipt = builder.build_window(anchor, "before", received_through_ns=received - 1)
+        self.assertIsNone(before_receipt.current_frame.route)
+        self.assertIsNone(before_receipt.current_frame.goal_pose_3d)
+        after_receipt = builder.build_window(anchor, "after", received_through_ns=received)
+        self.assertEqual(after_receipt.current_frame.route.segments[0].preferred_lane_id, 42)
+        self.assertEqual(after_receipt.current_frame.goal_pose_3d[0, 3], 57.0)
+
     def test_object_orientation_uses_the_reported_quaternion(self):
         builder = SceneBuilder(CONFIGS / "online.yaml")
         obj = TrackedObject()
