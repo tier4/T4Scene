@@ -146,13 +146,12 @@ each Scene. See [working with maps](maps.md#exchange-a-map-once).
 Reanchoring subtracts the origin from point coordinates before rotating them.
 Supply projected world coordinates in float64 to preserve sub-metre offsets.
 Reanchoring and map alignment perform world registration arithmetic in at least
-float64, even when both inputs are float32. On Metal, the absolute registration
-stays in float64 on CPU. NumPy fields keep the promoted precision when
-reanchored with either a NumPy or a Torch origin.
+float64, even when both inputs are float32. NumPy fields keep the promoted
+precision when reanchored with either a NumPy or a Torch origin.
 Local Torch geometry keeps its floating dtype with a float32 minimum, including
 inside autocast. Use float64 tensors if local point coordinates still have
-projected-map magnitudes. The [map guide](maps.md) gives the result dtype and
-device for relative map transforms.
+projected-map magnitudes. The [map guide](maps.md) describes the result dtype
+for relative map transforms.
 
 **Model-owned fields.** If `scene.model_data` is nonempty, pass a callback when
 slicing or changing axes. `slice_model_data(payload, start, stop)` receives the

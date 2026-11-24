@@ -133,7 +133,7 @@ def _subtract_origin(points, origin):
         return points - origin
     if points.dtype == torch.float32:
         # Keep the wide origin's low bits without moving the point data to a wider
-        # dtype or device. Metal does not support float64 point arrays.
+        # dtype or device.
         limit = np.finfo(np.float32).max
         bounded = origin.clip(-limit, limit)
         rounded = bounded.float() if is_tensor(bounded) else bounded.astype(np.float32)
