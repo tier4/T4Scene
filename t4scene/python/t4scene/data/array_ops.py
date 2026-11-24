@@ -83,10 +83,9 @@ def geometry_array(value):
 
 
 def geometry_pair(left, right, *, promote=False):
-    """Align geometry to the field, optionally promoting two measured operands."""
+    """Let NumPy promote operands. Torch matmul requires a shared device and dtype."""
     if not (is_tensor(left) or is_tensor(right)):
-        left = np.asanyarray(left)
-        return left, np.asanyarray(right, dtype=None if promote else left.dtype)
+        return np.asanyarray(left), np.asanyarray(right)
     tensor = left if is_tensor(left) else right
     if any(np.ma.isMaskedArray(v) and np.ma.getmaskarray(v).any() for v in (left, right)):
         # A masked NumPy field has no dense Torch equivalent. An anchor with a

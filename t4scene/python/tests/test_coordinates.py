@@ -415,7 +415,7 @@ def test_map_alignment_on_a_torch_device_without_autocast(monkeypatch, legacy_to
     )
     result = map_to_scene(scene)
     assert result.device == registration.device
-    assert result.dtype == torch.float64 and result.shape == (4, 4)
+    assert result.dtype == registration.dtype and result.shape == (4, 4)
 
 
 def test_reanchor_with_integer_quarter_turn_registration():
@@ -544,6 +544,66 @@ def test_numpy_float32_registration_preserves_a_local_quarter_metre():
     scene = T4Scene(SceneMetadata("projected"), np.array([0]), 0, global_origin_3d=world)
     local = scene.reanchor(np.array([0, 0.25, 0], dtype=np.float32))
     assert local.global_origin_3d[1, 3] == 4_500_000.25
+
+
+def test_reanchoring_preserves_world_position_and_composes():
+    pose = np.eye(4, dtype=np.float32)
+    pose[1, 3] = 4_500_000
+    scene = T4Scene(
+        SceneMetadata("projected"),
+        np.array([0]),
+        0,
+        ego=EgoSequence(poses_3d=pose[None]),
+        global_origin_3d=np.eye(4),
+    )
+    shifted = scene.reanchor((0, 0.25, 0))
+    np.testing.assert_array_equal(shifted.global_origin_3d @ shifted.ego.poses_3d[0], pose)
+    in_two_steps = shifted.reanchor((0, 4_500_000, 0))
+    direct = scene.reanchor((0, 4_500_000.25, 0))
+    np.testing.assert_array_equal(in_two_steps.ego.poses_3d, direct.ego.poses_3d)
+
+
+def test_planar_map_keeps_extended_precision_until_world_origins_are_subtracted():
+    if np.finfo(np.longdouble).nmant == np.finfo(np.float64).nmant:
+        pytest.skip("longdouble has the same precision as float64")
+    registration = np.eye(4)
+    registration[0, 3] = 2**52
+    origin = np.array([2**52, 0, 0], dtype=np.longdouble)
+    origin[0] += np.longdouble(0.25)
+    scene = T4Scene(
+        SceneMetadata("mixed-precision"),
+        np.array([0]),
+        0,
+        global_origin_3d=registration,
+        map=MapReference("a" * 64, scope="full", has_elevation=False, global_origin=origin),
+    )
+    scene.validate()
+    assert map_to_scene(scene)[0, 3] == 0.25
+
+
+@pytest.mark.parametrize("device", ["cpu", "mps"])
+def test_map_projection_before_and_after_reanchor(device):
+    torch = pytest.importorskip("torch")
+    if device == "mps" and not torch.backends.mps.is_available():
+        pytest.skip("Apple Metal unavailable")
+    world = torch.eye(4, device=device, dtype=torch.float32)
+    world[1, 3] = 4_500_000
+    scene = T4Scene(
+        SceneMetadata("map-points"),
+        np.array([0]),
+        0,
+        global_origin_3d=world,
+        map=MapReference("a" * 64, scope="full", has_elevation=True, global_origin_3d=world),
+    )
+    point = world.new_tensor([0, 1, 0, 1])
+    torch.testing.assert_close(map_to_scene(scene) @ point, point)
+    local = scene.reanchor(world.new_tensor([0, 0.25, 0]))
+    transform = map_to_scene(local)
+    assert transform.device == point.device
+    assert transform.dtype == (torch.float32 if device == "mps" else torch.float64)
+    torch.testing.assert_close(
+        transform @ point.to(dtype=transform.dtype), transform.new_tensor([0, 0.75, 0, 1])
+    )
 
 
 def test_reanchor_with_integer_radians_matches_floating_point_input():

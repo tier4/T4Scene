@@ -96,7 +96,7 @@ def _integer_translation_words(value, axes):
 def relative_registration(scene, map_data):
     scene_axes, scene_position = _registration_parts(scene.global_origin_3d)
     map_axes, map_position = _registration_parts(map_data.global_origin_3d, map_data.global_origin)
-    tensor = scene_position if is_tensor(scene_position) else map_position
+    registrations = (scene_position, map_position)
     scene_axes, map_axes = geometry_pair(world_geometry(scene_axes), world_geometry(map_axes))
     if _is_integral(scene_position) and _is_integral(map_position):
         scene_high, scene_low = _integer_translation_words(scene_position, scene_axes)
@@ -112,15 +112,22 @@ def relative_registration(scene, map_data):
     axes = rigid_matmul(rotation, map_axes)
     offset = rigid_matmul(rotation, delta)
     result = _homogeneous(axes, offset)
-    if is_tensor(tensor) and tensor.device.type == "mps":
-        return result.to(device=tensor.device, dtype=torch.float32)
+    # Narrow only the relative transform, after subtracting the world origins.
+    single_types = (np.dtype(np.float16), np.dtype(np.float32))
+    if is_tensor(result):
+        for position in registrations:
+            if is_tensor(position) and position.device.type == "mps":
+                return result.float().to(position.device)
+        single_types += (torch.float16, torch.bfloat16, torch.float32)
+    if all(position.dtype in single_types for position in registrations):
+        return result.float() if is_tensor(result) else result.astype(np.float32)
     return result
 
 
 def _subtract_origin(points, origin):
     if not is_tensor(points):
         origin = to_numpy(origin, copy_arrays=False) if is_tensor(origin) else origin
-        return (points - origin).astype(points.dtype, copy=False)
+        return points - origin
     if points.dtype == torch.float32:
         # Keep the wide origin's low bits without moving the point data to a wider
         # dtype or device. Metal does not support float64 point arrays.
