@@ -6,7 +6,8 @@
 namespace t4scene {
 namespace coordinate_detail {
 inline Transform3D planar_matrix(const Pose2D &p) {
-  return {p[2], -p[3], 0, p[0], p[3], p[2], 0, p[1], 0, 0, 1, 0, 0, 0, 0, 1};
+  const double c = std::cos(p[2]), s = std::sin(p[2]);
+  return {c, -s, 0, p[0], s, c, 0, p[1], 0, 0, 1, 0, 0, 0, 0, 1};
 }
 
 inline Transform3D compose_rigid(const Transform3D &a, const Transform3D &b) {
@@ -90,9 +91,8 @@ struct PlanarChange {
   double yaw;
   Transform3D to_old, to_new;
   Rotation rotation, half_rotation;
-  explicit PlanarChange(const Vector3 &origin)
-      : yaw(origin[2]), to_old(planar_matrix({origin[0], origin[1],
-                                              std::cos(yaw), std::sin(yaw)})),
+  explicit PlanarChange(const Pose2D &origin)
+      : yaw(origin[2]), to_old(planar_matrix(origin)),
         to_new(inverse_rigid(to_old)), rotation{to_old[0], to_old[4]},
         half_rotation{std::cos(yaw / 2), std::sin(yaw / 2)} {
     for (double v : origin)
@@ -184,7 +184,7 @@ inline Transform3D map_to_scene(const T4Frame &frame) {
 }
 
 inline T4Scene
-T4Scene::reanchor(std::optional<Vector3> origin,
+T4Scene::reanchor(std::optional<Pose2D> origin,
                   const ReanchorModelData &reanchor_model_data) const {
   using namespace coordinate_detail;
   if (ego)
@@ -196,8 +196,7 @@ T4Scene::reanchor(std::optional<Vector3> origin,
       throw std::invalid_argument(
           "reanchor requires an origin or a known current ego pose");
     const auto pose = ego->poses_3d->row(current_index);
-    origin =
-        Vector3{pose.at(3), pose.at(7), std::atan2(pose.at(4), pose.at(0))};
+    origin = Pose2D{pose.at(3), pose.at(7), std::atan2(pose.at(4), pose.at(0))};
   }
   const PlanarChange change(*origin);
   auto out = *this;

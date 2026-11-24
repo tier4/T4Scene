@@ -26,7 +26,8 @@ print(map_to_scene(local) @ point_in_map)  # [1. 2. 0. 1.]
 
 `map_to_scene` requires `global_origin_3d` on the Scene or frame and a
 map-to-world registration. It uses the map's `global_origin_3d` when present
-and its planar `global_origin` otherwise.
+and its planar `global_origin=(x, y, yaw)` otherwise. Here x and y locate the
+map origin in world metres and yaw is its rotation in radians.
 A `MapReference` supplies enough map metadata for this transform. Geometric
 queries require the loaded map. Frames, slices and reanchored Scenes share that
 geometry, so treat it as read-only.

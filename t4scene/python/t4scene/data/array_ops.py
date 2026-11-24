@@ -45,13 +45,92 @@ def validate_shape(value: Array | None, shape: tuple[int, ...], name: str) -> No
         raise ValueError(f"{name} must have shape {shape}")
 
 
-def validate_origin(value: Array | None) -> None:
-    validate_shape(value, (4,), "global_origin")
-    if value is not None:
-        if array_mask(value).any() or not np.isfinite(value).all():
-            raise ValueError("global_origin must be fully known and finite")
-        if not np.isclose(float(value[2]) ** 2 + float(value[3]) ** 2, 1.0):
-            raise ValueError("global_origin must contain a unit cos/sin heading")
+def planar_origin(value, name="origin"):
+    value = value if is_tensor(value) else np.asanyarray(value)
+    validate_shape(value, (3,), name)
+    ops = torch if is_tensor(value) else np
+    real = not value.is_complex() if is_tensor(value) else value.dtype.kind in "biuf"
+    if not real:
+        raise ValueError(f"{name} must contain real x, y and yaw")
+    if (np.ma.isMaskedArray(value) and np.ma.getmaskarray(value).any()) or not ops.isfinite(
+        value
+    ).all():
+        raise ValueError(f"{name} must contain known finite x, y and yaw")
+    return value
+
+
+def world_geometry(value):
+    """World transforms and anchors use at least float64 before any arithmetic."""
+    if is_tensor(value):
+        device = "cpu" if value.device.type == "mps" else value.device
+        return value.to(device=device, dtype=torch.float64)
+    value = np.asanyarray(value)
+    return value.astype(np.result_type(value.dtype, np.float64), copy=False)
+
+
+def geometry_array(value):
+    """Use signed floating arithmetic and at least float32 for local geometry."""
+    if is_tensor(value):
+        if value.dtype in (torch.float64, torch.float32):
+            return value
+        return (
+            value.float()
+            if value.is_floating_point() or value.device.type == "mps"
+            else value.double()
+        )
+    value = np.asanyarray(value)
+    return value.astype(np.result_type(value.dtype, np.float32), copy=False)
+
+
+def geometry_pair(left, right, *, promote=False):
+    """Align geometry to the field, optionally promoting two measured operands."""
+    if not (is_tensor(left) or is_tensor(right)):
+        left = np.asanyarray(left)
+        return left, np.asanyarray(right, dtype=None if promote else left.dtype)
+    tensor = left if is_tensor(left) else right
+    if any(np.ma.isMaskedArray(v) and np.ma.getmaskarray(v).any() for v in (left, right)):
+        # A masked NumPy field has no dense Torch equivalent. An anchor with a
+        # live graph cannot cross into NumPy implicitly.
+        if tensor.requires_grad:
+            raise ValueError(
+                "masked NumPy geometry requires a fixed origin or explicit detach=True"
+            )
+        return tuple(to_numpy(v, copy_arrays=False) for v in (left, right))
+    left = torch.as_tensor(left, device=tensor.device)
+    if promote:
+        right = torch.as_tensor(right, device=tensor.device)
+        left = left.to(torch.promote_types(left.dtype, right.dtype))
+    return left, torch.as_tensor(right, dtype=left.dtype, device=tensor.device)
+
+
+def rigid_matmul(left, right):
+    if is_tensor(left):
+        device_type = left.device.type
+        is_available = getattr(torch.amp.autocast_mode, "is_autocast_available", None)
+        # Torch 2.1 predates the availability query and rejects other devices.
+        can_autocast = (
+            is_available(device_type)
+            if is_available is not None
+            else device_type in ("cpu", "cuda", "xpu", "ipu", "hpu", "xla")
+        )
+        if can_autocast:
+            # Keep coordinates and rotation blocks at their working precision.
+            with torch.autocast(device_type=device_type, enabled=False):
+                return left @ right
+    return left @ right
+
+
+def rotate_components(values, matrix):
+    """Apply a shared or per-row rotation to vectors with optional component masks."""
+    if np.ma.isMaskedArray(values) or np.ma.isMaskedArray(matrix):
+        r = np.ma.filled(matrix, 0)
+        missing = (np.ma.getmaskarray(values)[..., None, :] & (np.abs(r) > 1e-12)).any(axis=-1)
+        missing |= np.ma.getmaskarray(matrix).any(axis=(-2, -1))[..., None]
+        rotated = (r @ np.ma.filled(values, 0)[..., None])[..., 0]
+        return np.ma.array(rotated, mask=missing)
+    if matrix.ndim == 2:
+        return rigid_matmul(values, matrix.T)
+    return rigid_matmul(matrix, values[..., None])[..., 0]
 
 
 def rigid_rotation_for_validation(rotation, name):

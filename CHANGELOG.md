@@ -20,10 +20,17 @@ compatibility.
 - Standalone C++ builds with `cmake -S t4scene` and Autoware workspace builds with
   `vcs import` and `colcon`.
 
+### Changed
+
+- Python and C++ planar poses use `(x, y, yaw)` in metres and radians. Update
+  four-component map origins and Python Scene origin consumers by replacing
+  the heading pair with `atan2(sin_yaw, cos_yaw)`. Existing Protobuf snapshots
+  retain their original heading encoding.
+
 ### Fixed
 
-- Python composes the Scene-to-world registration using the precision of both
-  inputs when reanchoring. Integer yaw inputs support signed angle differences.
+- Python computes Scene and map registration in at least float64. On Metal,
+  reanchoring keeps the absolute registration on CPU in double precision. Integer yaw inputs support signed angle differences.
 - Planar ego constructors preserve rigid rotations for half-precision and integer
   yaw inputs and check the component count for poses, velocities and accelerations.
 - Python and C++ preserve local displacements and rigid geometry when

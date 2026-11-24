@@ -167,7 +167,7 @@ def test_scene_planar_origin_is_a_derived_projection_of_the_wire_transform():
         ]
     )
     scene.global_origin_3d = matrix
-    expected = np.array([10.0, 20.0, c, s])
+    expected = np.array([10.0, 20.0, yaw])
     np.testing.assert_allclose(scene.global_origin, expected)
     with pytest.raises(AttributeError):
         scene.global_origin = expected
@@ -190,7 +190,7 @@ def test_half_precision_planar_origin_matches_wire_round_trip():
     restored = T4Scene.from_proto(scene.to_proto())
     origin = scene.global_origin
     np.testing.assert_allclose(origin, restored.global_origin, atol=3e-7, rtol=0)
-    np.testing.assert_allclose(np.linalg.norm(origin[2:]), 1.0, atol=3e-7, rtol=0)
+    assert origin[2] == pytest.approx(np.arctan2(float(matrix[1, 0]), float(matrix[0, 0])))
 
 
 @pytest.mark.parametrize(

@@ -108,11 +108,13 @@ inline ::t4scene::Matrix3x3 read(const wire::Matrix3x3 &in) {
 inline void write(const ::t4scene::Pose2D &in, wire::Pose2D &out) {
   out.set_x(in[0]);
   out.set_y(in[1]);
-  out.set_cos_yaw(in[2]);
-  out.set_sin_yaw(in[3]);
+  out.set_cos_yaw(std::cos(in[2]));
+  out.set_sin_yaw(std::sin(in[2]));
 }
 inline ::t4scene::Pose2D read(const wire::Pose2D &in) {
-  return {in.x(), in.y(), in.cos_yaw(), in.sin_yaw()};
+  const double c = in.cos_yaw(), s = in.sin_yaw();
+  require(scene_detail::close(c * c + s * s, 1, 1e-8), "invalid planar origin");
+  return {in.x(), in.y(), std::atan2(s, c)};
 }
 inline void write(const ::t4scene::Transform3D &in, wire::RigidTransform3D &out) {
   scene_detail::check_pose(in.data());

@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
     }
     if (argc == 6) {
       scene = scene.reanchor(
-          Vector3{std::stod(argv[3]), std::stod(argv[4]), std::stod(argv[5])},
+          Pose2D{std::stod(argv[3]), std::stod(argv[4]), std::stod(argv[5])},
           [](const ModelData &, const Transform3D &m) {
             return ModelData{
                 {"old_to_new", NumericArray{Array<double>::from_values(

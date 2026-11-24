@@ -81,8 +81,10 @@ transform. A missing goal returns `None`. For planar coordinates,
 [goal exchange example](tests/test_goal_poses_3d.py).
 
 Set `scene.global_origin_3d` to a 4×4 Scene-to-world transform.
-`scene.global_origin` derives `(x, y, cos(yaw), sin(yaw))` as a read-only
-property. An unregistered Scene returns `None` for both.
+`scene.global_origin` projects it to the read-only planar pose `(x, y, yaw)`,
+with metres and radians. Map origins and ego poses use the same component
+order. A heading decoded from a rotation lies between −π and π. An
+unregistered Scene returns `None` for both.
 
 ## Declare the Scene inputs a consumer needs
 
@@ -142,12 +144,12 @@ each Scene. See [working with maps](maps.md#exchange-a-map-once).
 | Create windows from a bag or live messages | Use the [ROS2 Scene generator](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/python/README.md) for message selection and resampling. |
 
 Reanchoring subtracts the origin from point coordinates before rotating them.
-Keep projected world coordinates in float64 until they have been expressed
-relative to a local origin. Reanchoring computes points, vectors, poses,
-registrations and object orientations in at least float32, including inside a
-Torch autocast region. Scene registration uses the precision of both the stored
-transform and the new origin. On Metal, a double-precision registration is
-computed on CPU and the result is returned on the device in float32.
+Supply projected world coordinates in float64 to preserve sub-metre offsets.
+Reanchoring and map alignment perform world registration arithmetic in at least
+float64, even when both inputs are float32. On Metal, the absolute registration
+stays in float64 on CPU. A relative map transform requested from a Metal
+registration returns to Metal in float32. Local geometry uses at least float32,
+including inside Torch autocast.
 
 **Model-owned fields.** If `scene.model_data` is nonempty, pass a callback when
 slicing or changing axes. `slice_model_data(payload, start, stop)` receives the

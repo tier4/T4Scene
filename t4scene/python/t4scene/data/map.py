@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+
 from typing import TYPE_CHECKING
 
-from .array_ops import Array, validate_origin, validate_snapshot, validate_transform
+from .array_ops import Array, planar_origin, validate_snapshot, validate_transform
 
 if TYPE_CHECKING:
     from lanelet2.core import LaneletMap
@@ -14,7 +15,7 @@ if TYPE_CHECKING:
 @dataclass(eq=False, kw_only=True)
 class _Registration:
     map_id: str | None = None  # Optional source identity, independent of the resource hash.
-    global_origin: Array | None = None  # [4] map-to-world x/y/cos(yaw)/sin(yaw), metres.
+    global_origin: Array | None = None  # [3] map-to-world x, y (metres), yaw (radians).
     global_origin_3d: Array | None = None  # [4,4] map-to-world rigid transform.
     scope: str  # "full" supplied map or "local" subset.
     has_elevation: bool  # Whether resource z coordinates represent observed elevation.
@@ -26,7 +27,8 @@ class _Registration:
             raise ValueError("map scope must be full or local")
         if not isinstance(self.has_elevation, bool):
             raise ValueError("map has_elevation must be a boolean")
-        validate_origin(self.global_origin)
+        if self.global_origin is not None:
+            planar_origin(self.global_origin, "global_origin")
         validate_transform(self.global_origin_3d, "map global_origin_3d")
 
 

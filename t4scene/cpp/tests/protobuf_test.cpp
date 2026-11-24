@@ -48,9 +48,13 @@ void check_map_alignment_roundtrip() {
           "map alignment must survive a Protobuf round trip");
 
   scene.map->global_origin_3d.reset();
-  scene.map->global_origin = t4scene::Pose2D{1'000'010, 2'000'004, -1, 0};
-  require(t4scene::map_to_scene(scene) == expected,
-          "planar map registration must produce the same rigid map alignment");
+  scene.map->global_origin =
+      t4scene::Pose2D{1'000'010, 2'000'004, std::acos(-1.)};
+  const auto planar = t4scene::map_to_scene(scene);
+  for (size_t i = 0; i < planar.size(); ++i)
+    require(
+        std::abs(planar[i] - expected[i]) < 1e-14,
+        "planar map registration must produce the same rigid map alignment");
 }
 
 void check_reanchor_roundtrip() {
@@ -92,7 +96,7 @@ void check_reanchor_roundtrip() {
   polygon.footprint_available = Array<bool>::from_values({true}, {1});
   scene.validate();
 
-  const auto local = scene.reanchor(t4scene::Vector3{x, y, yaw});
+  const auto local = scene.reanchor(t4scene::Pose2D{x, y, yaw});
   const auto check_offset = [s, c](double dx, double dy) {
     require(std::abs(dx - s) < 1e-12 && std::abs(dy - c) < 1e-12,
             "reanchor must preserve the rotated one-metre offset");

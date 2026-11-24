@@ -42,7 +42,7 @@ def test_map_conversions_keep_independent_wrappers_without_serializing(monkeypat
             scope="full",
             has_elevation=True,
             map_id="shared-map",
-            global_origin=np.array([0.0, 0.0, 1.0, 0.0]),
+            global_origin=np.array([0.0, 0.0, 0.0]),
         ),
         model_data={"opaque": np.ones(2)},
     )
@@ -62,7 +62,7 @@ def test_map_conversions_keep_independent_wrappers_without_serializing(monkeypat
     left.map.global_origin[0] = 123
     assert right.map.global_origin[0] == original.map.global_origin[0] == 0
 
-    origin = torch.tensor([0.0, 0.0, 1.0, 0.0], requires_grad=True)
+    origin = torch.tensor([0.0, 0.0, 0.7], requires_grad=True)
     first.map.global_origin = origin * 2
     detached = detach(first)
     assert first.map.global_origin.requires_grad
@@ -349,10 +349,10 @@ def test_scene_planar_origin_preserves_tensor_device_and_gradient(device, dtype)
     origin = scene.global_origin
     expected_dtype = torch.float64 if dtype == torch.float64 else torch.float32
     torch.testing.assert_close(
-        origin, torch.tensor([10.0, 20.0, 0.0, 1.0], dtype=expected_dtype, device=device)
+        origin, torch.tensor([10.0, 20.0, np.pi / 2], dtype=expected_dtype, device=device)
     )
     (origin[0] + origin[2]).backward()
-    torch.testing.assert_close(transform.grad[0, [0, 3]], transform.new_tensor([1.0, 1.0]))
+    torch.testing.assert_close(transform.grad[0, [0, 3]], transform.new_tensor([-1.0, 1.0]))
 
 
 def test_tensor_projection_requires_aligned_acceleration_times():
