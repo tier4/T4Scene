@@ -1,4 +1,5 @@
 mode: window
+validate_scene: true
 grid: {interval_ns: 100000000, history_steps: 36, future_steps: 80}
 frames: {scene: map, body: base_link}
 inputs:
