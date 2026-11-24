@@ -68,7 +68,8 @@ static std::string uuid(const std::array<uint8_t, 16> &a) {
   return s;
 }
 
-std::optional<Array<double>> checked_ring(std::vector<Eigen::Vector2d> ring) {
+std::optional<Array<double>> checked_ring(std::vector<Eigen::Vector2d> ring,
+                                          bool projected) {
   ring.erase(std::unique(ring.begin(), ring.end()), ring.end());
   if (ring.size() > 1 && ring.front() == ring.back())
     ring.pop_back();
@@ -80,10 +81,24 @@ std::optional<Array<double>> checked_ring(std::vector<Eigen::Vector2d> ring) {
     return {ring[i].x(), ring[i].y()};
   };
   const auto origin = point(0);
-  long double area = 0;
-  for (size_t i = 1; i + 1 < n; ++i)
-    area += scene_detail::cross(origin, point(i), point(i + 1));
-  if (area < 0)
+  auto previous = origin;
+  long double twice_area = 0, extent = 0;
+  for (size_t i = 1; i < n; ++i) {
+    const auto current = point(i);
+    twice_area += scene_detail::cross(origin, previous, current);
+    if (projected)
+      extent = std::max({extent, std::abs(current[0] - origin[0]),
+                         std::abs(current[1] - origin[1])});
+    previous = current;
+  }
+  // A nearly edge-on ring can acquire an area from double rounding alone.
+  // Scale the area floor with the size and vertex count of the projected ring.
+  if (projected &&
+      (!std::isfinite(twice_area) ||
+       std::abs(twice_area) <=
+           std::numeric_limits<double>::epsilon() * n * extent * extent))
+    return std::nullopt;
+  if (twice_area < 0)
     std::reverse(ring.begin(), ring.end());
 
   Array<double> xy({n, 2});
@@ -112,7 +127,9 @@ void append_footprint(const geometry_msgs::msg::Polygon &footprint,
   const Eigen::Vector3d origin = xyz(points.front());
   const Eigen::Vector2d translation(position.x, position.y);
   Eigen::Vector3d previous_offset = Eigen::Vector3d::Zero();
-  bool spans_area = false;
+  bool spans_projected_area = false;
+  constexpr double projection_roundoff =
+      8 * std::numeric_limits<double>::epsilon();
   const bool constant_z = std::all_of(points.begin(), points.end(),
       [&](const auto &point) { return point.z == points.front().z; });
   std::vector<Eigen::Vector2d> local_ring, scene_ring;
@@ -122,9 +139,13 @@ void append_footprint(const geometry_msgs::msg::Polygon &footprint,
     if (!finite_xyz(point))
       return;
     const auto local = xyz(point);
-    if (!spans_area) {
+    if (!spans_projected_area) {
       const Eigen::Vector3d offset = local - origin;
-      spans_area = rotation.row(2).dot(previous_offset.cross(offset)) != 0;
+      const Eigen::Vector3d normal = previous_offset.cross(offset);
+      // Reject edge-on projections before translation can round them into polygons.
+      spans_projected_area =
+          std::abs(rotation.row(2).dot(normal)) >
+          projection_roundoff * normal.norm();
       previous_offset = offset;
     }
     const Eigen::Vector2d projected = rotation.topRows<2>() * local;
@@ -132,14 +153,14 @@ void append_footprint(const geometry_msgs::msg::Polygon &footprint,
                                     : projected);
     scene_ring.emplace_back(projected + translation);
   }
-  if (!spans_area)
+  if (!spans_projected_area)
     return;
 
   // Check before map translation can round away a contact between edges.
   // Constant-height footprints can use their original XY coordinates.
-  if (!checked_ring(std::move(local_ring)))
+  if (!checked_ring(std::move(local_ring), false))
     return;
-  if (auto xy = checked_ring(std::move(scene_ring)))
+  if (auto xy = checked_ring(std::move(scene_ring), true))
     vertices.insert(vertices.end(), xy->data(), xy->data() + xy->size());
 }
 

@@ -166,6 +166,41 @@ def test_numpy_float64_fields_keep_precision_with_float32_tensor_origin(device):
     torch.testing.assert_close(origin.grad, origin.new_tensor([-c, -s, -s * dx + c * dy]))
 
 
+@pytest.mark.parametrize("backend", ["numpy", "torch"])
+def test_reanchor_model_data_uses_the_float64_geometry_transform(backend):
+    origin = np.array([10_000_000, 10_000_000, 0.7], dtype=np.float32)
+    c, s = np.cos(float(origin[2])), np.sin(float(origin[2]))
+    point = np.array([10_000_010, 10_000_010, 0, 1], dtype=np.float64)
+    goal = np.array([[*point[:2], 1, 0]], dtype=np.float64)
+    if backend == "torch":
+        torch = pytest.importorskip("torch")
+        origin = torch.tensor(origin, requires_grad=True)
+        point = torch.from_numpy(point)
+        goal = torch.from_numpy(goal)
+
+    scene = T4Scene(
+        SceneMetadata("model-transform"),
+        np.array([0]),
+        0,
+        goal_poses=goal,
+        model_data={"point": point},
+    )
+
+    def transform(payload, old_to_new):
+        return {"point": old_to_new @ payload["point"]}
+
+    local = scene.reanchor(origin, reanchor_model_data=transform)
+    goal_xy = local.goal_poses[0, :2]
+    model_xy = local.model_data["point"][:2]
+    if backend == "torch":
+        assert model_xy.dtype == torch.float64 and model_xy.device == origin.device
+        model_xy[0].backward()
+        torch.testing.assert_close(origin.grad, origin.new_tensor([-c, -s, 10 * (c - s)]))
+        goal_xy, model_xy = goal_xy.detach().cpu(), model_xy.detach().cpu()
+    np.testing.assert_allclose(goal_xy, [10 * (c + s), 10 * (c - s)], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(model_xy, goal_xy, rtol=0, atol=1e-8)
+
+
 @pytest.mark.parametrize("spatial", [False, True])
 @pytest.mark.parametrize(("dtype", "map_x"), [(np.uint32, 90), (np.int8, -100)])
 def test_integer_map_displacement_matches_wire_round_trip(spatial, dtype, map_x):

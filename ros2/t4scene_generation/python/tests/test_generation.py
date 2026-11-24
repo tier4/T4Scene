@@ -80,7 +80,11 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertEqual(builder.topic("acceleration"), "")
         with self.assertRaisesRegex(ValueError, "unknown ROS2 input component: odom"):
             builder.topic("odom")
-        self.assertFalse(builder.ingest(AccelWithCovarianceStamped(), 0))
+        accel = AccelWithCovarianceStamped()
+        accel.header.frame_id = "map"
+        accel.accel.accel.linear.x = 2.0
+        self.assertFalse(builder.ingest(accel, 0))
+        self.assertEqual(builder.convert(accel).ego.accelerations_3d[0].tolist(), [2.0, 0.0, 0.0])
         self.assertTrue(builder.ingest(odometry(0), 0))
         scene = builder.build_latest_window("unconfigured-input")
         self.assertIsNone(scene.ego.accelerations_3d)
@@ -168,30 +172,28 @@ class InstalledGenerationTest(unittest.TestCase):
                 expected_stamp = anchor if accepted else 9 * STEP
                 self.assertEqual(int(rebuilt.ego.odometry_timestamps_ns[row]), expected_stamp)
 
-    def test_acceleration_axes_are_declared(self):
-        # Autoware's /localization/acceleration carries body-axis values under
-        # the odometry frame, so the declared axes decide whether to rotate.
+    def test_acceleration_axes_use_the_header_or_an_override(self):
         template = (CONFIGS / "window.yaml").read_text()
         declared = "    options: {axes: body}\n"
         self.assertIn(declared, template)
+        motion = odometry(10)
+        motion.pose.pose.orientation.z = 2**-0.5
+        motion.pose.pose.orientation.w = 2**-0.5
+        accel = AccelWithCovarianceStamped()
+        accel.header.stamp = motion.header.stamp
+        accel.accel.accel.linear.x = 2.0
         with TemporaryDirectory() as directory:
             config = Path(directory) / "axes.yaml"
-            for axes, frame_id, expected in (
-                ("body", "map", (0.0, 2.0)),
-                ("scene", "base_link", (2.0, 0.0)),
+            for options, frame_id, expected in (
+                (declared, "map", (0.0, 2.0)),
+                ("    options: {axes: scene}\n", "base_link", (2.0, 0.0)),
+                ("", "map", (2.0, 0.0)),
+                ("    options: {}\n", "/base_link", (0.0, 2.0)),
             ):
-                with self.subTest(axes=axes, frame_id=frame_id):
-                    config.write_text(
-                        template.replace(declared, f"    options: {{axes: {axes}}}\n")
-                    )
+                with self.subTest(options=options, frame_id=frame_id):
+                    config.write_text(template.replace(declared, options))
                     builder = SceneBuilder(config)
-                    motion = odometry(10)
-                    motion.pose.pose.orientation.z = 2**-0.5
-                    motion.pose.pose.orientation.w = 2**-0.5
-                    accel = AccelWithCovarianceStamped()
                     accel.header.frame_id = frame_id
-                    accel.header.stamp = motion.header.stamp
-                    accel.accel.accel.linear.x = 2.0
                     self.assertTrue(builder.ingest(motion, 10 * STEP))
                     self.assertTrue(builder.ingest(accel, 10 * STEP))
                     scene = builder.build_window(10 * STEP, "axes")
@@ -199,12 +201,21 @@ class InstalledGenerationTest(unittest.TestCase):
                     self.assertAlmostEqual(float(value[0]), expected[0])
                     self.assertAlmostEqual(float(value[1]), expected[1])
                     single = builder.convert(accel).ego.accelerations_3d[0]
+                    self.assertAlmostEqual(float(single[0]), expected[0])
                     self.assertAlmostEqual(float(single[1]), expected[1])
-            for invalid in ("    options: {axes: header}\n", "    options: {}\n", ""):
-                with self.subTest(invalid=invalid):
-                    config.write_text(template.replace(declared, invalid))
-                    with self.assertRaisesRegex(ValueError, "resampling.acceleration.options.axes"):
-                        SceneBuilder(config)
+
+            config.write_text(template.replace(declared, ""))
+            builder = SceneBuilder(config)
+            for unknown in ("", "sensor"):
+                with self.subTest(unknown=unknown):
+                    accel.header.frame_id = unknown
+                    self.assertFalse(builder.ingest(accel, 10 * STEP))
+                    with self.assertRaisesRegex(ValueError, "configured Scene or body frame"):
+                        builder.convert(accel)
+
+            config.write_text(template.replace(declared, "    options: {axes: header}\n"))
+            with self.assertRaisesRegex(ValueError, "resampling.acceleration.options.axes"):
+                SceneBuilder(config)
 
     def test_window_acceleration_holds_only_fresh_previous_measurements(self):
         with TemporaryDirectory() as directory:
@@ -567,6 +578,37 @@ class InstalledGenerationTest(unittest.TestCase):
                     self.assertEqual(
                         polygon.vertices.tolist(), [[5.0, 0.0], [6.0, 0.0], [5.0, 1.0]]
                     )
+
+    def test_nearly_edge_on_footprint_can_be_serialized(self):
+        from geometry_msgs.msg import Point32
+        from t4scene import T4Scene
+
+        obj = TrackedObject()
+        pose = obj.kinematics.pose_with_covariance.pose
+        orientation = pose.orientation
+        orientation.x = 0.4427701267914858
+        orientation.y = 0.5513207912105726
+        orientation.z = 0.5513207912105723
+        orientation.w = 0.4427701267914856
+        obj.shape.type = obj.shape.POLYGON
+        obj.shape.dimensions.z = 1.0
+        obj.shape.footprint.points = [
+            Point32(x=0.0, y=0.0),
+            Point32(x=0.3547491315895899, y=0.0),
+            Point32(x=2.841233820733091, y=1.6316352202717053),
+        ]
+        msg = TrackedObjects(objects=[obj])
+        msg.header.frame_id = "map"
+
+        builder = SceneBuilder(CONFIGS / "window.yaml")
+        for x, y in ((0.0, 0.0), (100.1, 120.2), (1000.1, 1200.2), (500000.1, 5700000.2)):
+            with self.subTest(position=(x, y)):
+                pose.position.x, pose.position.y = x, y
+                restored = T4Scene.from_proto(builder.convert(msg).to_proto())
+                polygon = restored.current_frame.annotations.polygons
+                self.assertEqual(polygon.positions.tolist(), [[x, y, 0.0]])
+                self.assertEqual(polygon.footprint_available.tolist(), [False])
+                self.assertEqual(polygon.vertices.shape, (0, 2))
 
     def test_recording_without_steering(self):
         with TemporaryDirectory() as directory:

@@ -19,7 +19,6 @@ enum class Method {
   InterpolateOrHoldPrevious
 };
 enum class Visibility { DecisionSnapshot, AtAnchor, All };
-// Axes of the acceleration vector, declared because headers mislabel them.
 enum class AccelerationFrame { Body, Scene };
 struct AccelerationOptions {
   std::optional<AccelerationFrame> axes;

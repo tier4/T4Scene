@@ -92,6 +92,11 @@ with `ParseFromIstream`, check the returned boolean, then call
 `t4scene::protobuf::from_proto(message)`. For a complete reader, see the
 [installed C++ exchange example](../tests/scene_exchange.cpp).
 
+On ROS2 Humble, when combining xtensor with the maps-enabled SDK, call
+`find_package(xtensor CONFIG REQUIRED)` before
+`find_package(t4scene CONFIG REQUIRED)` so xtensor can find the system oneTBB
+configuration.
+
 ## Choose an operation
 
 | I want to… | Use |
@@ -152,6 +157,4 @@ cmake --build build-cpp-tests --parallel
 
 Map cases run when the map target is installed. For xtensor
 coverage, install xtensor and configure the tests with `-DT4SCENE_TEST_XTENSOR=ON`.
-In Humble consumers that use both xtensor and the maps-enabled SDK, find xtensor
-first so its optional TBB lookup uses the system oneTBB configuration.
 See also the [Python/C++ exchange tests](../tests/README.md).

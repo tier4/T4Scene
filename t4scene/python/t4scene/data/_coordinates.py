@@ -163,18 +163,26 @@ class _PlanarChange:
         z = b * 0
         self.quaternion = _matrix((a, b, z, z), (-b, a, z, z), (z, z, a, -b), (z, z, b, a))
 
-    def for_field(self, values):
-        # Form the transform at double precision before applying it to a
-        # double-precision field. Widening the finished matrix would retain
-        # rounding in the rotated origin, which can be large in map axes.
-        if not is_tensor(self.origin) or self.origin.dtype == torch.float64:
-            return self
-        dtype = getattr(values, "dtype", None)
-        if dtype != np.float64 and dtype != torch.float64:
-            return self
+    def in_double_precision(self):
+        # Compute from the origin to preserve precision in the rotated translation.
         if self._double_precision is None:
-            self._double_precision = _PlanarChange(self.origin.to(dtype=torch.float64))
+            if is_tensor(self.origin):
+                origin = self.origin.to(dtype=torch.float64)
+            else:
+                origin = self.origin.astype(
+                    np.result_type(self.origin.dtype, np.float64), copy=False
+                )
+            if origin is self.origin:
+                return self
+            self._double_precision = _PlanarChange(origin)
         return self._double_precision
+
+    def for_field(self, values):
+        if getattr(values, "dtype", None) == np.float64 or (
+            is_tensor(values) and values.dtype == torch.float64
+        ):
+            return self.in_double_precision()
+        return self
 
     def xy(self, values, *, point=False):
         if values is None:
@@ -266,7 +274,7 @@ def reanchor(scene, origin, reanchor_model_data):
         old, new = _paired(reg3, change.for_field(reg3).to_old)
         reg3 = old @ new
     if model_data:
-        model_data = reanchor_model_data(model_data, change.to_new)
+        model_data = reanchor_model_data(model_data, change.in_double_precision().to_new)
     return replace(
         scene,
         ego=ego,

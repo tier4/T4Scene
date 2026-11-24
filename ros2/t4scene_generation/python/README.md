@@ -99,13 +99,15 @@ odometry time as the anchor. To anchor at a timer timestamp, use
 `builder.build_window(timer_ns, "decision-42")`.
 
 If you only need to convert an observation while keeping your own history,
-`builder.convert(msg)` returns a one-row Scene at the message's measurement
-time and leaves the buffer untouched. With an ingestion buffer, use
-`discard_before(measurement_ns)` to release old observations while retaining
-support for the earliest history row. Use `reset()` to clear the buffer when
-switching recordings or restarting the clock. Rejected odometry timestamps
-under the online preset produce a rate-limited warning, and the latest window
-still uses the last buffered odometry as its anchor.
+`builder.convert(tracked_objects_msg)` returns a one-row Scene at the message's
+measurement time and leaves the buffer untouched.
+
+With an ingestion buffer, use `discard_before(measurement_ns)` to release old
+observations while retaining support for the earliest history row. Use
+`reset()` to clear the buffer when switching recordings or restarting the
+clock. Rejected odometry timestamps under the online preset produce a
+rate-limited warning, and the latest window still uses the last buffered
+odometry as its anchor.
 
 See the [installed-package examples](tests/test_generation.py) for message
 ingestion, window generation and bag replay.

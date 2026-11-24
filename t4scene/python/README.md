@@ -129,8 +129,10 @@ each Scene. See [working with maps](maps.md#exchange-a-map-once).
 **Model-owned fields.** If `scene.model_data` is nonempty, pass a callback when
 slicing or changing axes. `slice_model_data(payload, start, stop)` receives the
 time bounds. `reanchor_model_data(payload, old_to_new)` receives the 4×4
-old-Scene-to-new-Scene transform. Treat the input as read-only and return the
-replacement dictionary, or return `None` to rebuild features later. For example,
+old-Scene-to-new-Scene transform, computed in at least double precision.
+Use the transform's dtype when applying it to Torch payloads. Treat the input
+as read-only and return the replacement dictionary, or return `None` to
+rebuild features later. For example,
 `scene.reanchor((10., 20., 0.), reanchor_model_data=lambda payload, matrix: None)`
 discards cached features in the new Scene. Absent and empty dictionaries skip
 the callback. Dense Torch geometry retains its gradient graph. When combining

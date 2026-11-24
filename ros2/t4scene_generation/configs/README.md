@@ -9,8 +9,7 @@ as a complete configuration and rejects unknown or duplicate keys.
 ## Choose a preset
 
 All three presets use a 100 ms grid, `map` as the Scene frame, and `base_link`
-as the body frame. The offline presets read acceleration in
-[body axes](#acceleration-axes).
+as the body frame.
 
 | Preset | Output | Observation order | Visibility |
 | --- | --- | --- | --- |
@@ -86,11 +85,10 @@ objects and route goals must already be expressed in the Scene frame.
 
 ### Acceleration axes
 
-Set `resampling.acceleration.options.axes` to `body` or `scene` when binding
-acceleration. This setting supplies the vector's axes independently of
-`header.frame_id`. The offline presets use `body` for Autoware's
-`/localization/acceleration`, which carries the derivative of body-axis
-velocity under an odometry header.
+The builder matches `header.frame_id` to `frames.scene` or `frames.body`.
+Set `resampling.acceleration.options.axes` to `body` or `scene` to override
+the header. The offline presets use `body` for Autoware's
+`/localization/acceleration`.
 
 For a body-axis sample, the builder uses the odometry selection rule at that
 sample's measurement time to rotate it into Scene axes before resampling. A

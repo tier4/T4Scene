@@ -139,7 +139,8 @@ class T4Scene:
         """Express the Scene in axes at (x, y, yaw) in the old Scene, defaulting to current ego.
 
         A nonempty model_data needs a callback receiving the payload and old-to-new
-        4x4 matrix. Return its replacement or None. Treat shared inputs as read-only.
+        4x4 matrix computed in at least double precision. Return the replacement payload
+        or None. Treat shared inputs as read-only.
         """
         from ._coordinates import reanchor
 

@@ -121,17 +121,16 @@ Config load_config(const std::filesystem::path &path) {
       throw std::invalid_argument("topics must be distinct");
     c.additional.emplace("acceleration", std::move(binding));
     const auto options = root["resampling"]["acceleration"]["options"];
-    if (!options || !options["axes"])
-      throw std::invalid_argument(
-          "an acceleration input requires resampling.acceleration.options.axes");
-    const auto axes = text(options, "axes");
-    if (axes == "body")
-      c.acceleration_options.axes = AccelerationFrame::Body;
-    else if (axes == "scene")
-      c.acceleration_options.axes = AccelerationFrame::Scene;
-    else
-      throw std::invalid_argument(
-          "resampling.acceleration.options.axes must be body or scene");
+    if (options && options["axes"]) {
+      const auto axes = text(options, "axes");
+      if (axes == "body")
+        c.acceleration_options.axes = AccelerationFrame::Body;
+      else if (axes == "scene")
+        c.acceleration_options.axes = AccelerationFrame::Scene;
+      else
+        throw std::invalid_argument(
+            "resampling.acceleration.options.axes must be body or scene");
+    }
   }
   keys(root["observations"], {"visibility", "timestamp_order"});
   const auto visibility = text(root["observations"], "visibility");
