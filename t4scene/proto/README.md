@@ -4,16 +4,7 @@
 including units, coordinates, timestamps, and missing values. The schema
 identity is recorded in [LICENSE](../../LICENSE).
 
-The Protobuf package is `t4scene`. The fully qualified message name is
-`t4scene.T4Scene`. Use compatible generated bindings when exchanging or
-archiving data.
-
-The pre-release schema used the package `t4.devkit.experimental.v1` and the
-file `t4_scene.proto`. Existing binary messages with the current field layout
-remain readable because field numbers and types are unchanged. Regenerate
-bindings and rebuild C++ consumers that use generated types. If you store a
-fully qualified name, such as in a Protobuf `Any` type URL, update that name
-alongside the bindings.
+The fully qualified Scene message name is `t4scene.T4Scene`.
 
 ## Build and codec entry points
 
@@ -45,11 +36,10 @@ methods. Checked conversion validates the Scene by default. `validate=False`
 skips semantic Scene checks; numeric shape/dtype, supported
 field and route-index checks remain active.
 
-C++ consumers [build and install the SDK](../cpp/README.md#install-the-sdk)
-from `t4scene/`, use `find_package(t4scene CONFIG REQUIRED)`, and link
-`t4scene::protobuf` or `t4scene::data`. Headers are installed under
-`t4_scene/protobuf/`. Generated C++ messages use the `t4scene` namespace,
-and SDK conversion functions use `t4::scene::protobuf`.
+For C++ exchange, [install the SDK](../cpp/README.md#install-the-sdk),
+use `find_package(t4scene CONFIG REQUIRED)`, and link `t4scene::protobuf`.
+Headers are installed under `t4_scene/protobuf/`. Generated C++ messages use
+`t4scene` and SDK conversion functions use `t4::scene::protobuf`.
 
 ## Scene representation
 

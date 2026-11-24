@@ -20,13 +20,10 @@ as the body frame. The offline presets read acceleration in
 
 ## Validate generated Scenes
 
-`validate_scene` controls the final Scene validation pass in
-`build_latest_window()`, `build_window()`, and `build_range()`. It defaults to
-`true` when omitted. The online preset uses `false` to return each window
-without this pass.
-
-ROS message checks and footprint validation run during import. Call
-`validate()` on a returned Scene to check it explicitly.
+`validate_scene` defaults to `true`. It checks the assembled Scene before
+`build_latest_window()`, `build_window()`, or `build_range()` returns it.
+The online preset sets it to `false`. All presets check incoming messages and
+polygon footprints during import.
 
 ## Set the time grid
 
@@ -89,17 +86,11 @@ objects and route goals must already be expressed in the Scene frame.
 
 ### Acceleration axes
 
-When you bind an acceleration input, declare its vector axes under
-`resampling.acceleration.options.axes`.
-
-Use `body` for body axes or `scene` for Scene axes. The builder follows this
-setting and ignores the message's `header.frame_id`.
-
-Use `body` for Autoware's `/localization/acceleration`, as the offline presets
-do. Its estimator differentiates the body-axis twist and copies the odometry
-header, so each message carries body-axis values under `frame_id: map`. The
-vector is the rate of change of the body-axis velocity and has no centripetal
-term.
+Set `resampling.acceleration.options.axes` to `body` or `scene` when binding
+acceleration. This setting supplies the vector's axes independently of
+`header.frame_id`. The offline presets use `body` for Autoware's
+`/localization/acceleration`, which carries the derivative of body-axis
+velocity under an odometry header.
 
 For a body-axis sample, the builder uses the odometry selection rule at that
 sample's measurement time to rotate it into Scene axes before resampling. A
@@ -162,8 +153,6 @@ On topics with interleaved publishers, the online preset can drop a message
 whose stamp is older than a message already accepted for that input. This
 includes traffic-light observations. The offline presets use sorted
 measurements and may select different observations for the same grid rows.
-The shipped online preset has no acceleration input. Bind acceleration and
-declare its axes in your profile when the online consumer needs it.
 
 ## Resample each input
 

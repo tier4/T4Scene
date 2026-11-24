@@ -14,17 +14,8 @@ compatibility.
   and C++.
 - The `t4scene_generation` package for ROS2 Humble, with C++ and Python
   interfaces for live Autoware messages and rosbag2 recordings, including zstd
-  file and message compression. Shipped
-  presets cover online planning windows, offline training windows, and
-  recording ranges.
+  file and message compression. Presets cover online planning windows, offline
+  training windows, and recording ranges. All three retain tracked objects
+  and include their valid polygon footprints.
 - Standalone C++ builds with `cmake -S t4scene` and Autoware workspace builds with
   `vcs import` and `colcon`.
-
-### Changed
-
-- The Protobuf package is now `t4scene` and the schema is
-  `t4scene_exchange.proto`. Existing binary payloads with the current field
-  layout remain readable. Regenerate bindings, rebuild consumers of generated
-  C++ types, and update any stored Protobuf type names or type URLs.
-- ROS2 generation includes valid polygon footprints in all presets. A missing
-  or invalid footprint is marked unavailable while its tracked object is kept.

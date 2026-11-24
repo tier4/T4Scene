@@ -1,16 +1,9 @@
 # Versioning and releases
 
-A release ties a Python wheel and a source commit to the same version.
-Python projects pin the wheel from the project's GitHub Release or a
-trusted internal mirror. See [install in another project](t4scene/python/README.md#install-in-another-project)
-for direct dependencies and private assets. A bare `t4scene==0.1.0` pin
-asks the package resolver to use its configured index. Use that pin only
-when your resolver is configured to use an index that hosts your trusted
-copy of the release wheel.
-
-Autoware workspaces pin the commit behind the corresponding tag in their
-`.repos` file. For example, the `0.1.0` wheel and the commit tagged
-`v0.1.0` identify the same release.
+A release pairs a Python wheel with a Git tag. Python projects can pin the
+wheel from the GitHub Release or a trusted mirror. Autoware workspaces pin
+the tagged commit in their `.repos` file. See the [Python installation
+guide](t4scene/python/README.md#install-in-another-project) for dependency examples.
 
 T4Scene uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 In the `0.x` series, use patches for compatible fixes and minor releases for
@@ -39,10 +32,9 @@ Describe any migration a caller needs to perform.
 
 1. Set the release version in [pyproject.toml](pyproject.toml) and both
    package manifests, [`t4scene`](t4scene/package.xml) and
-   [`t4scene_generation`](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/package.xml). Move the
-   release entries under a heading with the version and date (`YYYY-MM-DD`).
-   Keep `Unreleased` at the top of the changelog. The C++ SDK reads its
-   version from `t4scene/package.xml`. Run
+   [`t4scene_generation`](ros2/t4scene_generation/package.xml). Move the release
+   entries under a heading with the version and date (`YYYY-MM-DD`). Keep
+   `Unreleased` at the top of the changelog. Run
    `python .github/scripts/check_versions.py vX.Y.Z` to confirm that the
    three manifests name the release.
 2. Build from a clean checkout of the release commit on `main`. Set up the
