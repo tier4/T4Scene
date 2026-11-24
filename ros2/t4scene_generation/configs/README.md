@@ -154,13 +154,26 @@ measurements and may select different observations for the same grid rows.
 
 ## Resample each input
 
-The builder selects from eligible measurements for each row. Odometry,
-steering, and acceleration can use all five methods. Indicators, tracked
-objects, traffic lights, and routes use `previous` or `nearest`.
+The builder selects from eligible observations for each row. Odometry,
+steering, and acceleration can use the five measurement-time methods.
+Indicators, tracked objects, traffic lights, and routes use `previous` or
+`nearest`. The route also supports `latest_received`.
 
 `previous` takes the latest measurement at or before the row within
 `max_age_ns`. `nearest` takes the closest measurement within `max_delta_ns`
 and chooses the earlier one in a tie.
+
+`resampling.route: {method: latest_received}` makes each received route the
+active route until the next route arrives. Live ingest uses `received_ns`.
+Use the same policy with `open_bag()` to select by recording timestamps.
+When receipt times tie, the last ingested route wins. The Scene preserves the
+original `header.stamp` in `RouteData.timestamp_ns`.
+
+With `decision_snapshot`, the window's current row uses the explicit
+`received_through_ns` when supplied. A route received after the odometry
+anchor can therefore be active in that decision. Other rows use their grid
+times, with the same receipt cutoff when supplied. Omitting a cutoff uses the
+grid times for every row. The online preset selects `latest_received`.
 
 The interpolation methods behave as follows for a target row at 10.0 s. The
 measurements shown are eligible and within the configured time limits.
@@ -189,12 +202,13 @@ timestamp. Values and their component timestamps are masked for missing rows.
 The presets use a 200 ms `max_delta_ns` with `interpolate_or_hold_previous`
 for odometry and steering, and for acceleration in the offline presets. They
 use a 200 ms `max_age_ns` for turn indicators, tracked objects, and traffic
-lights. Routes use `previous` without an age limit so the last route can
-persist until a new one arrives. `discard_before()` retains preceding route
+lights. The range and training presets use `previous` without an age limit
+for routes. `discard_before()` retains preceding route
 updates that can still be selected at different receipt cutoffs. An unbounded
 `previous` route can also arrive after pruning with a measurement stamp before
 the cutoff. The configured timestamp ordering and snapshot receipt cutoffs
-still apply.
+still apply. With `latest_received`, pruning retains the route active just
+before the cutoff as well as all subsequent arrivals.
 
 ## Example with odometry only
 

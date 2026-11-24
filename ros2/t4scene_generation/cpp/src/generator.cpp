@@ -217,10 +217,10 @@ Samples<Vec> rotate_accelerations(const View<Accel> &input,
   return output;
 }
 template <class Msg>
-void pack_selected(T4Scene &scene,
-                   const Samples<std::shared_ptr<const Msg>> &rows,
-                   const Input &input, const Config &config, int64_t anchor,
-                   std::optional<int64_t> through) {
+const Msg *pack_selected(T4Scene &scene,
+                         const Samples<std::shared_ptr<const Msg>> &rows,
+                         const Input &input, const Config &config,
+                         int64_t anchor, std::optional<int64_t> through) {
   auto past =
       eligible(rows, config.monotonic, config.visibility, anchor, through);
   const bool split = config.visibility != Visibility::All &&
@@ -235,6 +235,31 @@ void pack_selected(T4Scene &scene,
     selected.push_back(sample ? sample->value.get() : nullptr);
   }
   pack(scene, selected);
+  return selected.at(scene.current_index);
+}
+
+using RouteSample = Sample<std::shared_ptr<const RouteObservation>>;
+
+const RouteObservation *
+pack_received_routes(T4Scene &scene, const std::vector<RouteSample> &routes,
+                     const Config &config, int64_t anchor,
+                     std::optional<int64_t> received_through) {
+  // In this policy the sample's selection timestamp is its receipt time.
+  const auto visible =
+      eligible(routes, false, Visibility::All, anchor, received_through);
+  const Rule hold{Method::Previous, {}, {}};
+  std::vector<const RouteObservation *> selected;
+  selected.reserve(scene.size());
+  for (size_t row = 0; row < scene.size(); ++row) {
+    auto cutoff = scene.timestamps_ns.at(row);
+    if (config.window && row == scene.current_index &&
+        config.visibility == Visibility::DecisionSnapshot)
+      cutoff = received_through.value_or(anchor);
+    const auto sample = select(visible, cutoff, hold);
+    selected.push_back(sample ? sample->value.get() : nullptr);
+  }
+  pack(scene, selected);
+  return selected.at(scene.current_index);
 }
 } // namespace
 struct SceneBuilder::Impl {
@@ -254,6 +279,12 @@ struct SceneBuilder::Impl {
   std::optional<int64_t> discarded_before;
   std::optional<std::chrono::steady_clock::time_point> last_odometry_warning;
 
+  bool route_uses_receipt_time() const {
+    const auto input = config.additional.find("route");
+    return input != config.additional.end() &&
+           input->second.rule.method == Method::LatestReceived;
+  }
+
   bool route_is_persistent() const {
     const auto input = config.additional.find("route");
     return input != config.additional.end() &&
@@ -263,7 +294,8 @@ struct SceneBuilder::Impl {
 
   template <class T, class Read>
   bool admit(Samples<T> &rows, const std::string &topic, int64_t received,
-             Read read, bool allow_before_cutoff = false) {
+             Read read, bool allow_before_cutoff = false,
+             bool measurement_order = true) {
     if (topic.empty())
       return false;
     try {
@@ -271,8 +303,9 @@ struct SceneBuilder::Impl {
       std::unique_lock lock(mutex);
       const bool before_cutoff = !allow_before_cutoff && discarded_before &&
                                  measured < *discarded_before;
-      const bool non_increasing =
-          config.monotonic && !rows.empty() && measured <= rows.back().measured;
+      const bool non_increasing = measurement_order && config.monotonic &&
+                                  !rows.empty() &&
+                                  measured <= rows.back().measured;
       if (!before_cutoff && !non_increasing) {
         rows.push_back({measured, received, std::move(value)});
         return true;
@@ -328,7 +361,9 @@ struct SceneBuilder::Impl {
     return build({*first, step, size_t(steps + 1), 0}, std::move(meta));
   }
   T4Scene build(Grid grid, SceneMetadata metadata,
-                std::optional<int64_t> received_through = {}) const {
+                std::optional<int64_t> received_through = {},
+                autoware_planning_msgs::msg::LaneletRoute::ConstSharedPtr
+                    *active_route = nullptr) const {
     const auto n = grid.count;
     const auto anchor = grid_time(grid.first, grid.current, grid.step);
     const auto visibility = config.visibility;
@@ -404,8 +439,16 @@ struct SceneBuilder::Impl {
       pack_selected(scene, traffic_lights, it->second, config, anchor,
                     received_through);
     if (auto it = config.additional.find("route");
-        it != config.additional.end())
-      pack_selected(scene, route, it->second, config, anchor, received_through);
+        it != config.additional.end()) {
+      const auto *selected =
+          route_uses_receipt_time()
+              ? pack_received_routes(scene, route, config, anchor,
+                                     received_through)
+              : pack_selected(scene, route, it->second, config, anchor,
+                              received_through);
+      if (active_route && selected)
+        *active_route = selected->source;
+    }
     if (auto it = config.additional.find("acceleration");
         it != config.additional.end()) {
       auto aligned = [&](Visibility visibility, const View<Motion> &odometry) {
@@ -535,16 +578,20 @@ T4Scene SceneBuilder::convert(
 }
 bool SceneBuilder::ingest(const autoware_planning_msgs::msg::LaneletRoute &msg,
                           int64_t received) {
+  const bool use_receipt_time = impl_->route_uses_receipt_time();
   auto read = [&] {
     if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
       throw std::invalid_argument("unexpected route frame");
     auto route = read_route(msg);
-    const auto measured = *route.route.timestamp_ns;
+    route.source =
+        std::make_shared<const autoware_planning_msgs::msg::LaneletRoute>(msg);
+    const auto time = use_receipt_time ? received : *route.route.timestamp_ns;
     return std::pair{
-        measured, std::make_shared<const RouteObservation>(std::move(route))};
+        time, std::make_shared<const RouteObservation>(std::move(route))};
   };
   return impl_->admit(impl_->route, topic("route"), received, read,
-                      impl_->route_is_persistent());
+                      use_receipt_time || impl_->route_is_persistent(),
+                      !use_receipt_time);
 }
 T4Scene SceneBuilder::convert(
     const autoware_planning_msgs::msg::LaneletRoute &msg) const {
@@ -614,6 +661,16 @@ SceneBuilder::build_window(int64_t anchor, SceneMetadata meta,
   return impl_->build(window_grid(impl_->config, anchor), std::move(meta),
                       received_through);
 }
+WindowWithRoute SceneBuilder::build_window_with_route(
+    int64_t anchor, SceneMetadata meta,
+    std::optional<int64_t> received_through) const {
+  std::lock_guard lock(impl_->mutex);
+  WindowWithRoute window;
+  window.scene =
+      impl_->build(window_grid(impl_->config, anchor), std::move(meta),
+                   received_through, &window.active_route);
+  return window;
+}
 T4Scene SceneBuilder::build_latest_window(SceneMetadata meta) const {
   std::lock_guard lock(impl_->mutex);
   if (impl_->motion.empty())
@@ -650,7 +707,23 @@ void SceneBuilder::discard_before(int64_t cutoff) {
   drop(impl_->traffic_lights);
   drop(impl_->acceleration);
   auto &routes = impl_->route;
-  if (impl_->route_is_persistent()) {
+  if (impl_->route_uses_receipt_time()) {
+    std::shared_ptr<const RouteObservation> carry;
+    std::optional<int64_t> last_receipt;
+    for (const auto &route : routes) {
+      if (route.received < cutoff &&
+          (!last_receipt || route.received >= *last_receipt)) {
+        last_receipt = route.received;
+        carry = route.value;
+      }
+    }
+    routes.erase(std::remove_if(routes.begin(), routes.end(),
+                                [&](const auto &route) {
+                                  return route.received < cutoff &&
+                                         route.value != carry;
+                                }),
+                 routes.end());
+  } else if (impl_->route_is_persistent()) {
     // Keep the winning persistent route for each possible receipt cutoff.
     Samples<std::shared_ptr<const RouteObservation>> prior;
     for (auto &route : routes)

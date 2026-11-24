@@ -68,21 +68,24 @@ SceneBuilder builder(configs_dir / "online.yaml");
 // In the respective subscription callbacks
 builder.ingest(odometry_msg, odometry_received_ns);
 builder.ingest(steering_msg, steering_received_ns);
+builder.ingest(route_msg, route_received_ns);
 
 // In the timer callback, after accepting at least one odometry message
-auto scene = builder.build_latest_window({"decision-42"});
+auto scene = builder.build_window(
+    latest_odometry_ns, {"decision-42"}, decision_time_ns);
 ```
 
 Pass the callback receipt time in nanoseconds to `ingest()`. Its return value
 indicates whether the builder accepted the message. The online preset rejects
-older and duplicate measurement timestamps within each input.
+older and duplicate measurement timestamps for periodic observations.
 Messages for unconfigured inputs also return `false`.
 
-`build_latest_window()` anchors the Scene at the latest accepted odometry
-measurement. If the timer fires at 10.05 s and the latest odometry was
-measured at 10.0 s, the anchor is 10.0 s. Call
-`builder.build_window(timer_ns, {"decision-42"})` to supply the timer timestamp
-as the anchor. The online grid has 36 history rows and one current row.
+Use the latest accepted odometry stamp as the anchor and the timer's clock as
+the receipt cutoff. If the timer fires at 10.05 s and the latest odometry was
+measured at 10.0 s, a route received between those times is visible in the
+current row. Use `build_window_with_route()` when you need the selected
+original ROS route alongside its Scene. Omitting the cutoff selects routes
+through the row time. The online grid has 36 history rows and one current row.
 History without sufficient observations stays masked.
 
 Each build reuses the buffered observations and returns an independent Scene.
