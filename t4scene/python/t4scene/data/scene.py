@@ -260,6 +260,7 @@ class T4Scene:
         )
 
     def frame_at(self, index: int) -> T4Frame:
+        index = integer_index(index)
         if not 0 <= index < len(self.timestamps_ns):
             raise IndexError(index)
         return T4Frame(

@@ -47,27 +47,39 @@ def _rigid_matmul(left, right):
             else device_type in ("cpu", "cuda", "xpu", "ipu", "hpu", "xla")
         )
         if can_autocast:
-            # Autocast may round a float32 product enough to lose orthonormality.
+            # Keep coordinates and rotation blocks at their working precision.
             with torch.autocast(device_type=device_type, enabled=False):
                 return left @ right
     return left @ right
 
 
-def _linear(values, matrix, *, rigid=False):
+def _linear(values, matrix):
     values, matrix = _paired(values, matrix)
     if np.ma.isMaskedArray(values):
         mask = np.ma.getmaskarray(values)
         rotated = values.filled(0) @ matrix.T
         missing = (mask[..., None, :] & (np.abs(matrix) > 1e-12)).any(axis=-1)
         return np.ma.array(rotated, mask=missing)
-    return _rigid_matmul(values, matrix.T) if rigid else values @ matrix.T
+    return _rigid_matmul(values, matrix.T)
 
 
-def _join(*parts):
+def _join(*parts, axis=-1):
     if is_tensor(parts[0]):
-        return torch.cat(parts, dim=-1)
+        return torch.cat(parts, dim=axis)
     cat = np.ma.concatenate if any(np.ma.isMaskedArray(v) for v in parts) else np.concatenate
-    return cat(parts, axis=-1)
+    return cat(parts, axis=axis)
+
+
+def _homogeneous(axes, offset, *, bottom_mask=None):
+    top = _join(axes, offset[..., None])
+    shape = (*top.shape[:-2], 1, 4)
+    if is_tensor(top):
+        bottom = top.new_tensor([0, 0, 0, 1]).expand(shape)
+    else:
+        bottom = np.broadcast_to(np.array([0, 0, 0, 1], dtype=top.dtype), shape)
+        if bottom_mask is not None:
+            bottom = np.ma.array(bottom, mask=bottom_mask)
+    return _join(top, bottom, axis=-2)
 
 
 def _planar_matrix(pose):
@@ -182,6 +194,35 @@ def _promote_half(value):
     return value.astype(np.float32) if getattr(value, "dtype", None) == np.float16 else value
 
 
+def _subtract_origin(points, origin):
+    if not is_tensor(points) and is_tensor(origin):
+        origin = to_numpy(origin, copy_arrays=False)
+    if _is_integral(points) and _is_integral(origin):
+        points, origin = _floating_registration(points), _floating_registration(origin)
+    if (
+        is_tensor(points)
+        and points.dtype == torch.float32
+        and (origin.dtype == np.float64 or (is_tensor(origin) and origin.dtype == torch.float64))
+    ):
+        # Keep the wide origin's low bits without moving the point data to a wider
+        # dtype or device. Metal does not support float64 point arrays.
+        limit = np.finfo(np.float32).max
+        bounded = origin.clip(-limit, limit)
+        rounded = bounded.float() if is_tensor(bounded) else bounded.astype(np.float32)
+        points, anchor = _paired(points, rounded)
+        _, correction = _paired(points, origin - rounded)
+        return (points - anchor) - correction
+    points, origin = _paired(points, origin)
+    return points - origin
+
+
+def _rotate_xy(values, rotation, origin=None):
+    xy = values[..., :2]
+    if origin is not None:
+        xy = _subtract_origin(xy, origin)
+    return _join(_linear(xy, rotation[:2, :2]), values[..., 2:])
+
+
 class _PlanarChange:
     def __init__(self, origin):
         origin = origin if is_tensor(origin) else np.asanyarray(origin)
@@ -198,7 +239,6 @@ class _PlanarChange:
         x, y, self.yaw = origin
         c, s = ops.cos(self.yaw), ops.sin(self.yaw)
         self.to_old = _planar_matrix((x, y, c, s))
-        self.to_new = _planar_matrix((-c * x - s * y, s * x - c * y, c, -s))
         # Left quaternion product by the yaw rotation from old axes to new.
         a, b = ops.cos(self.yaw / 2), ops.sin(self.yaw / 2)
         z = b * 0
@@ -225,27 +265,44 @@ class _PlanarChange:
             return self.in_double_precision()
         return self
 
+    def to_new(self):
+        x, y = self.origin[:2]
+        c, s = self.to_old[0, 0], self.to_old[1, 0]
+        return _planar_matrix((-c * x - s * y, s * x - c * y, c, -s))
+
     def xy(self, values, *, point=False):
         if values is None:
             return None
-        values, transform = _paired(values, self.for_field(values).to_new)
-        xy = _linear(values[..., :2], transform[:2, :2])
-        if point:
-            xy = xy + transform[:2, 3]
-        return _join(xy, values[..., 2:])
+        values = _promote_half(values)
+        change = self.for_field(values)
+        values, rotation = _paired(values, change.to_old[:2, :2].T)
+        return _rotate_xy(values, rotation, change.origin[:2] if point else None)
 
     def poses(self, values):
         if values is None:
             return None
         values = _promote_half(values)
-        result = _linear(
-            values.swapaxes(-1, -2), self.for_field(values).to_new, rigid=True
-        ).swapaxes(-1, -2)
-        if np.ma.isMaskedArray(result):
+        change = self.for_field(values)
+        values, rotation = _paired(values, change.to_old[:3, :3].T)
+        axes = _linear(values[..., :3, :3].swapaxes(-1, -2), rotation).swapaxes(-1, -2)
+        if np.ma.isMaskedArray(axes):
             # The data contract represents an unknown rotation as one missing block.
-            rotation = result.mask[..., :3, :3]
-            rotation[...] = rotation.any(axis=(-2, -1), keepdims=True)
-        return result
+            axes.mask[...] = axes.mask.any(axis=(-2, -1), keepdims=True)
+        offset = _rotate_xy(values[..., :3, 3], rotation, change.origin[:2])
+        bottom_mask = (
+            np.ma.getmaskarray(values[..., 3:, :]) if np.ma.isMaskedArray(values) else None
+        )
+        return _homogeneous(axes, offset, bottom_mask=bottom_mask)
+
+    def registration(self, values):
+        if values is None:
+            return None
+        values = _promote_half(values)
+        old, change = _paired(values, self.for_field(values).to_old)
+        rotation = old[:3, :3]
+        axes = _rigid_matmul(rotation, change[:3, :3])
+        offset = _rigid_matmul(rotation, change[:3, 3]) + old[:3, 3]
+        return _homogeneous(axes, offset)
 
     def objects(self, group):
         headings = group.headings
@@ -260,7 +317,7 @@ class _PlanarChange:
             accelerations=self.xy(group.accelerations),
             orientations=None
             if orientations is None
-            else _linear(orientations, self.for_field(orientations).quaternion, rigid=True),
+            else _linear(orientations, self.for_field(orientations).quaternion),
         )
         if hasattr(group, "vertices"):
             changes["vertices"] = self.xy(group.vertices, point=True)
@@ -295,17 +352,14 @@ def reanchor(scene, origin, reanchor_model_data):
     if annotations is not None:
         groups = {name: change.objects(group) for name, group in annotations.values.iter_groups()}
         annotations = replace(annotations, values=replace(annotations.values, **groups))
-    reg3 = _promote_half(scene.global_origin_3d)
-    if reg3 is not None:
-        old, new = _paired(reg3, change.for_field(reg3).to_old)
-        reg3 = _rigid_matmul(old, new)
+    registration = change.registration(scene.global_origin_3d)
     if model_data:
-        model_data = reanchor_model_data(model_data, change.in_double_precision().to_new)
+        model_data = reanchor_model_data(model_data, change.in_double_precision().to_new())
     return replace(
         scene,
         ego=ego,
         annotations=annotations,
         goal_poses_3d=change.poses(scene.goal_poses_3d),
-        global_origin_3d=reg3,
+        global_origin_3d=registration,
         model_data=model_data,
     )

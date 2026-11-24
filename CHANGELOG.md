@@ -22,6 +22,11 @@ compatibility.
 
 ### Fixed
 
+- Python and C++ preserve local displacements and rigid geometry when
+  reanchoring Scenes from projected coordinates. Python also preserves point
+  coordinates and polygon vertices under Torch autocast.
+- Python accepts NumPy unsigned integer indices when selecting frames with
+  traffic-light observations.
 - The ROS2 generator accepts a persistent route first received after history
   pruning so its route and goal can appear in later Scenes.
 - Python preserves the precision of both inputs to map alignment. C++ computes

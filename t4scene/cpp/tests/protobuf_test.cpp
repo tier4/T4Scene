@@ -3,6 +3,8 @@
 #include "t4_scene/protobuf/model_data.hpp"
 #include "t4_scene/protobuf/routes.hpp"
 #include "t4_scene/protobuf/scene.hpp"
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 using namespace t4scene::protobuf;
@@ -49,6 +51,71 @@ void check_map_alignment_roundtrip() {
   scene.map->global_origin = t4scene::Pose2D{1'000'010, 2'000'004, -1, 0};
   require(t4scene::map_to_scene(scene) == expected,
           "planar map registration must produce the same rigid map alignment");
+}
+
+void check_reanchor_roundtrip() {
+  using t4scene::Array;
+  using t4scene::Transform3D;
+  const double x = 1e15, y = 2e15, yaw = 0.7;
+  const double c = std::cos(yaw), s = std::sin(yaw);
+  t4scene::T4Scene scene;
+  scene.timestamps_ns = Array<int64_t>::from_values({0, 1}, {2});
+  scene.global_origin_3d =
+      Transform3D{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1e-9, 0, 0, 1};
+  const Transform3D goal{1, 0, 0, x, 0, 1, 0, y + 1,
+                        0, 0, 1, 4, 1e-9, 0, 0, 1};
+  std::vector<double> goals(goal.begin(), goal.end());
+  goals.resize(32);
+  scene.goal_poses_3d = Array<double>::from_values(std::move(goals), {2, 4, 4});
+  std::vector<uint8_t> goal_mask(32, 0);
+  std::fill_n(goal_mask.begin() + 16, 16, 1);
+  scene.goal_poses_3d->set_mask(std::move(goal_mask));
+
+  auto &ego = scene.ego.emplace();
+  const Transform3D ego_pose{1, 0, 0, x, 0, 1, 0, y + 1,
+                            0, 0, 1, 0, 0, 0, 0, 1};
+  std::vector<double> poses(ego_pose.begin(), ego_pose.end());
+  poses.insert(poses.end(), ego_pose.begin(), ego_pose.end());
+  ego.poses_3d = Array<double>::from_values(std::move(poses), {2, 4, 4});
+  std::vector<uint8_t> ego_mask(32, 0);
+  ego_mask[11] = ego_mask[15] = 1;
+  ego.poses_3d->set_mask(std::move(ego_mask));
+
+  auto &annotations = scene.annotations.emplace();
+  annotations.available = Array<bool>::from_values({true, false}, {2});
+  annotations.polygon_offsets = Array<int64_t>::from_values({0, 1, 1}, {3});
+  auto &polygon = annotations.values.polygons.emplace();
+  polygon.positions = Array<double>::from_values({x, y + 1, 4}, {1, 3});
+  polygon.vertices =
+      Array<double>::from_values({x, y, x + 1, y, x, y + 1}, {3, 2});
+  polygon.offsets = Array<int64_t>::from_values({0, 3}, {2});
+  polygon.footprint_available = Array<bool>::from_values({true}, {1});
+  scene.validate();
+
+  const auto local = scene.reanchor(t4scene::Vector3{x, y, yaw});
+  const auto check_offset = [s, c](double dx, double dy) {
+    require(std::abs(dx - s) < 1e-12 && std::abs(dy - c) < 1e-12,
+            "reanchor must preserve the rotated one-metre offset");
+  };
+  const auto local_frame = local.current_frame();
+  check_offset(local_frame.goal_pose_3d->at(3), local_frame.goal_pose_3d->at(7));
+  check_offset(local_frame.ego_status->ego_pose_3d->at(3),
+               local_frame.ego_status->ego_pose_3d->at(7));
+  const auto &local_polygon = *local_frame.annotations->polygons;
+  check_offset(local_polygon.positions->at(0), local_polygon.positions->at(1));
+  check_offset(local_polygon.vertices->at(4), local_polygon.vertices->at(5));
+  require(local_frame.goal_pose_3d->at(12) == 0,
+          "reanchored goal must have a canonical bottom row");
+  require(local.global_origin_3d->at(15) == 1,
+          "reanchored registration must have a canonical bottom row");
+  const auto restored =
+      from_proto(parse<wire::T4Scene>(serialize(to_proto(local))));
+  require(restored.global_origin_3d == local.global_origin_3d &&
+              restored.current_frame().goal_pose_3d->at(0) == c &&
+              !restored.frame_at(1).goal_pose_3d &&
+              restored.ego->poses_3d->masked(11) &&
+              restored.ego->poses_3d->masked(15),
+          "reanchored rigid transforms and their masks must survive Protobuf");
 }
 
 int main(int argc, char **argv) {
@@ -174,6 +241,7 @@ int main(int argc, char **argv) {
     }
     require(rejected, "out-of-range route indices rejected");
     check_map_alignment_roundtrip();
+    check_reanchor_roundtrip();
     return 0;
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';
