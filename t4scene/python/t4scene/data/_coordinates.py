@@ -77,6 +77,12 @@ def _is_integral(value):
     return value.dtype.kind in "biu"
 
 
+def _is_float32_or_narrower(value):
+    if is_tensor(value):
+        return value.is_floating_point() and value.element_size() <= 4
+    return value.dtype.kind == "f" and value.dtype.itemsize <= 4
+
+
 def _integer_translation_words(value, axes):
     # The high and low 32 bits can each be subtracted exactly in signed int64,
     # even for mixed signed and unsigned inputs at the limits of their range.
@@ -113,13 +119,10 @@ def relative_registration(scene, map_data):
     offset = rigid_matmul(rotation, delta)
     result = _homogeneous(axes, offset)
     # Narrow only the relative transform, after subtracting the world origins.
-    single_types = (np.dtype(np.float16), np.dtype(np.float32))
-    if is_tensor(result):
-        for position in registrations:
-            if is_tensor(position) and position.device.type == "mps":
-                return result.float().to(position.device)
-        single_types += (torch.float16, torch.bfloat16, torch.float32)
-    if all(position.dtype in single_types for position in registrations):
+    for position in registrations:
+        if is_tensor(position) and position.device.type == "mps":
+            return result.float().to(position.device)
+    if all(_is_float32_or_narrower(position) for position in registrations):
         return result.float() if is_tensor(result) else result.astype(np.float32)
     return result
 
@@ -149,7 +152,12 @@ def _rotate_xy(values, rotation, origin=None):
 
 
 class _PlanarChange:
-    def __init__(self, origin):
+    def __init__(self, origin, *, from_ego_pose=False):
+        # The public anchor determines local precision. Its float64 working copy
+        # also serves narrow anchors when composing the world registration.
+        self.promote_numpy = is_tensor(origin) and not _is_float32_or_narrower(origin)
+        if from_ego_pose:
+            origin = planar_pose(world_geometry(origin))
         self.origin = world_geometry(planar_origin(origin))
         self.yaw = self.origin[2]
         ops = torch if is_tensor(self.origin) else np
@@ -164,18 +172,21 @@ class _PlanarChange:
         c, s = self.to_old[0, 0], self.to_old[1, 0]
         return _homogeneous(self.to_old[:3, :3].T, _stack(-c * x - s * y, s * x - c * y, c * 0))
 
+    def local_pair(self, values, transform):
+        return geometry_pair(
+            geometry_array(values), transform, promote=self.promote_numpy and not is_tensor(values)
+        )
+
     def xy(self, values, *, point=False):
         if values is None:
             return None
-        values = geometry_array(values)
-        values, rotation = geometry_pair(values, self.to_old[:2, :2].T)
+        values, rotation = self.local_pair(values, self.to_old[:2, :2].T)
         return _rotate_xy(values, rotation, self.origin[:2] if point else None)
 
     def poses(self, values):
         if values is None:
             return None
-        values = geometry_array(values)
-        values, rotation = geometry_pair(values, self.to_old[:3, :3].T)
+        values, rotation = self.local_pair(values, self.to_old[:3, :3].T)
         axes = rotate_components(values[..., :3, :3].swapaxes(-1, -2), rotation).swapaxes(-1, -2)
         if np.ma.isMaskedArray(axes):
             # The data contract represents an unknown rotation as one missing block.
@@ -198,7 +209,7 @@ class _PlanarChange:
     def objects(self, group):
         headings = group.headings
         if headings is not None:
-            headings, yaw = geometry_pair(geometry_array(headings), self.yaw)
+            headings, yaw = self.local_pair(headings, self.yaw)
             headings = (headings - yaw + np.pi) % (2 * np.pi) - np.pi
         orientations = group.orientations
         changes = dict(
@@ -208,7 +219,7 @@ class _PlanarChange:
             accelerations=self.xy(group.accelerations),
             orientations=None
             if orientations is None
-            else rotate_components(*geometry_pair(geometry_array(orientations), self.quaternion)),
+            else rotate_components(*self.local_pair(orientations, self.quaternion)),
         )
         if hasattr(group, "vertices"):
             changes["vertices"] = self.xy(group.vertices, point=True)
@@ -225,8 +236,9 @@ def reanchor(scene, origin, reanchor_model_data):
             or (ego.available is not None and not ego.available[i])
         ):
             raise ValueError("reanchor requires an origin or a known current ego pose")
-        origin = planar_pose(world_geometry(ego.poses_3d[i]))
-    change = _PlanarChange(origin)
+        change = _PlanarChange(ego.poses_3d[i], from_ego_pose=True)
+    else:
+        change = _PlanarChange(origin)
     model_data = scene.model_data
     if model_data and reanchor_model_data is None:
         raise ValueError("nonempty model_data requires a reanchor_model_data callback")

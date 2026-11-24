@@ -256,13 +256,17 @@ def test_differentiable_origin_cannot_drop_a_goal_mask():
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
-def test_numpy_float64_fields_keep_precision_with_float32_tensor_origin(device):
+@pytest.mark.parametrize(
+    "field_dtype, anchor_dtype",
+    [(np.float64, "float32"), (np.float32, "float64"), (np.float32, "float32")],
+)
+def test_numpy_fields_keep_precision_with_tensor_origin(device, field_dtype, anchor_dtype):
     torch = pytest.importorskip("torch")
     if device == "cuda" and not torch.cuda.is_available():
         pytest.skip("CUDA unavailable")
 
-    points = np.array([[86123.456789, 42000.123456, 1.0]], dtype=np.float64)
-    goals = np.eye(4)[None]
+    points = np.array([[86123.456789, 4_500_000, 1.0]], dtype=field_dtype)
+    goals = np.eye(4, dtype=field_dtype)[None]
     goals[0, :3, 3] = points[0]
     scene = T4Scene(
         SceneMetadata("mixed-precision"),
@@ -272,9 +276,11 @@ def test_numpy_float64_fields_keep_precision_with_float32_tensor_origin(device):
         goal_poses_3d=goals,
         global_origin_3d=np.eye(4),
     )
-    coordinates = (86100.0, 42000.0, 0.375)
+    coordinates = (86100.0, 0.25, 0.375)
     reference = scene.reanchor(coordinates)
-    origin = torch.tensor(coordinates, device=device, dtype=torch.float32, requires_grad=True)
+    origin = torch.tensor(
+        coordinates, device=device, dtype=getattr(torch, anchor_dtype), requires_grad=True
+    )
     result = scene.reanchor(origin)
     outputs = (
         result.annotations.values.boxes.positions,
@@ -288,10 +294,17 @@ def test_numpy_float64_fields_keep_precision_with_float32_tensor_origin(device):
         reference.global_origin_3d,
         reference.global_origin,
     )
-    for actual, array in zip(outputs, expected, strict=True):
-        assert actual.dtype == torch.float64
-        assert actual.device == origin.device and actual.requires_grad
-        np.testing.assert_allclose(actual.detach().cpu(), array, rtol=0, atol=5e-11)
+    local_dtype = torch.from_numpy(
+        np.empty((), dtype=np.result_type(field_dtype, anchor_dtype))
+    ).dtype
+    for actual, array, dtype in zip(
+        outputs, expected, (local_dtype, local_dtype, torch.float64, torch.float64), strict=True
+    ):
+        assert actual.dtype == dtype and actual.device == origin.device and actual.requires_grad
+        if dtype == torch.float64:
+            np.testing.assert_allclose(actual.detach().cpu(), array, rtol=0, atol=5e-10)
+        else:
+            np.testing.assert_allclose(actual.detach().cpu(), array, rtol=2e-7, atol=1e-7)
     outputs[0][0, 0].backward()
     c, s = np.cos(coordinates[2]), np.sin(coordinates[2])
     dx, dy = points[0, :2] - coordinates[:2]
@@ -579,6 +592,30 @@ def test_planar_map_keeps_extended_precision_until_world_origins_are_subtracted(
     )
     scene.validate()
     assert map_to_scene(scene)[0, 3] == 0.25
+
+
+@pytest.mark.parametrize("torch_scene", [False, True])
+def test_map_projection_accepts_non_native_float32_registration(torch_scene):
+    non_native = np.dtype(np.float32).newbyteorder("S")
+    map_origin = np.eye(4, dtype=non_native)
+    map_origin[1, 3] = 4_500_000.5
+    registration = np.eye(4, dtype=non_native)
+    registration[1, 3] = 4_500_000
+    point = np.array([0, 1, 0, 1], dtype=np.float32)
+    if torch_scene:
+        torch = pytest.importorskip("torch")
+        registration = torch.from_numpy(registration.astype(np.float32))
+        point = torch.from_numpy(point)
+    scene = T4Scene(
+        SceneMetadata("map-points"),
+        np.array([0]),
+        0,
+        global_origin_3d=registration,
+        map=MapReference("a" * 64, scope="full", has_elevation=True, global_origin_3d=map_origin),
+    )
+    transform = map_to_scene(scene)
+    assert transform.dtype == point.dtype
+    np.testing.assert_array_equal(transform @ point, [0, 1.5, 0, 1])
 
 
 @pytest.mark.parametrize("device", ["cpu", "mps"])
