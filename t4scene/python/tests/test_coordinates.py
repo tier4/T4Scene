@@ -359,7 +359,7 @@ def test_reanchor_goal_with_half_precision_origin_is_differentiable(dtype):
 def test_reanchor_keeps_rigid_geometry_serializable_under_autocast(dtype):
     torch = pytest.importorskip("torch")
     dtype = getattr(torch, dtype)
-    pose = torch.eye(4, dtype=dtype, requires_grad=True)
+    pose = torch.eye(4).to(dtype=dtype).requires_grad_()
     orientation = torch.tensor([[0, 0, 0, 1]], dtype=dtype)
     annotations = AnnotationSequence.from_frames(
         [Annotations(boxes=BoxAnnotations(torch.zeros((1, 3)), orientations=orientation))]
