@@ -234,6 +234,9 @@ def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
     actual = T4Scene.from_proto(pb.T4Scene.FromString(output.read_bytes()))
     expected = rich_scene.reanchor(origin, reanchor_model_data=lambda _, m: {"old_to_new": m})
     expected.validate()
+    pose_mask = np.ma.getmaskarray(actual.ego.poses_3d)
+    assert not pose_mask[:2, :3, :].any()
+    np.testing.assert_array_equal(pose_mask[:2, 3, :], poses.mask[:2, 3, :])
     for a, b in [
         (actual.ego.poses_3d, expected.ego.poses_3d),
         (actual.ego.velocities_3d, expected.ego.velocities_3d),

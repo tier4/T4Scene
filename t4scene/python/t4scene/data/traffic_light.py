@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from enum import IntEnum
+from operator import index as integer_index
 from typing import Sequence
 
 import numpy as np
@@ -142,6 +143,7 @@ class TrafficLightSequence:
     timestamps_ns: Array | None = None  # [T] batch reference times, integer ns; mask unknown.
 
     def at(self, index: int) -> TrafficLights | None:
+        index = integer_index(index)
         if not 0 <= index < len(self.available):
             raise IndexError(index)
         if not self.available[index]:

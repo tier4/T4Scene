@@ -137,9 +137,11 @@ each Scene. See [working with maps](maps.md#exchange-a-map-once).
 | Use tensors for model inputs | `to_torch` and `to_numpy` in `t4scene.data.array_ops` convert numeric fields explicitly. See [Torch examples](tests/test_torch_scene.py). |
 | Create windows from a bag or live messages | Use the [ROS2 Scene generator](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/python/README.md) for message selection and resampling. |
 
-Reanchoring computes poses, registrations, and object orientations in at least
-float32, including inside a Torch autocast region. Valid half-precision inputs
-to these operations produce results in float32 or higher precision.
+Reanchoring subtracts the origin from point coordinates before rotating them.
+Keep projected world coordinates in float64 until they have been expressed
+relative to a local origin. Reanchoring computes points, vectors, poses,
+registrations and object orientations in at least float32, including inside a
+Torch autocast region.
 
 **Model-owned fields.** If `scene.model_data` is nonempty, pass a callback when
 slicing or changing axes. `slice_model_data(payload, start, stop)` receives the

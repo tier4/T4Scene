@@ -4,7 +4,7 @@ import pytest
 from t4scene import SceneMetadata, T4Scene
 from t4scene.data.ego import EgoSequence
 from t4scene.data.map import MapData, MapReference, map_to_scene, traffic_light_group_ids
-from t4scene.data.objects import Annotations, AnnotationSequence, BoxAnnotations
+from t4scene.data.objects import Annotations, AnnotationSequence, BoxAnnotations, PolygonAnnotations
 
 
 def test_space_change_preserves_time_and_shared_map(packed_scene):
@@ -59,6 +59,125 @@ def test_masks_and_default_origin():
         scene.reanchor()
     with pytest.raises(ValueError, match="registration"):
         map_to_scene(scene)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "torch"])
+def test_reanchor_subtracts_large_projected_origins_before_rotating(backend):
+    origin = np.array([500_000, 4_500_000], dtype=np.float32)
+    c, s = np.cos(0.7), np.sin(0.7)
+    relative_vertices = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], dtype=np.float32)
+    poses = np.repeat(np.eye(4, dtype=np.float32)[None], 2, axis=0)
+    poses[:, :2, :2] = np.array([[c, -s], [s, c]])
+    poses[:, :2, 3] = origin + relative_vertices[[0, 3]]
+    vertices = origin + relative_vertices
+    positions = poses[1:2, :3, 3].copy()
+    if backend == "torch":
+        torch = pytest.importorskip("torch")
+        poses, vertices, positions = map(torch.from_numpy, (poses, vertices, positions))
+    scene = T4Scene(
+        SceneMetadata("projected"),
+        np.array([0, 1]),
+        0,
+        ego=EgoSequence(poses_3d=poses),
+        goal_poses_3d=poses,
+        annotations=AnnotationSequence.from_frames(
+            [
+                Annotations(
+                    polygons=PolygonAnnotations(
+                        positions=positions,
+                        vertices=vertices,
+                        offsets=np.array([0, 4]),
+                        footprint_available=np.array([True]),
+                    )
+                ),
+                None,
+            ]
+        ),
+    )
+    scene.validate()
+    local = scene.reanchor()
+    local.validate()
+    expected = relative_vertices @ np.array([[c, -s], [s, c]])
+    np.testing.assert_allclose(local.ego.poses_3d[:, :2, 3], expected[[0, 3]], atol=1e-7)
+    np.testing.assert_allclose(local.goal_poses_3d[:, :2, 3], expected[[0, 3]], atol=1e-7)
+    np.testing.assert_allclose(
+        local.annotations.values.polygons.positions[0, :2], expected[3], atol=1e-7
+    )
+    np.testing.assert_allclose(local.annotations.values.polygons.vertices, expected, atol=1e-7)
+
+
+def test_reanchor_keeps_float64_anchor_offset_in_float32_tensor_geometry():
+    torch = pytest.importorskip("torch")
+    points = torch.tensor([[500_000, 4_500_000.5, 0]], dtype=torch.float32, requires_grad=True)
+    origin = torch.tensor([500_000, 4_500_000.25, 0], dtype=torch.float64, requires_grad=True)
+    scene = T4Scene(
+        SceneMetadata("wide-origin"),
+        np.array([0]),
+        0,
+        annotations=AnnotationSequence.from_frames([Annotations(boxes=BoxAnnotations(points))]),
+    )
+    positions = scene.reanchor(origin).annotations.values.boxes.positions
+    torch.testing.assert_close(positions, points.new_tensor([[0, 0.25, 0]]))
+    positions[0, 1].backward()
+    torch.testing.assert_close(points.grad, points.new_tensor([[0, 1, 0]]))
+    torch.testing.assert_close(origin.grad, origin.new_tensor([0, -1, 0]))
+
+
+def test_reanchor_canonicalizes_rigid_rows_without_changing_pose_masks():
+    registration = np.eye(4)
+    registration[3, 0] = 1e-9
+    goals = np.ma.array(np.stack([registration, np.eye(4)]), mask=False)
+    goals[1] = np.ma.masked
+    poses = np.ma.array(np.repeat(np.eye(4)[None], 2, axis=0), mask=False)
+    poses[0, 3, 3] = np.ma.masked
+    scene = T4Scene(
+        SceneMetadata("rigid-row"),
+        np.array([0, 1]),
+        0,
+        global_origin_3d=registration,
+        goal_poses_3d=goals,
+        ego=EgoSequence(poses_3d=poses),
+    )
+    scene.validate()
+    local = scene.reanchor((100_000, 0, 0))
+    np.testing.assert_array_equal(local.global_origin_3d[3], [0, 0, 0, 1])
+    np.testing.assert_array_equal(local.goal_pose_3d[:3, :3], np.eye(3))
+    np.testing.assert_array_equal(local.goal_pose_3d[3], [0, 0, 0, 1])
+    np.testing.assert_array_equal(local.goal_poses_3d.mask, goals.mask)
+    np.testing.assert_array_equal(local.ego.poses_3d.mask, poses.mask)
+    np.testing.assert_array_equal(local.ego.poses_3d[0, :3, 3], [-100_000, 0, 0])
+    T4Scene.from_proto(local.to_proto()).validate()
+
+
+def test_reanchor_preserves_object_footprint_under_autocast():
+    torch = pytest.importorskip("torch")
+    vertices = torch.tensor(
+        [[1000.0, 1000.0], [1001.0, 1000.0], [1001.0, 1001.0], [1000.0, 1001.0]]
+    )
+    positions = torch.tensor([[1001.0, 1001.0, 0.0]])
+    scene = T4Scene(
+        SceneMetadata("autocast-footprint"),
+        np.array([0]),
+        0,
+        annotations=AnnotationSequence.from_frames(
+            [
+                Annotations(
+                    polygons=PolygonAnnotations(
+                        positions=positions,
+                        vertices=vertices,
+                        offsets=np.array([0, 4]),
+                        footprint_available=np.array([True]),
+                    )
+                )
+            ]
+        ),
+    )
+    with torch.autocast(device_type="cpu", dtype=torch.bfloat16):
+        local = scene.reanchor((0, 0, 0))
+    polygons = local.annotations.values.polygons
+    torch.testing.assert_close(polygons.vertices, vertices, rtol=0, atol=0)
+    torch.testing.assert_close(polygons.positions, positions, rtol=0, atol=0)
+    local.validate()
 
 
 def test_lane_query_returns_every_mapped_light(native_road):

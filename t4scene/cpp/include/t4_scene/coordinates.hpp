@@ -9,12 +9,17 @@ inline Transform3D planar_matrix(const Pose2D &p) {
   return {p[2], -p[3], 0, p[0], p[3], p[2], 0, p[1], 0, 0, 1, 0, 0, 0, 0, 1};
 }
 
-inline Transform3D compose(const Transform3D &a, const Transform3D &b) {
+inline Transform3D compose_rigid(const Transform3D &a, const Transform3D &b) {
   Transform3D result{};
-  for (std::size_t i = 0; i < 4; ++i)
-    for (std::size_t j = 0; j < 4; ++j)
-      for (std::size_t k = 0; k < 4; ++k)
+  result[15] = 1;
+  for (std::size_t i = 0; i < 3; ++i) {
+    for (std::size_t k = 0; k < 3; ++k) {
+      for (std::size_t j = 0; j < 3; ++j)
         result[4 * i + j] += a[4 * i + k] * b[4 * k + j];
+      result[4 * i + 3] += a[4 * i + k] * b[4 * k + 3];
+    }
+    result[4 * i + 3] += a[4 * i + 3];
+  }
   return result;
 }
 
@@ -64,10 +69,12 @@ struct Rotation {
   double c, s;
   void apply(const Array<double> &input, Array<double> &out,
              std::vector<uint8_t> &mask, std::size_t i, std::size_t j,
-             double dx = 0, double dy = 0) const {
-    double x = input.get(i).value_or(0), y = input.get(j).value_or(0);
-    out.set(i, c * x + s * y + dx);
-    out.set(j, -s * x + c * y + dy);
+             double origin_x = 0, double origin_y = 0) const {
+    // Center points before rotation so small offsets survive large origins.
+    const double x = input.get(i).value_or(origin_x) - origin_x;
+    const double y = input.get(j).value_or(origin_y) - origin_y;
+    out.set(i, c * x + s * y);
+    out.set(j, -s * x + c * y);
     if (!mask.empty()) {
       mask[i] = (std::abs(c) > 1e-12 && input.masked(i)) ||
                 (std::abs(s) > 1e-12 && input.masked(j));
@@ -114,15 +121,12 @@ struct PlanarChange {
         break;
       }
       case Geometry::pose:
-        for (std::size_t j = 0; j < 4; ++j) {
-          const auto w = in.get(i + 12 + j);
-          rotation.apply(in, out, mask, i + j, i + 4 + j,
-                         to_new[3] * w.value_or(0), to_new[7] * w.value_or(0));
-          if (!w) {
-            mask[i + j] |= std::abs(to_new[3]) > 1e-12;
-            mask[i + 4 + j] |= std::abs(to_new[7]) > 1e-12;
-          }
-        }
+        for (std::size_t j = 0; j < 3; ++j)
+          rotation.apply(in, out, mask, i + j, i + 4 + j);
+        rotation.apply(in, out, mask, i + 3, i + 7, to_old[3], to_old[7]);
+        // The homogeneous row is structural. Keep any missing entries masked.
+        std::fill_n(out.mutable_data() + i + 12, 3, 0.);
+        out.set(i + 15, 1.);
         if (!mask.empty()) {
           bool missing_rotation = false;
           for (unsigned r = 0; r < 3; ++r)
@@ -139,7 +143,7 @@ struct PlanarChange {
                                                           i + 3);
         break;
       case Geometry::point:
-        rotation.apply(in, out, mask, i, i + 1, to_new[3], to_new[7]);
+        rotation.apply(in, out, mask, i, i + 1, to_old[3], to_old[7]);
         break;
       case Geometry::vector:
         rotation.apply(in, out, mask, i, i + 1);
@@ -217,7 +221,7 @@ T4Scene::reanchor(std::optional<Vector3> origin,
   }
   change.transform(out.goal_poses_3d, Geometry::pose);
   if (global_origin_3d)
-    out.global_origin_3d = compose(*global_origin_3d, change.to_old);
+    out.global_origin_3d = compose_rigid(*global_origin_3d, change.to_old);
   return out;
 }
 } // namespace t4scene
