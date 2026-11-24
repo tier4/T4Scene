@@ -2,6 +2,7 @@
 #include "t4_scene/protobuf/messages.hpp"
 #include "t4_scene/protobuf/model_data.hpp"
 #include "t4_scene/protobuf/routes.hpp"
+#include "t4_scene/protobuf/scene.hpp"
 #include <fstream>
 #include <iostream>
 using namespace t4scene::protobuf;
@@ -18,6 +19,38 @@ template <typename T> wire::NumericArray rewrite(const wire::NumericArray &a) {
   return to_array(values, {a.shape().begin(), a.shape().end()},
                   a.has_mask() ? &mask : nullptr);
 }
+
+void check_map_alignment_roundtrip() {
+  t4scene::T4Scene scene;
+  scene.timestamps_ns = t4scene::Array<int64_t>::from_values({1}, {1});
+  scene.global_origin_3d = t4scene::Transform3D{
+      0, -1, 0, 1'000'000, 1, 0, 0, 2'000'000, 0, 0, 1, 3, 0, 0, 0, 1};
+  scene.map.emplace();
+  scene.map->sha256 = std::string(64, '0');
+  scene.map->scope = t4scene::MapScope::Full;
+  scene.map->has_elevation = true;
+  scene.map->global_origin_3d =
+      t4scene::Transform3D{-1, 0, 0, 1'000'010, 0,    -1, 0, 2'000'004,
+                           0,  0, 1, 0,         1e-9, 0,  0, 1.00001};
+  scene.validate();
+
+  const t4scene::Transform3D expected{0, -1, 0, 4,  1, 0, 0, -10,
+                                      0, 0,  1, -3, 0, 0, 0, 1};
+  require(t4scene::map_to_scene(scene) == expected,
+          "map alignment must use the rigid rotation and translation blocks");
+  require(t4scene::map_to_scene(scene.current_frame()) == expected,
+          "frame map alignment must match Scene map alignment");
+  const auto restored =
+      from_proto(parse<wire::T4Scene>(serialize(to_proto(scene))));
+  require(t4scene::map_to_scene(restored) == expected,
+          "map alignment must survive a Protobuf round trip");
+
+  scene.map->global_origin_3d.reset();
+  scene.map->global_origin = t4scene::Pose2D{1'000'010, 2'000'004, -1, 0};
+  require(t4scene::map_to_scene(scene) == expected,
+          "planar map registration must produce the same rigid map alignment");
+}
+
 int main(int argc, char **argv) {
   try {
     if (argc == 4 && std::string(argv[1]) == "scene") {
@@ -140,6 +173,7 @@ int main(int argc, char **argv) {
       rejected = true;
     }
     require(rejected, "out-of-range route indices rejected");
+    check_map_alignment_roundtrip();
     return 0;
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

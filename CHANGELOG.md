@@ -19,3 +19,12 @@ compatibility.
   and include their valid polygon footprints.
 - Standalone C++ builds with `cmake -S t4scene` and Autoware workspace builds with
   `vcs import` and `colcon`.
+
+### Fixed
+
+- The ROS2 generator accepts a persistent route first received after history
+  pruning so its route and goal can appear in later Scenes.
+- Python preserves the precision of both inputs to map alignment. C++ computes
+  map alignment from the rigid rotation and translation blocks.
+- Python preserves valid rigid geometry when reanchoring half-precision
+  inputs or running under Torch autocast.
