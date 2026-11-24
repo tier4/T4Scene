@@ -5,7 +5,7 @@
 #include <xtensor/xadapt.hpp>
 #include <xtensor/xarray.hpp>
 
-namespace t4::scene {
+namespace t4scene {
 
 // Retain a dense row-major xtensor container as immutable CPU storage.
 // No views/expressions: their data() can precede the logical start of a slice.
@@ -49,4 +49,4 @@ template <typename T> auto as_xtensor(const Array<T> &array) {
                              std::shared_ptr<const void>(array.owner()));
 }
 
-} // namespace t4::scene
+} // namespace t4scene

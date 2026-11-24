@@ -10,7 +10,9 @@
 #include <t4scene_generation/generator.hpp>
 
 namespace fs = std::filesystem;
-using namespace t4::scene;
+namespace generation = t4scene::ros2::generation;
+using t4scene::SceneMetadata;
+using t4scene::T4Scene;
 using generation::SceneBuilder;
 constexpr int64_t step = 100000000;
 void check(bool condition, const char *why) {
@@ -217,9 +219,9 @@ int main(int argc, char **argv) {
           "online scene must still be checked by explicit validation");
     const auto replay =
         generation::open_bag(bag, configs / "online.yaml");
-    check(protobuf::to_proto(replay->build_window(36 * step, {"window"}))
+    check(t4scene::protobuf::to_proto(replay->build_window(36 * step, {"window"}))
                   .SerializeAsString() ==
-              protobuf::to_proto(window).SerializeAsString(),
+              t4scene::protobuf::to_proto(window).SerializeAsString(),
           "bag/live parity");
     check(replay->build_window(36 * step, {"decision"}, 36 * step)
               .ego->tire_steering_angles->masked(36),

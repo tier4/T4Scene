@@ -21,20 +21,20 @@ The example assumes a full map with measured elevations.
 #include <t4_scene/scene.hpp>
 #include <t4_scene/lanelet_map.hpp>
 
-void attach_map(t4::scene::T4Scene &scene,
+void attach_map(t4scene::T4Scene &scene,
                 std::shared_ptr<const lanelet::LaneletMap> native_map,
-                const t4::scene::Transform3D &map_to_world,
-                const t4::scene::Transform3D &scene_to_world) {
+                const t4scene::Transform3D &map_to_world,
+                const t4scene::Transform3D &scene_to_world) {
   auto &map = scene.map.emplace();
   map.lanelet_map = native_map;
-  map.scope = t4::scene::MapScope::Full;
+  map.scope = t4scene::MapScope::Full;
   map.has_elevation = true;
   map.global_origin_3d = map_to_world;
   scene.global_origin_3d = scene_to_world;
 }
 ```
 
-Use `t4::scene::map_to_scene(scene)` or pass `scene.current_frame()` to get
+Use `t4scene::map_to_scene(scene)` or pass `scene.current_frame()` to get
 the transform from map coordinates into Scene axes. It acts on homogeneous
 column vectors and needs only the two registrations. For example, if both
 registrations are identity and you reanchor the Scene at `{10, 20, 0}` (metres,
@@ -50,14 +50,14 @@ candidate lanes and prints the IDs of mapped lights observed in that frame.
 #include <iostream>
 #include <t4_scene/lanelet_map.hpp>
 
-void print_route_lights(const t4::scene::T4Frame &frame) {
+void print_route_lights(const t4scene::T4Frame &frame) {
   if (!frame.map || !frame.map->lanelet_map || !frame.route ||
       frame.route->segments.empty() || !frame.traffic_lights)
     return;
   const auto &lights = *frame.traffic_lights;
   if (!lights.group_ids) return;
   for (auto lane : frame.route->segments.front().lane_ids) {
-    const auto ids = t4::scene::traffic_light_group_ids(*frame.map, lane);
+    const auto ids = t4scene::traffic_light_group_ids(*frame.map, lane);
     for (std::size_t row = 0; row < lights.group_ids->size(); ++row) {
       const auto group = lights.group_ids->at(row);
       if (std::find(ids.begin(), ids.end(), group) != ids.end())
@@ -79,7 +79,7 @@ each Scene message separately. Include `<t4_scene/protobuf/maps.hpp>` and link
 `t4scene::protobuf_maps`.
 
 ```cpp
-namespace codec = t4::scene::protobuf;
+namespace codec = t4scene::protobuf;
 codec::MapResourceStore sender;
 auto resource = sender.export_map(scene.map->lanelet_map);
 auto message = codec::to_proto(scene, sender);
@@ -91,7 +91,7 @@ auto restored = codec::from_proto(message, receiver);
 
 The default encoding is OSM for C++/Python exchange. For C++ workers with
 compatible Lanelet2 and Boost versions, pass
-`t4scene::MapResource::LANELET2_BIN` to the sender’s constructor.
+`t4scene::protobuf::MapResource::LANELET2_BIN` to the sender’s constructor.
 The receiver reads the encoding from the resource. Both endpoints need support
 for the map's regulatory element types.
 

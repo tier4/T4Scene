@@ -7,10 +7,10 @@
 #include <t4_scene/protobuf/model_data.hpp>
 #include <type_traits>
 
-namespace t4::scene::protobuf {
+namespace t4scene::protobuf {
 namespace record_io {
 template <typename T>
-void write(const Array<T> &value, wire::NumericArray &out) {
+void write(const ::t4scene::Array<T> &value, wire::NumericArray &out) {
   out.Clear();
   out.set_dtype(dtype<T>());
   for (auto dim : value.shape())
@@ -36,9 +36,11 @@ void write(const Array<T> &value, wire::NumericArray &out) {
   if (value.has_mask())
     out.set_mask(std::move(mask));
 }
-template <typename T> Array<T> read_array(const wire::NumericArray &in) {
+template <typename T>
+::t4scene::Array<T> read_array(const wire::NumericArray &in) {
   const ArrayView<T> checked(in);
-  Array<T> out(std::vector<uint64_t>(in.shape().begin(), in.shape().end()));
+  ::t4scene::Array<T> out(
+      std::vector<uint64_t>(in.shape().begin(), in.shape().end()));
   T *data = out.mutable_data();
   for (std::size_t i = 0; i < checked.size(); ++i)
     if (!checked.masked(i))
@@ -47,10 +49,10 @@ template <typename T> Array<T> read_array(const wire::NumericArray &in) {
     out.set_mask({in.mask().begin(), in.mask().end()});
   return out;
 }
-inline void write(const NumericArray &value, wire::NumericArray &out) {
+inline void write(const ::t4scene::NumericArray &value, wire::NumericArray &out) {
   std::visit([&](const auto &array) { write(array, out); }, value);
 }
-inline NumericArray read_numeric(const wire::NumericArray &in) {
+inline ::t4scene::NumericArray read_numeric(const wire::NumericArray &in) {
   switch (in.dtype()) {
   case wire::NumericArray::BOOL:
     return read_array<bool>(in);
@@ -71,7 +73,7 @@ inline NumericArray read_numeric(const wire::NumericArray &in) {
   case wire::NumericArray::UINT64:
     return read_array<uint64_t>(in);
   case wire::NumericArray::FLOAT16:
-    return read_array<Float16>(in);
+    return read_array<::t4scene::Float16>(in);
   case wire::NumericArray::FLOAT32:
     return read_array<float>(in);
   case wire::NumericArray::FLOAT64:
@@ -80,15 +82,15 @@ inline NumericArray read_numeric(const wire::NumericArray &in) {
     throw std::invalid_argument("unsupported array dtype");
   }
 }
-inline void write(const Vector3 &in, wire::Vector3 &out) {
+inline void write(const ::t4scene::Vector3 &in, wire::Vector3 &out) {
   out.set_x(in[0]);
   out.set_y(in[1]);
   out.set_z(in[2]);
 }
-inline Vector3 read(const wire::Vector3 &in) {
+inline ::t4scene::Vector3 read(const wire::Vector3 &in) {
   return {in.x(), in.y(), in.z()};
 }
-inline void write(const Matrix3x3 &in, wire::Matrix3x3 &out) {
+inline void write(const ::t4scene::Matrix3x3 &in, wire::Matrix3x3 &out) {
   out.set_m00(in[0]);
   out.set_m01(in[1]);
   out.set_m02(in[2]);
@@ -99,27 +101,27 @@ inline void write(const Matrix3x3 &in, wire::Matrix3x3 &out) {
   out.set_m21(in[7]);
   out.set_m22(in[8]);
 }
-inline Matrix3x3 read(const wire::Matrix3x3 &in) {
+inline ::t4scene::Matrix3x3 read(const wire::Matrix3x3 &in) {
   return {in.m00(), in.m01(), in.m02(), in.m10(), in.m11(),
           in.m12(), in.m20(), in.m21(), in.m22()};
 }
-inline void write(const Pose2D &in, wire::Pose2D &out) {
+inline void write(const ::t4scene::Pose2D &in, wire::Pose2D &out) {
   out.set_x(in[0]);
   out.set_y(in[1]);
   out.set_cos_yaw(in[2]);
   out.set_sin_yaw(in[3]);
 }
-inline Pose2D read(const wire::Pose2D &in) {
+inline ::t4scene::Pose2D read(const wire::Pose2D &in) {
   return {in.x(), in.y(), in.cos_yaw(), in.sin_yaw()};
 }
-inline void write(const Transform3D &in, wire::RigidTransform3D &out) {
+inline void write(const ::t4scene::Transform3D &in, wire::RigidTransform3D &out) {
   scene_detail::check_pose(in.data());
-  write(
-      Matrix3x3{in[0], in[1], in[2], in[4], in[5], in[6], in[8], in[9], in[10]},
+  write(::t4scene::Matrix3x3{in[0], in[1], in[2], in[4], in[5], in[6],
+                             in[8], in[9], in[10]},
       *out.mutable_rotation());
-  write(Vector3{in[3], in[7], in[11]}, *out.mutable_translation());
+  write(::t4scene::Vector3{in[3], in[7], in[11]}, *out.mutable_translation());
 }
-inline Transform3D read(const wire::RigidTransform3D &in) {
+inline ::t4scene::Transform3D read(const wire::RigidTransform3D &in) {
   require(in.has_rotation() && in.has_translation(),
           "incomplete rigid transform");
   const auto r = read(in.rotation());
@@ -144,19 +146,19 @@ read(const wire::StringColumn &in) {
                                  : std::nullopt);
   return out;
 }
-inline void write(const ModelData &in, wire::ModelData &out) {
+inline void write(const ::t4scene::ModelData &in, wire::ModelData &out) {
   out.Clear();
   for (const auto &[name, value] : in) {
     auto &entry = (*out.mutable_entries())[name];
     if (const auto *text = std::get_if<std::string>(&value))
       entry.set_text(*text);
     else
-      write(std::get<NumericArray>(value), *entry.mutable_tensor());
+      write(std::get<::t4scene::NumericArray>(value), *entry.mutable_tensor());
   }
 }
-inline ModelData read(const wire::ModelData &in) {
+inline ::t4scene::ModelData read(const wire::ModelData &in) {
   validate_model_data(in);
-  ModelData out;
+  ::t4scene::ModelData out;
   for (const auto &[name, value] : in.entries()) {
     if (value.value_case() == wire::ModelDataValue::kText)
       out.emplace(name, value.text());
@@ -165,7 +167,7 @@ inline ModelData read(const wire::ModelData &in) {
   }
   return out;
 }
-inline void write(const SceneMetadata &in, wire::SceneMetadata &out) {
+inline void write(const ::t4scene::SceneMetadata &in, wire::SceneMetadata &out) {
   out.Clear();
   out.set_scene_id(in.scene_id);
   if (in.recording_id) {
@@ -174,8 +176,8 @@ inline void write(const SceneMetadata &in, wire::SceneMetadata &out) {
   for (const auto &item : scene_detail::normalized_tags(in.tags))
     out.add_tags(item);
 }
-inline SceneMetadata read(const wire::SceneMetadata &in) {
-  SceneMetadata out;
+inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
+  ::t4scene::SceneMetadata out;
   out.scene_id = in.scene_id();
   if (in.has_recording_id()) {
     out.recording_id = in.recording_id();
@@ -185,7 +187,7 @@ inline SceneMetadata read(const wire::SceneMetadata &in) {
   out.tags = scene_detail::normalized_tags(out.tags);
   return out;
 }
-inline void write(const EgoShape &in, wire::EgoShape &out) {
+inline void write(const ::t4scene::EgoShape &in, wire::EgoShape &out) {
   out.Clear();
   if (in.length) {
     out.set_length(*in.length);
@@ -203,8 +205,8 @@ inline void write(const EgoShape &in, wire::EgoShape &out) {
     out.set_base_link_to_rear_axle(*in.base_link_to_rear_axle);
   }
 }
-inline EgoShape read(const wire::EgoShape &in) {
-  EgoShape out;
+inline ::t4scene::EgoShape read(const wire::EgoShape &in) {
+  ::t4scene::EgoShape out;
   if (in.has_length()) {
     out.length = in.length();
   }
@@ -222,7 +224,7 @@ inline EgoShape read(const wire::EgoShape &in) {
   }
   return out;
 }
-inline void write(const EgoSequence &in, wire::EgoSequence &out) {
+inline void write(const ::t4scene::EgoSequence &in, wire::EgoSequence &out) {
   out.Clear();
   if (in.shape) {
     write(*in.shape, *out.mutable_shape());
@@ -271,8 +273,8 @@ inline void write(const EgoSequence &in, wire::EgoSequence &out) {
     write(*in.angular_velocities_3d, *out.mutable_angular_velocities_3d());
   }
 }
-inline EgoSequence read(const wire::EgoSequence &in) {
-  EgoSequence out;
+inline ::t4scene::EgoSequence read(const wire::EgoSequence &in) {
+  ::t4scene::EgoSequence out;
   if (in.has_shape()) {
     out.shape = read(in.shape());
   }
@@ -322,7 +324,7 @@ inline EgoSequence read(const wire::EgoSequence &in) {
   }
   return out;
 }
-inline void write(const BoxAnnotations &in, wire::BoxAnnotations &out) {
+inline void write(const ::t4scene::BoxAnnotations &in, wire::BoxAnnotations &out) {
   out.Clear();
   if (in.positions) {
     write(*in.positions, *out.mutable_positions());
@@ -349,8 +351,8 @@ inline void write(const BoxAnnotations &in, wire::BoxAnnotations &out) {
     write(*in.dimensions, *out.mutable_dimensions());
   }
 }
-inline BoxAnnotations read(const wire::BoxAnnotations &in) {
-  BoxAnnotations out;
+inline ::t4scene::BoxAnnotations read(const wire::BoxAnnotations &in) {
+  ::t4scene::BoxAnnotations out;
   if (in.has_positions()) {
     out.positions = read_array<double>(in.positions());
   }
@@ -377,7 +379,7 @@ inline BoxAnnotations read(const wire::BoxAnnotations &in) {
   }
   return out;
 }
-inline void write(const CylinderAnnotations &in,
+inline void write(const ::t4scene::CylinderAnnotations &in,
                   wire::CylinderAnnotations &out) {
   out.Clear();
   if (in.positions) {
@@ -405,8 +407,9 @@ inline void write(const CylinderAnnotations &in,
     write(*in.dimensions, *out.mutable_dimensions());
   }
 }
-inline CylinderAnnotations read(const wire::CylinderAnnotations &in) {
-  CylinderAnnotations out;
+inline ::t4scene::CylinderAnnotations
+read(const wire::CylinderAnnotations &in) {
+  ::t4scene::CylinderAnnotations out;
   if (in.has_positions()) {
     out.positions = read_array<double>(in.positions());
   }
@@ -433,7 +436,8 @@ inline CylinderAnnotations read(const wire::CylinderAnnotations &in) {
   }
   return out;
 }
-inline void write(const PolygonAnnotations &in, wire::PolygonAnnotations &out) {
+inline void write(const ::t4scene::PolygonAnnotations &in,
+                  wire::PolygonAnnotations &out) {
   out.Clear();
   if (in.positions) {
     write(*in.positions, *out.mutable_positions());
@@ -469,8 +473,8 @@ inline void write(const PolygonAnnotations &in, wire::PolygonAnnotations &out) {
     write(*in.heights, *out.mutable_heights());
   }
 }
-inline PolygonAnnotations read(const wire::PolygonAnnotations &in) {
-  PolygonAnnotations out;
+inline ::t4scene::PolygonAnnotations read(const wire::PolygonAnnotations &in) {
+  ::t4scene::PolygonAnnotations out;
   if (in.has_positions()) {
     out.positions = read_array<double>(in.positions());
   }
@@ -506,7 +510,7 @@ inline PolygonAnnotations read(const wire::PolygonAnnotations &in) {
   }
   return out;
 }
-inline void write(const Annotations &in, wire::Annotations &out) {
+inline void write(const ::t4scene::Annotations &in, wire::Annotations &out) {
   out.Clear();
   if (in.boxes) {
     write(*in.boxes, *out.mutable_boxes());
@@ -521,8 +525,8 @@ inline void write(const Annotations &in, wire::Annotations &out) {
     out.set_timestamp_ns(*in.timestamp_ns);
   }
 }
-inline Annotations read(const wire::Annotations &in) {
-  Annotations out;
+inline ::t4scene::Annotations read(const wire::Annotations &in) {
+  ::t4scene::Annotations out;
   if (in.has_boxes()) {
     out.boxes = read(in.boxes());
   }
@@ -537,7 +541,8 @@ inline Annotations read(const wire::Annotations &in) {
   }
   return out;
 }
-inline void write(const AnnotationSequence &in, wire::AnnotationSequence &out) {
+inline void write(const ::t4scene::AnnotationSequence &in,
+                  wire::AnnotationSequence &out) {
   out.Clear();
   write(in.values, *out.mutable_values());
   write(in.available, *out.mutable_available());
@@ -554,8 +559,8 @@ inline void write(const AnnotationSequence &in, wire::AnnotationSequence &out) {
     write(*in.timestamps_ns, *out.mutable_timestamps_ns());
   }
 }
-inline AnnotationSequence read(const wire::AnnotationSequence &in) {
-  AnnotationSequence out;
+inline ::t4scene::AnnotationSequence read(const wire::AnnotationSequence &in) {
+  ::t4scene::AnnotationSequence out;
   require(in.has_values(), "AnnotationSequence.values is required");
   out.values = read(in.values());
   require(in.has_available(), "AnnotationSequence.available is required");
@@ -574,7 +579,8 @@ inline AnnotationSequence read(const wire::AnnotationSequence &in) {
   }
   return out;
 }
-inline void write(const MapData &in, wire::MapReference &out, const std::string *resource_key) {
+inline void write(const ::t4scene::MapData &in, wire::MapReference &out,
+                  const std::string *resource_key) {
   out.Clear();
   require(!in.lanelet_map || resource_key, "encoding a loaded map requires a MapResourceStore");
   out.set_sha256(resource_key ? *resource_key : in.sha256);
@@ -592,8 +598,8 @@ inline void write(const MapData &in, wire::MapReference &out, const std::string 
     out.set_has_elevation(*in.has_elevation);
   }
 }
-inline MapData read(const wire::MapReference &in) {
-  MapData out;
+inline ::t4scene::MapData read(const wire::MapReference &in) {
+  ::t4scene::MapData out;
   out.sha256 = in.sha256();
   if (in.has_map_id()) {
     out.map_id = in.map_id();
@@ -604,13 +610,13 @@ inline MapData read(const wire::MapReference &in) {
   if (in.has_global_origin_3d()) {
     out.global_origin_3d = read(in.global_origin_3d());
   }
-  out.scope = static_cast<MapScope>(in.scope());
+  out.scope = static_cast<::t4scene::MapScope>(in.scope());
   if (in.has_has_elevation()) {
     out.has_elevation = in.has_elevation();
   }
   return out;
 }
-inline void write(const RouteSegment &in, wire::RouteSegment &out) {
+inline void write(const ::t4scene::RouteSegment &in, wire::RouteSegment &out) {
   out.Clear();
   for (const auto &item : in.lane_ids)
     out.add_lane_ids(item);
@@ -618,8 +624,8 @@ inline void write(const RouteSegment &in, wire::RouteSegment &out) {
     out.set_preferred_lane_id(*in.preferred_lane_id);
   }
 }
-inline RouteSegment read(const wire::RouteSegment &in) {
-  RouteSegment out;
+inline ::t4scene::RouteSegment read(const wire::RouteSegment &in) {
+  ::t4scene::RouteSegment out;
   for (const auto &item : in.lane_ids())
     out.lane_ids.push_back(item);
   if (in.has_preferred_lane_id()) {
@@ -627,7 +633,7 @@ inline RouteSegment read(const wire::RouteSegment &in) {
   }
   return out;
 }
-inline void write(const RouteData &in, wire::RouteData &out) {
+inline void write(const ::t4scene::RouteData &in, wire::RouteData &out) {
   out.Clear();
   for (const auto &item : in.segments)
     write(item, *out.add_segments());
@@ -635,8 +641,8 @@ inline void write(const RouteData &in, wire::RouteData &out) {
     out.set_timestamp_ns(*in.timestamp_ns);
   }
 }
-inline RouteData read(const wire::RouteData &in) {
-  RouteData out;
+inline ::t4scene::RouteData read(const wire::RouteData &in) {
+  ::t4scene::RouteData out;
   for (const auto &item : in.segments())
     out.segments.push_back(read(item));
   if (in.has_timestamp_ns()) {
@@ -644,21 +650,21 @@ inline RouteData read(const wire::RouteData &in) {
   }
   return out;
 }
-inline void write(const RouteSequence &in, wire::RouteSequence &out) {
+inline void write(const ::t4scene::RouteSequence &in, wire::RouteSequence &out) {
   out.Clear();
   for (const auto &item : in.rows)
     write(item, *out.add_rows());
   write(in.indices, *out.mutable_indices());
 }
-inline RouteSequence read(const wire::RouteSequence &in) {
-  RouteSequence out;
+inline ::t4scene::RouteSequence read(const wire::RouteSequence &in) {
+  ::t4scene::RouteSequence out;
   for (const auto &item : in.rows())
     out.rows.push_back(read(item));
   require(in.has_indices(), "RouteSequence.indices is required");
   out.indices = read_array<int64_t>(in.indices());
   return out;
 }
-inline void write(const TrafficLights &in, wire::TrafficLights &out) {
+inline void write(const ::t4scene::TrafficLights &in, wire::TrafficLights &out) {
   out.Clear();
   if (in.group_ids) {
     write(*in.group_ids, *out.mutable_group_ids());
@@ -685,8 +691,8 @@ inline void write(const TrafficLights &in, wire::TrafficLights &out) {
     out.set_timestamp_ns(*in.timestamp_ns);
   }
 }
-inline TrafficLights read(const wire::TrafficLights &in) {
-  TrafficLights out;
+inline ::t4scene::TrafficLights read(const wire::TrafficLights &in) {
+  ::t4scene::TrafficLights out;
   if (in.has_group_ids()) {
     out.group_ids = read_array<int64_t>(in.group_ids());
   }
@@ -713,7 +719,7 @@ inline TrafficLights read(const wire::TrafficLights &in) {
   }
   return out;
 }
-inline void write(const TrafficLightSequence &in,
+inline void write(const ::t4scene::TrafficLightSequence &in,
                   wire::TrafficLightSequence &out) {
   out.Clear();
   write(in.values, *out.mutable_values());
@@ -723,8 +729,9 @@ inline void write(const TrafficLightSequence &in,
     write(*in.timestamps_ns, *out.mutable_timestamps_ns());
   }
 }
-inline TrafficLightSequence read(const wire::TrafficLightSequence &in) {
-  TrafficLightSequence out;
+inline ::t4scene::TrafficLightSequence
+read(const wire::TrafficLightSequence &in) {
+  ::t4scene::TrafficLightSequence out;
   require(in.has_values(), "TrafficLightSequence.values is required");
   out.values = read(in.values());
   require(in.has_group_offsets(),
@@ -737,7 +744,7 @@ inline TrafficLightSequence read(const wire::TrafficLightSequence &in) {
   }
   return out;
 }
-inline void write(const Camera &in, wire::Camera &out) {
+inline void write(const ::t4scene::Camera &in, wire::Camera &out) {
   out.Clear();
   out.set_name(in.name);
   if (in.image) {
@@ -762,8 +769,8 @@ inline void write(const Camera &in, wire::Camera &out) {
     write(*in.annotations, *out.mutable_annotations());
   }
 }
-inline Camera read(const wire::Camera &in) {
-  Camera out;
+inline ::t4scene::Camera read(const wire::Camera &in) {
+  ::t4scene::Camera out;
   out.name = in.name();
   if (in.has_image()) {
     out.image = read_array<uint8_t>(in.image());
@@ -788,18 +795,18 @@ inline Camera read(const wire::Camera &in) {
   }
   return out;
 }
-inline void write(const Cameras &in, wire::Cameras &out) {
+inline void write(const ::t4scene::Cameras &in, wire::Cameras &out) {
   out.Clear();
   for (const auto &item : in.cameras)
     write(item, *out.add_cameras());
 }
-inline Cameras read(const wire::Cameras &in) {
-  Cameras out;
+inline ::t4scene::Cameras read(const wire::Cameras &in) {
+  ::t4scene::Cameras out;
   for (const auto &item : in.cameras())
     out.cameras.push_back(read(item));
   return out;
 }
-inline void write(const Lidar &in, wire::Lidar &out) {
+inline void write(const ::t4scene::Lidar &in, wire::Lidar &out) {
   out.Clear();
   if (in.lidar_pc) {
     write(*in.lidar_pc, *out.mutable_lidar_pc());
@@ -808,8 +815,8 @@ inline void write(const Lidar &in, wire::Lidar &out) {
     out.set_timestamp_ns(*in.timestamp_ns);
   }
 }
-inline Lidar read(const wire::Lidar &in) {
-  Lidar out;
+inline ::t4scene::Lidar read(const wire::Lidar &in) {
+  ::t4scene::Lidar out;
   if (in.has_lidar_pc()) {
     out.lidar_pc = read_array<float>(in.lidar_pc());
   }
@@ -818,7 +825,8 @@ inline Lidar read(const wire::Lidar &in) {
   }
   return out;
 }
-inline void write(const T4Scene &in, wire::T4Scene &out, const std::string *resource_key = nullptr) {
+inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
+                  const std::string *resource_key = nullptr) {
   out.Clear();
   write(in.scene_metadata, *out.mutable_scene_metadata());
   write(in.timestamps_ns, *out.mutable_timestamps_ns());
@@ -873,8 +881,8 @@ inline void write(const T4Scene &in, wire::T4Scene &out, const std::string *reso
     write(*in.model_data, *out.mutable_model_data());
   }
 }
-inline T4Scene read(const wire::T4Scene &in) {
-  T4Scene out;
+inline ::t4scene::T4Scene read(const wire::T4Scene &in) {
+  ::t4scene::T4Scene out;
   require(in.has_scene_metadata(), "T4Scene.scene_metadata is required");
   out.scene_metadata = read(in.scene_metadata());
   require(in.has_timestamps_ns(), "T4Scene.timestamps_ns is required");
@@ -937,15 +945,15 @@ inline T4Scene read(const wire::T4Scene &in) {
 
 // Explicit snapshots. Every array is encoded/decoded once; decoded arrays own
 // aligned, writable native storage independent of the Protobuf lifetime.
-inline wire::T4Scene to_proto(const T4Scene &scene) {
+inline wire::T4Scene to_proto(const ::t4scene::T4Scene &scene) {
   scene.validate();
   wire::T4Scene message;
   record_io::write(scene, message);
   return message;
 }
-inline T4Scene from_proto(const wire::T4Scene &message) {
+inline ::t4scene::T4Scene from_proto(const wire::T4Scene &message) {
   auto scene = record_io::read(message);
   scene.validate();
   return scene;
 }
-} // namespace t4::scene::protobuf
+} // namespace t4scene::protobuf

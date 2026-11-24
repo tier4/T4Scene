@@ -3,7 +3,7 @@
 from t4scene.data.model_data import ModelData, validate_model_data
 from t4scene.data.array_ops import contains_tensor, to_numpy
 
-from ._generated import t4scene_exchange_pb2 as pb
+from ._generated import t4_scene_pb2 as pb
 from .arrays import array_from_proto, array_to_proto
 
 

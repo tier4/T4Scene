@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.17)
-project(t4scene_exchange_tests LANGUAGES CXX)
+project(t4scene_protobuf_tests LANGUAGES CXX)
 
 find_package(t4scene CONFIG REQUIRED)
 

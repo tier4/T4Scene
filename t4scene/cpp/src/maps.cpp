@@ -18,8 +18,8 @@
 #include <tuple>
 #include <unistd.h>
 
-namespace t4::scene::protobuf {
-namespace pb = ::t4scene;
+namespace t4scene::protobuf {
+namespace pb = ::t4scene::protobuf;
 namespace pt = boost::property_tree;
 namespace {
 struct TemporaryMapFile {
@@ -389,4 +389,4 @@ std::string MapResourceStore::key_for(
     }
   throw std::out_of_range("unregistered native map; call export_map first");
 }
-} // namespace t4::scene::protobuf
+} // namespace t4scene::protobuf

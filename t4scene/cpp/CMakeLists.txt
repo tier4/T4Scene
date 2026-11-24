@@ -2,8 +2,8 @@ find_package(Protobuf REQUIRED)
 
 set(t4scene_schema_dir "${CMAKE_CURRENT_SOURCE_DIR}/../proto")
 set(t4scene_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/t4_scene/protobuf")
-set(schema_file "${t4scene_schema_dir}/t4scene_exchange.proto")
-set(output "${t4scene_generated_dir}/t4scene_exchange.pb")
+set(schema_file "${t4scene_schema_dir}/t4_scene.proto")
+set(output "${t4scene_generated_dir}/t4_scene.pb")
 add_custom_command(
   OUTPUT "${output}.cc" "${output}.h"
   COMMAND ${CMAKE_COMMAND} -E make_directory "${t4scene_generated_dir}"

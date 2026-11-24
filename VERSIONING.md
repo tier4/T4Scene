@@ -18,10 +18,11 @@ configuration, and [Protobuf wire contract](t4scene/proto/README.md). Rebuild C+
 consumers against the release they use. A C++ project can request one with
 `find_package(t4scene X.Y CONFIG REQUIRED)`.
 
-Preserve the numbers and meanings of released Protobuf fields. Reserve the
-numbers and names of retired fields. Treat changes to units, coordinate
-frames, and missing-value semantics as compatibility changes. For a wire
-break, record which versions can read existing Scenes and how to migrate them.
+Preserve the numbers and meanings of released Protobuf fields. When retiring
+a released field, reserve its number and name. Treat changes to units,
+coordinate frames, and missing-value semantics as compatibility changes.
+For a wire break, record which versions can read existing Scenes and how
+to migrate them.
 
 ## Changelog
 

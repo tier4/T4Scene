@@ -4,9 +4,9 @@
 #include <t4_scene/lanelet_map.hpp>
 #include <t4_scene/protobuf/maps.hpp>
 
-namespace codec = t4::scene::protobuf;
-namespace wire = ::t4scene;
-using namespace t4::scene;
+namespace codec = t4scene::protobuf;
+namespace wire = ::t4scene::protobuf;
+using namespace t4scene;
 
 int main(int argc, char **argv) {
   try {

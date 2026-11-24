@@ -5,7 +5,7 @@
 #include <xtensor/xview.hpp>
 
 int main() {
-  using namespace t4::scene;
+  using namespace t4scene;
   // Transfer a computation result into a const owner before sharing it.
   auto tensor = std::make_shared<const xt::xarray<float>>(
       xt::xarray<float>{{1, 2, 3}, {4, 5, 6}});

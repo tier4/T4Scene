@@ -7,8 +7,9 @@
 #include <t4_scene/protobuf/scene.hpp>
 #include <t4scene_generation/generator.hpp>
 namespace py = pybind11;
-using namespace t4::scene;
-using generation::SceneBuilder;
+using t4scene::SceneMetadata;
+using t4scene::T4Scene;
+using t4scene::ros2::generation::SceneBuilder;
 namespace {
 template <class Msg> Msg decode(const py::bytes &data) {
   std::string bytes = data;
@@ -32,8 +33,8 @@ SceneMetadata metadata(const py::object &value) {
 }
 py::bytes snapshot(const T4Scene &scene) {
   // The builder has already prepared the Scene for this internal transfer.
-  protobuf::wire::T4Scene message;
-  protobuf::record_io::write(scene, message);
+  t4scene::protobuf::T4Scene message;
+  t4scene::protobuf::record_io::write(scene, message);
   return py::bytes(message.SerializeAsString());
 }
 template <class Msg>
@@ -62,7 +63,7 @@ PYBIND11_MODULE(_native, m) {
   bind_message<geometry_msgs::msg::AccelWithCovarianceStamped>(api,
                                                                "acceleration");
   api.def(py::init<const std::filesystem::path &>())
-      .def_static("open_bag", &generation::open_bag,
+      .def_static("open_bag", &t4scene::ros2::generation::open_bag,
                   py::call_guard<py::gil_scoped_release>())
       .def("window",
            [](const SceneBuilder &b, int64_t anchor, const py::object &id,

@@ -12,7 +12,7 @@
 #include <t4scene_generation/generator.hpp>
 #include <tuple>
 
-namespace t4::scene::generation {
+namespace t4scene::ros2::generation {
 namespace {
 using Vec = Eigen::Vector3d;
 struct Motion {
@@ -716,4 +716,4 @@ std::string SceneBuilder::topic(const std::string &component) const {
     return {};
   throw std::invalid_argument("unknown ROS2 input component: " + component);
 }
-} // namespace t4::scene::generation
+} // namespace t4scene::ros2::generation

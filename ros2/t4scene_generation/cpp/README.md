@@ -1,7 +1,8 @@
 # Build Scenes in C++
 
-Include `<t4scene_generation/generator.hpp>` to use `t4::scene::generation::SceneBuilder`.
-The builder returns an owning `t4::scene::T4Scene` that you can pass directly
+Include `<t4scene_generation/generator.hpp>` to use
+`t4scene::ros2::generation::SceneBuilder`.
+The builder returns an owning `t4scene::T4Scene` that you can pass directly
 to a C++ tensor adapter.
 
 ## Build in an Autoware workspace
@@ -41,11 +42,12 @@ the generator with `-DT4SCENE_GENERATION_PYTHON=OFF`.
 
 ```cmake
 find_package(t4scene_generation CONFIG REQUIRED)
-target_link_libraries(my_planner PRIVATE t4scene_generation::t4scene_generation)
+target_link_libraries(my_planner PRIVATE t4scene::ros2::generation)
 ```
 
-The examples use `configs_dir` for the installed package's
-`share/t4scene_generation/configs` directory.
+On Linux, the target links `libt4scene_ros2_generation.so`. In the examples,
+`configs_dir` is the installed package's `share/t4scene_generation/configs`
+directory.
 
 ## Build an online planning window
 
@@ -58,7 +60,7 @@ See the [supported ROS inputs](../configs/README.md#ros2-inputs) for the message
 ```cpp
 #include <t4scene_generation/generator.hpp>
 
-using t4::scene::generation::SceneBuilder;
+using t4scene::ros2::generation::SceneBuilder;
 
 // At node initialization
 SceneBuilder builder(configs_dir / "online.yaml");
@@ -95,20 +97,20 @@ the caller resets it.
 
 ## Load a rosbag
 
-`t4::scene::generation::open_bag(bag_path, config_path)` returns a populated
+`t4scene::ros2::generation::open_bag(bag_path, config_path)` returns a populated
 `std::unique_ptr<SceneBuilder>`. Use the window preset for training windows or
 the range preset for recordings. Here `bag_path` is the path to a rosbag2
 recording.
 
 ```cpp
-auto training = t4::scene::generation::open_bag(bag_path, configs_dir / "window.yaml");
+auto training = t4scene::ros2::generation::open_bag(bag_path, configs_dir / "window.yaml");
 for (const auto anchor_ns : training->window_anchors(500'000'000)) {
   auto sample = training->build_window(
       anchor_ns, {"drive-01-" + std::to_string(anchor_ns), "drive-01"});
   // Pass the sample to a training adapter or dataset writer.
 }
 
-auto recording = t4::scene::generation::open_bag(bag_path, configs_dir / "range.yaml");
+auto recording = t4scene::ros2::generation::open_bag(bag_path, configs_dir / "range.yaml");
 auto whole = recording->build_range({"drive-01"});
 ```
 

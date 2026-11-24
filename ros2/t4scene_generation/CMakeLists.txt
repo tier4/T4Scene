@@ -17,6 +17,9 @@ find_package(rosbag2_storage REQUIRED)
 find_package(t4scene CONFIG REQUIRED)
 
 add_library(t4scene_generation SHARED cpp/src/generator.cpp cpp/src/config.cpp cpp/src/bag.cpp cpp/src/observations.cpp)
+set_target_properties(t4scene_generation PROPERTIES
+  OUTPUT_NAME t4scene_ros2_generation
+  EXPORT_NAME generation)
 target_compile_features(t4scene_generation PUBLIC cxx_std_17)
 target_include_directories(t4scene_generation PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/cpp/include>
@@ -46,6 +49,6 @@ if(T4SCENE_GENERATION_PYTHON)
   install(TARGETS _native LIBRARY DESTINATION "${python_install_dir}/${PROJECT_NAME}")
 endif()
 
-ament_export_targets(t4scene_generationTargets HAS_LIBRARY_TARGET)
+ament_export_targets(t4scene_generationTargets HAS_LIBRARY_TARGET NAMESPACE "t4scene::ros2::")
 ament_export_dependencies(t4scene nav_msgs autoware_vehicle_msgs geometry_msgs autoware_planning_msgs autoware_perception_msgs)
 ament_package()

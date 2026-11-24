@@ -5,7 +5,7 @@
 #include <t4_scene/requirements.hpp>
 #include <t4_scene/scene.hpp>
 
-using namespace t4::scene;
+using namespace t4scene;
 namespace {
 void check(bool condition, const char *message) {
   if (!condition)

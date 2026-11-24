@@ -2,7 +2,7 @@
 
 #include "t4_scene/protobuf/arrays.hpp"
 
-namespace t4::scene::protobuf {
+namespace t4scene::protobuf {
 
 // Borrowed from scene. Null selects no observation; an empty route is nonnull.
 inline const wire::RouteData *route_at(const wire::T4Scene &scene,
@@ -19,4 +19,4 @@ inline const wire::RouteData *route_at(const wire::T4Scene &scene,
   return selected == -1 ? nullptr : &routes.rows(int(selected));
 }
 
-} // namespace t4::scene::protobuf
+} // namespace t4scene::protobuf

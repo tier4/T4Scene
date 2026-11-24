@@ -1,6 +1,6 @@
 """Protobuf Scene exchange using the shared T4Scene data definitions."""
 
-from ._generated import t4scene_exchange_pb2 as t4_scene_pb2
+from ._generated import t4_scene_pb2
 from .maps import MapResourceStore
 from .scene import from_proto, to_proto
 

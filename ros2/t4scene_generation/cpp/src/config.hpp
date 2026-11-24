@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace t4::scene::generation {
+namespace t4scene::ros2::generation {
 inline std::string_view frame_name(std::string_view name) {
   const auto index = name.find_first_not_of('/');
   return index == name.npos ? std::string_view{} : name.substr(index);
@@ -45,4 +45,4 @@ struct Config {
   std::map<std::string, Input> additional;
 };
 Config load_config(const std::filesystem::path &);
-} // namespace t4::scene::generation
+} // namespace t4scene::ros2::generation

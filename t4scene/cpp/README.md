@@ -50,14 +50,13 @@ in Scene coordinates, then writes a snapshot that Python can also read.
 #include <t4_scene/protobuf/scene.hpp>
 
 int main() {
-  using namespace t4::scene;
-  T4Scene scene;
+  t4scene::T4Scene scene;
   scene.scene_metadata.scene_id = "drive-01";
-  scene.timestamps_ns = Array<std::int64_t>::from_values(
+  scene.timestamps_ns = t4scene::Array<std::int64_t>::from_values(
       {900000000, 1000000000, 1100000000}, {3});
   scene.current_index = 1;
   scene.ego.emplace();
-  scene.ego->velocities_3d = Array<double>::from_values(
+  scene.ego->velocities_3d = t4scene::Array<double>::from_values(
       {4., 0., 0., 5., 0., 0., 6., 0., 0.}, {3, 3});
   scene.validate();
   const auto frame = scene.current_frame();
@@ -65,7 +64,7 @@ int main() {
             << frame.ego_status->ego_velocity_3d->at(0) << " m/s\n";
 
   std::ofstream file("drive-01.pb", std::ios::binary);
-  return file && protobuf::to_proto(scene).SerializeToOstream(&file) ? 0 : 1;
+  return file && t4scene::protobuf::to_proto(scene).SerializeToOstream(&file) ? 0 : 1;
 }
 ```
 
@@ -88,9 +87,9 @@ cmake --build build
 ```
 
 Expected output is `1000000000 ns, 5 m/s`. The file `drive-01.pb` is in the
-working directory. To read it back, parse a `t4scene::T4Scene`
+working directory. To read it back, parse a `t4scene::protobuf::T4Scene`
 with `ParseFromIstream`, check the returned boolean, then call
-`t4::scene::protobuf::from_proto(message)`. For a complete reader, see the
+`t4scene::protobuf::from_proto(message)`. For a complete reader, see the
 [installed C++ exchange example](../tests/scene_exchange.cpp).
 
 ## Choose an operation
@@ -98,7 +97,7 @@ with `ParseFromIstream`, check the returned boolean, then call
 | I want to… | Use |
 | --- | --- |
 | Read a frame or keep a time window | Include `<t4_scene/scene.hpp>`. Use `scene.frame_at(i)` or `scene.slice_time(start, stop)`. The half-open interval must retain the current row. |
-| Work in ego or local coordinates | `scene.reanchor()` uses the current ego pose when available. Supply `scene.reanchor(t4::scene::Vector3{x, y, yaw})` for an explicit origin in metres and radians. The result retains the same timestamps and current row. |
+| Work in ego or local coordinates | `scene.reanchor()` uses the current ego pose when available. Supply `scene.reanchor(t4scene::Vector3{x, y, yaw})` for an explicit origin in metres and radians. The result retains the same timestamps and current row. |
 | Align map geometry, find a lane's lights, or send maps between workers | Follow the [C++ map guide](maps.md) for the headers, encoding choice and resource lifetime. |
 | Validate Scene data | Call `scene.validate()` for structural checks. Use [consumer requirements](#declare-the-scene-inputs-a-consumer-needs) for required blocks and frame counts. |
 | Work with xtensor | Include `<t4_scene/xtensor.hpp>` in a consumer with xtensor installed. See [borrowing, copying and adapting arrays](tests/xtensor_test.cpp). |
@@ -127,8 +126,7 @@ Include `<t4_scene/requirements.hpp>` and link `t4scene::data`. For the three-ro
 Scene above, a planner can require ego data and request a goal when available.
 
 ```cpp
-using namespace t4::scene;
-const SceneRequirements inputs{{"ego"}, {"goal"}, 1, 1};
+const t4scene::SceneRequirements inputs{{"ego"}, {"goal"}, 1, 1};
 // A source with selective loading can request inputs.requested_fields().
 inputs.validate(scene);
 ```

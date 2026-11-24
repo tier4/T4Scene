@@ -1,10 +1,10 @@
 # T4Scene wire contract
 
-[`t4scene_exchange.proto`](t4scene_exchange.proto) defines how Python and C++ exchange Scenes,
+[`t4_scene.proto`](t4_scene.proto) defines how Python and C++ exchange Scenes,
 including units, coordinates, timestamps, and missing values. The schema
 identity is recorded in [LICENSE](../../LICENSE).
 
-The fully qualified Scene message name is `t4scene.T4Scene`.
+The fully qualified Scene message name is `t4scene.protobuf.T4Scene`.
 
 ## Build and codec entry points
 
@@ -38,8 +38,9 @@ field and route-index checks remain active.
 
 For C++ exchange, [install the SDK](../cpp/README.md#install-the-sdk),
 use `find_package(t4scene CONFIG REQUIRED)`, and link `t4scene::protobuf`.
-Headers are installed under `t4_scene/protobuf/`. Generated C++ messages use
-`t4scene` and SDK conversion functions use `t4::scene::protobuf`.
+Headers are installed under `t4_scene/protobuf/`. The codec converts between
+the SDK record `t4scene::T4Scene` and the generated message
+`t4scene::protobuf::T4Scene`.
 
 ## Scene representation
 

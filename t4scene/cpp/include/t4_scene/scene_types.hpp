@@ -11,7 +11,7 @@
 
 namespace lanelet { class LaneletMap; }
 
-namespace t4::scene {
+namespace t4scene {
 
 // Fixed values use native doubles in row-major order. Transforms include the
 // homogeneous bottom row; coordinates and units follow the shared schema.
@@ -326,4 +326,4 @@ struct T4Frame {
   std::optional<ModelData> model_data;
 };
 
-} // namespace t4::scene
+} // namespace t4scene

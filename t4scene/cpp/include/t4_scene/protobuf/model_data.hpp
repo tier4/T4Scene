@@ -2,7 +2,7 @@
 #include "t4_scene/protobuf/arrays.hpp"
 #include <string>
 
-namespace t4::scene::protobuf {
+namespace t4scene::protobuf {
 // Generic container validation only; a consumer defines its own keys/shapes.
 inline void validate_model_data(const wire::ModelData &data) {
   for (const auto &entry : data.entries()) {
@@ -51,7 +51,7 @@ inline void validate_model_data(const wire::ModelData &data) {
         break;
       }
       case wire::NumericArray::FLOAT16: {
-        ArrayView<Float16> checked(array);
+        ArrayView<::t4scene::Float16> checked(array);
         break;
       }
       case wire::NumericArray::FLOAT32: {
@@ -71,4 +71,4 @@ inline void validate_model_data(const wire::ModelData &data) {
     }
   }
 }
-} // namespace t4::scene::protobuf
+} // namespace t4scene::protobuf

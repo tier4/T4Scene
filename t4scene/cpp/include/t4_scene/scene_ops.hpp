@@ -9,7 +9,7 @@
 #include <string_view>
 #include <t4_scene/scene_types.hpp>
 
-namespace t4::scene {
+namespace t4scene {
 namespace scene_detail {
 inline void require(bool condition, const char *message) {
   if (!condition)
@@ -762,4 +762,4 @@ inline T4Frame T4Scene::current_frame() const {
   return frame_at(current_index);
 }
 
-} // namespace t4::scene
+} // namespace t4scene

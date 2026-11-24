@@ -9,7 +9,7 @@
 #include <rosbag2_storage/metadata_io.hpp>
 #include <t4scene_generation/generator.hpp>
 
-namespace t4::scene::generation {
+namespace t4scene::ros2::generation {
 namespace {
 class TemporaryBagDirectory {
 public:
@@ -155,4 +155,4 @@ std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
   }
   return builder;
 }
-} // namespace t4::scene::generation
+} // namespace t4scene::ros2::generation

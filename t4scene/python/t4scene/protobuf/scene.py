@@ -7,7 +7,7 @@ from t4scene.data.ego import EgoSequence
 from t4scene.data.objects import AnnotationSequence
 from t4scene.data.scene import SceneMetadata, T4Scene
 
-from ._generated import t4scene_exchange_pb2 as pb
+from ._generated import t4_scene_pb2 as pb
 from .blocks import (
     read_block,
     read_blocks,
