@@ -141,6 +141,12 @@ must support the map's regulatory element types. Binary resources use the
 `lanelet2-bin\0local-meters\0` digest prefix. The native archive includes the
 Lanelet2 ID counter, so separate exports can have different resource hashes.
 
+In `LOCAL_METERS` OSM resources, each node gives its coordinates in metres
+through `local_x`, `local_y` and `ele` tags. The latitude and longitude
+attributes are auxiliary values for Lanelet2 parsing. A lanelet relation
+with a custom `centerline` member requires a `devkit:centerline_inverted`
+tag. Use `yes` to reverse the referenced way's point order or `no` to keep it.
+
 In either language, `adopt` binds previously exported resource bytes to an
 already loaded map. It verifies the encoding, projection and digest. The caller
 must establish that the bytes came from this immutable geometry, for example by
