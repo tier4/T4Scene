@@ -12,7 +12,7 @@ evaluation.
 | Build a Scene from all or part of a recording | [Python range usage](python/README.md#generate-a-whole-recording-or-a-range) | [range.yaml](configs/range.yaml) |
 
 The [configuration guide](configs/README.md) explains how to bind topics,
-choose frames, and control which observations contribute to each row.
+choose frames, and decide which observations supply each row.
 
 ## Install on ROS2 Humble
 
@@ -41,6 +41,8 @@ source "$prefix/share/t4scene_generation/local_setup.bash"
 
 For a source checkout inside an Autoware workspace, see
 [building with colcon](cpp/README.md#build-in-an-autoware-workspace).
+For Python, also [install the standalone SDK](python/README.md#install-the-python-interface)
+into the environment where you will run the generator.
 
 ## ROS2 inputs
 
@@ -50,11 +52,10 @@ route data. Supply messages in the [configured frames](configs/README.md#choose-
 The caller supplies any additional frame transforms, static maps, and sensor
 payloads such as camera images or LiDAR.
 
-Pass the receipt time in integer nanoseconds to `ingest()`. Bag replay uses the
-recorder's receipt times. Most inputs align to the Scene grid by their message
-stamps, and the presets [select routes by receipt time](configs/README.md#select-the-active-route).
-Values without eligible observations are marked missing while the grid stays
-intact.
+Most inputs align to the Scene grid by their message stamps. The presets
+[select routes by receipt time](configs/README.md#select-the-active-route),
+using the time passed to `ingest()` or stored by the recorder. Rows without
+eligible observations remain on the grid with those fields marked missing.
 
 When `ingest()` rejects a malformed observation, it logs the topic, receipt
 time, and reason and keeps previously accepted observations. The bag reader
@@ -76,12 +77,15 @@ removed when the read completes.
 The [standalone C++ consumer](cpp/tests/generator_test.cpp) and the
 [Python tests](python/tests/test_generation.py) exercise installed packages.
 To compare live-style ingest with replay of an uncompressed recording, run
-from the repository root after sourcing the installed generator. The recording
-must contain the odometry topic from the online preset.
+the recording check from the repository root in the
+[installed Python environment](python/README.md#install-the-python-interface).
+Install `rosbag2_py` and use a bag containing the odometry topic from the
+online preset.
 
 ```bash
 .venv/bin/python ros2/t4scene_generation/python/tests/check_recording.py /path/to/bag
 ```
 
-The check compares decision windows at the same receipt cutoffs and validates
-an offline training window and a full recording with the SDK's structural checks.
+The check compares live-style and replayed decision windows at the same
+anchors and receipt cutoffs. It also validates a training window and a
+full-range Scene.

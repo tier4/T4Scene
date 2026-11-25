@@ -57,6 +57,14 @@ An unconfigured input returns an empty topic name. An unknown component name
 raises `std::invalid_argument`.
 See the [supported ROS inputs](../configs/README.md#ros2-inputs) for the message types.
 
+Pass the callback's receipt time in nanoseconds to `ingest()`. Update
+`latest_odometry_ns` only when the builder accepts a new odometry message.
+In the timer callback, use the latest accepted odometry stamp to place the
+window. Read the decision time from the same clock used for message receipts
+and pass it as the receipt cutoff. When
+[selecting routes by receipt time](../configs/README.md#select-the-active-route),
+the odometry stamp and the cutoff must share a time base.
+
 ```cpp
 #include <t4scene_generation/generator.hpp>
 
@@ -64,6 +72,7 @@ using t4scene::ros2::generation::SceneBuilder;
 
 // At node initialization
 SceneBuilder builder(configs_dir / "online.yaml");
+const auto retention_ns = builder.window_retention_ns();
 
 // In the respective subscription callbacks
 builder.ingest(odometry_msg, odometry_received_ns);
@@ -71,34 +80,30 @@ builder.ingest(steering_msg, steering_received_ns);
 builder.ingest(route_msg, route_received_ns);
 
 // In the timer callback, after accepting at least one odometry message
+builder.discard_before(latest_odometry_ns - retention_ns);
 auto scene = builder.build_window(
     latest_odometry_ns, {"decision-42"}, decision_time_ns);
 ```
 
-Pass the callback receipt time in nanoseconds to `ingest()`. Its return value
-indicates whether the builder accepted the message. The online preset rejects
-older and duplicate measurement timestamps for periodic observations.
-Messages for unconfigured inputs also return `false`.
+`ingest()` returns `true` for an accepted message. The online preset rejects
+older or duplicate measurement stamps for periodic inputs. Each build
+returns an independent Scene. If your planner also needs the original ROS
+route, use `build_window_with_route()` with the same arguments. Its result
+contains `scene` and `active_route`, the source ROS message for the current
+row. `active_route` is null if no route was selected.
 
-Use the latest accepted odometry stamp as the anchor and the timer's clock as
-the receipt cutoff. If the timer fires at 10.05 s and the latest odometry was
-measured at 10.0 s, a route received between those times is visible in the
-current row. Use `build_window_with_route()` when you need the selected
-original ROS route alongside its Scene. Omitting the cutoff selects routes
-through the row time. The online grid has 36 history rows and one current row.
-History without sufficient observations stays masked.
+### Keep enough history
 
-Each build reuses the buffered observations and returns an independent Scene.
-For a long-running node, periodically call `discard_before(measurement_ns)`.
-Subtract `window_retention_ns()` from the latest odometry stamp to keep the
-window history and its configured bounded sampling support. The online preset
-needs 4.6 s, including 3.6 s of history and 1 s of tracked-object lookback.
-Keep more history if you need older measurements for an unbounded rule.
-The persistent route can carry across the cutoff. Call `reset()` when
-switching recordings or when the clock restarts. The monotonic timestamp
-policy emits a rate-limited warning when it rejects odometry at or below the
-last accepted stamp, or before the discard cutoff. The builder retains its
-current clock epoch until the caller resets it.
+`window_retention_ns()` adds the history span to the largest bounded
+sampling lookback. At 100 ms per step, the online preset needs 3.6 s of
+history plus 1 s for tracked objects. Use that duration to set the cutoff
+for `discard_before()`. A persistent route carries across the cutoff.
+
+For a custom profile, keep extra history if you rely on an unbounded rule or
+need exact results with `interpolate_or_hold`. With that method, removing
+an older out-of-limit sample can turn a rejected pair into a hold of the
+newer sample. For replay of an earlier decision, use the unpruned recording.
+Call `reset()` before reusing a live builder after the clock restarts.
 
 ## Load a rosbag
 

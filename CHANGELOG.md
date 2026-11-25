@@ -3,6 +3,19 @@
 See [Versioning and releases](VERSIONING.md) for release identifiers and
 compatibility.
 
+## Unreleased
+
+- ROS2 generation presets select routes by receipt time, so a re-published
+  route can become active again even when its header stamp is unchanged.
+  For recordings with different receipt and odometry clocks, see
+  [route selection](ros2/t4scene_generation/configs/README.md#select-the-active-route)
+  for the measurement-time option.
+- The online, training, and range presets hold tracked-object batches for
+  up to 1 s instead of 200 ms.
+- A C++ node can get the selected ROS route with its Scene and size its
+  history buffer from the generation profile. See the
+  [online C++ guide](ros2/t4scene_generation/cpp/README.md#build-an-online-planning-window).
+
 ## 0.0.0 - 2026-11-24
 
 Initial release of T4Scene.

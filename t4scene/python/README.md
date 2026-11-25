@@ -167,25 +167,32 @@ masked NumPy observations with a Torch origin, supply a fixed origin.
 
 ## Install in another project
 
-Install v0.0.0 from the Git tag using credentials with read access to this
-repository.
+Install the standalone SDK from the `v0.0.0` Git tag. The installer needs
+read access to the source repository.
 
 ```bash
 python -m pip install 't4scene @ git+https://github.com/tier4/T4Scene.git@v0.0.0'
 ```
 
-Use the same dependency string in your project's dependency list. To pin the
-exact source commit, replace `v0.0.0` with `04277f074763011a8bbb5a1c9637d5952a51804b`.
+Use the same `t4scene @ git+https://...` requirement in your project's
+dependencies. To pin the exact release commit, replace `v0.0.0` with
+`04277f074763011a8bbb5a1c9637d5952a51804b`.
 
-When a GitHub Release includes a wheel and a SHA-256 checksum, verify the
-downloaded wheel against that checksum before installing it. A package resolver
-with access to the asset can pin `t4scene @ WHEEL_URL` using the wheel's
-version-specific URL.
+If a GitHub Release provides a wheel, you can pin `t4scene @ WHEEL_URL`
+using the version-specific asset URL. When downloading the wheel manually,
+check it against the published SHA-256 checksum before installing it.
 
-To build your own wheel, check out the release tag. Run `python -m pip install build`
-and `python -m build --wheel` at the repository root. Install the resulting `.whl`
-from `dist/` with `python -m pip install /path/to/the-wheel.whl` in the consuming
-environment.
+To build a wheel yourself, check out the release tag and run these commands
+from the repository root:
+
+```bash
+python -m pip install build
+python -m build --wheel
+```
+
+Install the wheel from `dist/` in the consuming environment with
+`python -m pip install /path/to/the-wheel.whl`. For ROS2 input, install the
+[ROS2 generator](../../ros2/t4scene_generation/README.md) separately.
 
 ## Run the tests
 

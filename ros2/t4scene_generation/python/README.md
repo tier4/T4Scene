@@ -6,9 +6,10 @@ objects from typed ROS2 messages or rosbag2 recordings.
 ## Install the Python interface
 
 [Install the ROS2 generator](../README.md#install-on-ros2-humble) with Python
-bindings enabled, then source its installed ROS environment. Install the
-`t4scene` SDK using the same Python version as ROS. From the repository root
-on Ubuntu 22.04 with ROS2 Humble, for example:
+bindings enabled and source its installed ROS environment. The standalone
+`t4scene` wheel provides the Scene objects. It does not install the ROS2
+generator. Install the SDK from the same checkout using the same Python
+version as ROS. From the repository root on Ubuntu 22.04 with ROS2 Humble:
 
 ```bash
 /usr/bin/python3 -m venv .venv
@@ -66,12 +67,54 @@ segment = recording.build_range("segment-01", start_ns=t0_ns, end_ns=t1_ns)
 Path("drive-01.pb").write_bytes(whole.to_proto().SerializeToString())
 ```
 
+## Build from messages you receive
+
+Keep one builder and call `builder.ingest(msg, received_ns)` in each ROS
+callback. Supply the callback receipt time in nanoseconds. Use
+`builder.topic("odometry")` and the other [input keys](../configs/README.md#ros2-inputs)
+to look up topic names. An unconfigured input has an empty topic name and
+`ingest()` returns `False` for its messages. An unknown key raises `ValueError`.
+
+Initialize the builder with `online.yaml`. Record the latest odometry stamp
+only when its `ingest()` returns `True`. At each decision, use that stamp as
+`anchor_ns` and the decision time as `decision_received_ns`. Read decision and
+callback receipt times from the same clock. For
+[receipt-time route selection](../configs/README.md#select-the-active-route),
+that clock must share a time base with odometry.
+
+```python
+# During setup, using the installed configs path from above:
+builder = SceneBuilder(configs / "online.yaml")
+
+# In the decision callback:
+scene = builder.build_window(
+    anchor_ns,
+    "decision-42",
+    received_through_ns=decision_received_ns,
+)
+```
+
+With this cutoff, the current row can use a route received after the
+odometry anchor. `build_latest_window()` instead selects routes through
+the latest accepted odometry stamp.
+
+If you only need to convert an observation while keeping your own history,
+`builder.convert(tracked_objects_msg)` returns a one-row Scene at the message's
+measurement time and leaves the buffer untouched.
+
+With an ingestion buffer, use `discard_before(measurement_ns)` to release old
+observations while retaining support for the earliest history row. With the
+online preset, keep 3.6 s of history plus a 1 s tracked-object lookback. Use
+`reset()` to clear the buffer before switching recordings or restarting the
+clock.
+
 ## Replay an online decision
 
-Use the online preset with the original decision's `anchor_ns` and
-`decision_received_ns`. The inclusive receipt cutoff keeps messages that
-the decision had received, even when their receipt time is later than
-the measurement-time anchor.
+Open the recording with the same configuration as the live node. Pass the
+original odometry anchor and the original decision cutoff to `build_window()`.
+`open_bag()` uses the recorder's receipt timestamps, so matching a live
+decision requires the recording to preserve the original receipt times and
+input order.
 
 ```python
 replay = SceneBuilder.open_bag(bag, configs / "online.yaml")
@@ -81,45 +124,6 @@ scene = replay.build_window(
     received_through_ns=decision_received_ns,
 )
 ```
-
-Matching a live decision requires the same input message order and receipt
-times as the original stream.
-
-## Build from messages you receive
-
-If your code already receives decoded ROS messages, construct
-`SceneBuilder(configs / "online.yaml")` and call
-`builder.ingest(msg, received_ns)` in each callback. Use
-`builder.topic("odometry")` and the other [input keys](../configs/README.md#ros2-inputs)
-to look up the configured topic names. An unconfigured input returns an empty
-topic name and its `ingest()` calls return `False`. An unknown component name
-raises `ValueError`.
-
-For a live decision, use the latest accepted odometry stamp as the grid anchor
-and the decision time from the same clock used for callback receipt times.
-
-```python
-scene = builder.build_window(
-    latest_odometry_ns,
-    "decision-42",
-    received_through_ns=decision_received_ns,
-)
-```
-
-This lets the current row use a route received between the anchor and the
-decision. Use `build_latest_window()` when you want route selection through the
-odometry anchor itself, without a separate decision cutoff.
-
-If you only need to convert an observation while keeping your own history,
-`builder.convert(tracked_objects_msg)` returns a one-row Scene at the message's
-measurement time and leaves the buffer untouched.
-
-With an ingestion buffer, use `discard_before(measurement_ns)` to release old
-observations while retaining support for the earliest history row. Use
-`reset()` to clear the buffer when switching recordings or restarting the
-clock. Rejected odometry timestamps under the online preset produce a
-rate-limited warning, and the latest window still uses the last buffered
-odometry as its anchor.
 
 See the [installed-package examples](tests/test_generation.py) for message
 ingestion, window generation and bag replay.

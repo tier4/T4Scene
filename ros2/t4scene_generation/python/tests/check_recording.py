@@ -74,7 +74,7 @@ def check_recording(bag):
             continue
         if last_check is not None and anchor - last_check < 5_000_000_000:
             continue
-        scene = live.build_latest_window("decision")
+        scene = live.build_window(anchor, "decision", received_through_ns=received)
         recorded = replay.build_window(anchor, "decision", received_through_ns=received)
         assert recorded.to_proto() == scene.to_proto()
         last_check = anchor
