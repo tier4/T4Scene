@@ -221,41 +221,29 @@ const Msg *pack_selected(T4Scene &scene,
                          const Samples<std::shared_ptr<const Msg>> &rows,
                          const Input &input, const Config &config,
                          int64_t anchor, std::optional<int64_t> through) {
-  auto past =
-      eligible(rows, config.monotonic, config.visibility, anchor, through);
-  const bool split = config.visibility != Visibility::All &&
-                     scene.current_index + 1 < scene.size();
-  auto future =
-      split ? eligible(rows, config.monotonic, Visibility::All, anchor, through)
+  // Receipt-ordered route samples use their receipt time as the selection key.
+  const bool by_receipt = input.rule.method == Method::LatestReceived;
+  const auto visibility = by_receipt ? Visibility::All : config.visibility;
+  const bool monotonic = !by_receipt && config.monotonic;
+  const auto past = eligible(rows, monotonic, visibility, anchor, through);
+  const bool split =
+      visibility != Visibility::All && scene.current_index + 1 < scene.size();
+  const auto future =
+      split ? eligible(rows, monotonic, Visibility::All, anchor, through)
             : View<std::shared_ptr<const Msg>>{};
+  const auto rule = by_receipt ? Rule{Method::Previous, {}, {}} : input.rule;
+  std::optional<int64_t> current_receipt_cutoff;
+  if (by_receipt && config.window &&
+      config.visibility == Visibility::DecisionSnapshot)
+    current_receipt_cutoff = through;
   std::vector<const Msg *> selected;
-  for (size_t i = 0; i < scene.size(); ++i) {
-    auto sample = select(split && i > scene.current_index ? future : past,
-                         scene.timestamps_ns.at(i), input.rule);
-    selected.push_back(sample ? sample->value.get() : nullptr);
-  }
-  pack(scene, selected);
-  return selected.at(scene.current_index);
-}
-
-using RouteSample = Sample<std::shared_ptr<const RouteObservation>>;
-
-const RouteObservation *
-pack_received_routes(T4Scene &scene, const std::vector<RouteSample> &routes,
-                     const Config &config, int64_t anchor,
-                     std::optional<int64_t> received_through) {
-  // In this policy the sample's selection timestamp is its receipt time.
-  const auto visible =
-      eligible(routes, false, Visibility::All, anchor, received_through);
-  const Rule hold{Method::Previous, {}, {}};
-  std::vector<const RouteObservation *> selected;
   selected.reserve(scene.size());
-  for (size_t row = 0; row < scene.size(); ++row) {
-    auto cutoff = scene.timestamps_ns.at(row);
-    if (config.window && row == scene.current_index &&
-        config.visibility == Visibility::DecisionSnapshot)
-      cutoff = received_through.value_or(anchor);
-    const auto sample = select(visible, cutoff, hold);
+  for (size_t i = 0; i < scene.size(); ++i) {
+    const auto cutoff = i == scene.current_index && current_receipt_cutoff
+                            ? *current_receipt_cutoff
+                            : scene.timestamps_ns.at(i);
+    const auto sample =
+        select(split && i > scene.current_index ? future : past, cutoff, rule);
     selected.push_back(sample ? sample->value.get() : nullptr);
   }
   pack(scene, selected);
@@ -440,12 +428,8 @@ struct SceneBuilder::Impl {
                     received_through);
     if (auto it = config.additional.find("route");
         it != config.additional.end()) {
-      const auto *selected =
-          route_uses_receipt_time()
-              ? pack_received_routes(scene, route, config, anchor,
-                                     received_through)
-              : pack_selected(scene, route, it->second, config, anchor,
-                              received_through);
+      const auto *selected = pack_selected(scene, route, it->second, config,
+                                           anchor, received_through);
       if (active_route && selected)
         *active_route = selected->source;
     }
@@ -688,6 +672,29 @@ T4Scene SceneBuilder::build_range(SceneMetadata meta,
   if (start && end && *start >= *end)
     throw std::invalid_argument("build_range requires start < end");
   return impl_->range(start, end, std::move(meta));
+}
+int64_t SceneBuilder::window_retention_ns() const {
+  const auto &config = impl_->config;
+  if (!config.window)
+    throw std::invalid_argument("window_retention_ns requires a window profile");
+  auto lookback = [](const Rule &rule) {
+    if (rule.method == Method::Interpolate && rule.gap_ns)
+      return std::min(rule.limit_ns.value_or(*rule.gap_ns), *rule.gap_ns);
+    return rule.limit_ns.value_or(0);
+  };
+  const auto odometry_ns = lookback(config.odometry.rule);
+  auto support_ns = odometry_ns;
+  if (config.steering)
+    support_ns = std::max(support_ns, lookback(config.steering->rule));
+  for (const auto &[key, input] : config.additional) {
+    auto input_ns = lookback(input.rule);
+    // Body-axis acceleration can need older odometry for its orientation.
+    if (key == "acceleration" &&
+        config.acceleration_options.axes != AccelerationFrame::Scene)
+      input_ns = grid_time(input_ns, 1, odometry_ns);
+    support_ns = std::max(support_ns, input_ns);
+  }
+  return grid_time(support_ns, config.history_steps, config.interval_ns);
 }
 void SceneBuilder::discard_before(int64_t cutoff) {
   std::lock_guard lock(impl_->mutex);

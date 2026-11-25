@@ -90,13 +90,15 @@ History without sufficient observations stays masked.
 
 Each build reuses the buffered observations and returns an independent Scene.
 For a long-running node, periodically call `discard_before(measurement_ns)`.
-Choose a cutoff before the earliest required history row by enough time to
-keep any interpolation or hold samples it needs. The persistent route can
-carry across the cutoff. Call `reset()` when switching recordings or when
-the clock restarts. The monotonic timestamp policy emits a rate-limited
-warning when it rejects odometry at or below the last accepted stamp, or
-before the discard cutoff. The builder retains its current clock epoch until
-the caller resets it.
+Subtract `window_retention_ns()` from the latest odometry stamp to keep the
+window history and its configured bounded sampling support. The online preset
+needs 4.6 s, including 3.6 s of history and 1 s of tracked-object lookback.
+Keep more history if you need older measurements for an unbounded rule.
+The persistent route can carry across the cutoff. Call `reset()` when
+switching recordings or when the clock restarts. The monotonic timestamp
+policy emits a rate-limited warning when it rejects odometry at or below the
+last accepted stamp, or before the discard cutoff. The builder retains its
+current clock epoch until the caller resets it.
 
 ## Load a rosbag
 

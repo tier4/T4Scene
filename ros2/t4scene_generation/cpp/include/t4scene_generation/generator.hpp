@@ -67,6 +67,9 @@ public:
   T4Scene build_range(SceneMetadata metadata,
                       std::optional<int64_t> start_ns = std::nullopt,
                       std::optional<int64_t> end_ns = std::nullopt) const;
+  // Window history span plus the largest bounded resampling lookback.
+  // Unbounded rules depend on the observations the caller keeps.
+  int64_t window_retention_ns() const;
   // The caller chooses a watermark before the earliest support it still needs.
   void discard_before(int64_t measurement_ns);
   void reset();

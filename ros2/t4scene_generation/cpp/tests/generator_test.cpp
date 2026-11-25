@@ -196,6 +196,24 @@ void check_annotation_reuse(const fs::path &configs) {
         "discarded object observations must be unavailable");
 }
 
+void check_window_retention(const fs::path &configs, const fs::path &work) {
+  check(SceneBuilder(configs / "online.yaml").window_retention_ns() == 46 * step,
+        "online retention must include the 1 s tracked-object lookback");
+
+  const auto path = work / "retention.yaml";
+  std::ofstream(path) << R"(mode: window
+grid: {interval_ns: 100000000, history_steps: 2, future_steps: 5}
+frames: {scene: map, body: base_link}
+inputs: {odometry: /odometry, acceleration: /acceleration}
+observations: {visibility: decision_snapshot, timestamp_order: sorted}
+resampling:
+  odometry: {method: interpolate, max_interpolation_gap_ns: 300000000}
+  acceleration: {method: previous, max_age_ns: 400000000, options: {axes: body}}
+)";
+  check(SceneBuilder(path).window_retention_ns() == 9 * step,
+        "retention needs odometry support for body acceleration at the history edge");
+}
+
 int main(int argc, char **argv) {
   try {
     if (argc != 3)
@@ -207,6 +225,7 @@ int main(int argc, char **argv) {
     fs::path work = pattern, bag = work / "test_bag";
     check_polygon_footprints(configs);
     check_annotation_reuse(configs);
+    check_window_retention(configs, work);
     SceneBuilder live(configs / "online.yaml");
     {
       rosbag2_cpp::Writer writer;

@@ -50,13 +50,11 @@ route data. Supply messages in the [configured frames](configs/README.md#choose-
 The caller supplies any additional frame transforms, static maps, and sensor
 payloads such as camera images or LiDAR.
 
-Pass the receipt time in integer nanoseconds to `ingest()`. The builder reads
-the measurement time from the message and uses it to align observations to
-the Scene grid. Bag replay uses the recorder's receipt times. Values without
-eligible observations are marked missing while the grid stays intact.
-Set the route method to `latest_received` to activate each route at its receipt
-time. The online preset uses this policy and preserves the original route
-message stamp in the Scene.
+Pass the receipt time in integer nanoseconds to `ingest()`. Bag replay uses the
+recorder's receipt times. Most inputs align to the Scene grid by their message
+stamps, and the presets [select routes by receipt time](configs/README.md#select-the-active-route).
+Values without eligible observations are marked missing while the grid stays
+intact.
 
 When `ingest()` rejects a malformed observation, it logs the topic, receipt
 time, and reason and keeps previously accepted observations. The bag reader

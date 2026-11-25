@@ -142,6 +142,9 @@ cutoff as the original input stream.
 | `received_monotonic` | Accept strictly increasing measurement stamps per input. An older or duplicate stamp makes `ingest()` return false. |
 | `sorted` | Keep out-of-order measurements. For duplicate measurement stamps, use the last eligible receipt time. If receipt times match, the last ingested measurement wins. |
 
+Routes using [`latest_received`](#select-the-active-route) are ordered by
+receipt time regardless of `observations.timestamp_order`.
+
 For example, with steering measurements at 9.9 s and 10.1 s, both window
 presets select 9.9 s at a 10.0 s anchor. The training preset can still use the
 10.1 s measurement in future rows. `sorted` also lets training retain late
@@ -157,24 +160,11 @@ measurements and may select different observations for the same grid rows.
 The builder selects from eligible observations for each row. Odometry,
 steering, and acceleration can use the five measurement-time methods.
 Indicators, tracked objects, traffic lights, and routes use `previous` or
-`nearest`. The route also supports `latest_received`.
+`nearest`. The route also supports [`latest_received`](#select-the-active-route).
 
 `previous` takes the latest measurement at or before the row within
 `max_age_ns`. `nearest` takes the closest measurement within `max_delta_ns`
 and chooses the earlier one in a tie.
-
-`resampling.route: {method: latest_received}` makes each received route the
-active route until the next route arrives. Live ingest uses `received_ns`.
-Use the same policy with `open_bag()` to select by recording timestamps.
-When receipt times tie, the last ingested route wins. The Scene preserves the
-original `header.stamp` in `RouteData.timestamp_ns`.
-
-With `decision_snapshot`, the window's current row uses the explicit
-`received_through_ns` when supplied. A route received after the odometry
-anchor can therefore be active in that decision. Other rows use their grid
-times, with the same receipt cutoff when supplied. Omitting a cutoff uses the
-grid times for every row. The online, window, and range presets select
-`latest_received` and hold tracked-object observations for up to one second.
 
 The interpolation methods behave as follows for a target row at 10.0 s. The
 measurements shown are eligible and within the configured time limits.
@@ -200,16 +190,35 @@ unbounded selection. Explicit `null` is invalid. An interpolated value uses
 the row timestamp. A selected or held value preserves its measurement
 timestamp. Values and their component timestamps are masked for missing rows.
 
-The presets use a 200 ms `max_delta_ns` with `interpolate_or_hold_previous`
-for odometry and steering, and for acceleration in the offline presets. They
-use a 200 ms `max_age_ns` for turn indicators, tracked objects, and traffic
-lights. The range and training presets use `previous` without an age limit
-for routes. `discard_before()` retains preceding route
-updates that can still be selected at different receipt cutoffs. An unbounded
-`previous` route can also arrive after pruning with a measurement stamp before
-the cutoff. The configured timestamp ordering and snapshot receipt cutoffs
-still apply. With `latest_received`, pruning retains the route active just
-before the cutoff as well as all subsequent arrivals.
+All three presets use `latest_received` for routes and `previous` with a 1 s
+`max_age_ns` for tracked objects and 200 ms for turn indicators and traffic
+lights. They use `interpolate_or_hold_previous` with a 200 ms `max_delta_ns`
+for odometry and steering, and for acceleration in the offline presets.
+
+### Select the active route
+
+With `latest_received`, each route stays active from its receipt time until the
+next route arrives. Live ingest uses the supplied `received_ns`, and `open_bag()`
+uses the recorder timestamp. Ties go to the last ingested route. The Scene
+preserves the original `header.stamp` in `RouteData.timestamp_ns`.
+
+Each row selects the active route at its grid time, subject to any explicit
+receipt cutoff. With `decision_snapshot`, the current row uses an explicit
+`received_through_ns` in place of its grid time, so a route received after the
+odometry anchor can still be active in that decision.
+
+Receipt times must use the same time base as the odometry stamps that define
+the grid. If the receipt and measurement clocks use different epochs, copy the
+preset and set `route: {method: previous}` under `resampling` to select routes
+by their message stamps instead. The route and odometry message stamps must
+then use the same time base.
+
+For `latest_received`, `discard_before()` retains the route active just before
+the cutoff and all subsequent arrivals. With unbounded `previous`, it retains
+earlier route updates that can still be selected at different receipt cutoffs.
+An unbounded `previous` route can arrive after pruning with a measurement stamp
+before the cutoff. The configured timestamp ordering and receipt cutoffs still
+apply.
 
 ## Example with odometry only
 

@@ -93,10 +93,22 @@ If your code already receives decoded ROS messages, construct
 `builder.topic("odometry")` and the other [input keys](../configs/README.md#ros2-inputs)
 to look up the configured topic names. An unconfigured input returns an empty
 topic name and its `ingest()` calls return `False`. An unknown component name
-raises `ValueError`. Once odometry is available,
-`builder.build_latest_window("decision-42")` uses the latest accepted
-odometry time as the anchor. To anchor at a timer timestamp, use
-`builder.build_window(timer_ns, "decision-42")`.
+raises `ValueError`.
+
+For a live decision, use the latest accepted odometry stamp as the grid anchor
+and the decision time from the same clock used for callback receipt times.
+
+```python
+scene = builder.build_window(
+    latest_odometry_ns,
+    "decision-42",
+    received_through_ns=decision_received_ns,
+)
+```
+
+This lets the current row use a route received between the anchor and the
+decision. Use `build_latest_window()` when you want route selection through the
+odometry anchor itself, without a separate decision cutoff.
 
 If you only need to convert an observation while keeping your own history,
 `builder.convert(tracked_objects_msg)` returns a one-row Scene at the message's
