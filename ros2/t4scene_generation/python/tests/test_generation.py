@@ -341,8 +341,8 @@ class InstalledGenerationTest(unittest.TestCase):
             scene = builder.build_range("sample")
             replay = SceneBuilder.open_bag(path, CONFIGS / "range.yaml")
             self.assertEqual(scene.to_proto(), replay.build_range("sample").to_proto())
-        # Row 1 is observed and empty, while row 4 has no fresh batch.
-        self.assertEqual(scene.annotations.available.tolist(), [True, True, True, True, False])
+        # The empty batch from row 1 remains fresh through row 4.
+        self.assertEqual(scene.annotations.available.tolist(), [True] * 5)
         self.assertEqual(scene.annotations.box_offsets.tolist(), [0, 2, 2, 2, 2, 2])
         self.assertEqual(scene.annotations.values.boxes.labels.tolist(), [0, 0])
         self.assertEqual(
@@ -350,7 +350,7 @@ class InstalledGenerationTest(unittest.TestCase):
         )
         self.assertEqual(scene.traffic_lights.values.group_ids.tolist(), [17, 17, 17])
         self.assertEqual(scene.traffic_lights.values.element_colors.tolist(), [3, 3, 3])
-        self.assertEqual(scene.routes.indices.tolist(), [0] * 5)
+        self.assertEqual(scene.routes.indices.tolist(), [-1, 0, 0, 0, 0])
         self.assertEqual(scene.routes.rows[0].segments[0].preferred_lane_id, 42)
         self.assertEqual(float(scene.goal_poses_3d[4, 0, 3]), 9.0)
         self.assertEqual(int(scene.ego.turn_indicators[0]), 2)
@@ -358,6 +358,25 @@ class InstalledGenerationTest(unittest.TestCase):
         for row in range(3):
             self.assertAlmostEqual(float(scene.ego.accelerations_3d[row, 1]), 2.0)
         self.assertTrue(scene.ego.accelerations_3d.mask[3:].all())
+
+    def test_tracking_freshness_is_one_second_in_every_preset(self):
+        for preset in ("online.yaml", "window.yaml", "range.yaml"):
+            with self.subTest(preset=preset):
+                builder = SceneBuilder(CONFIGS / preset)
+                self.assertTrue(builder.ingest(odometry(0), 0))
+                objects = TrackedObjects()
+                objects.header.frame_id = "map"
+                self.assertTrue(builder.ingest(objects, 0))
+                for i in (10, 11):
+                    self.assertTrue(builder.ingest(odometry(i), i * STEP))
+                if preset == "range.yaml":
+                    scene = builder.build_range("tracking-age")
+                    self.assertEqual(scene.annotations.available.tolist(), [True] * 11 + [False])
+                else:
+                    fresh = builder.build_window(10 * STEP, "fresh").current_frame
+                    expired = builder.build_window(11 * STEP, "expired").current_frame
+                    self.assertIsNotNone(fresh.annotations)
+                    self.assertIsNone(expired.annotations)
 
     def test_training_window_centers(self):
         builder = SceneBuilder(CONFIGS / "window.yaml")
@@ -447,7 +466,8 @@ class InstalledGenerationTest(unittest.TestCase):
         route.goal_pose.orientation.w = 1.0
         route.goal_pose.position.x = 57.0
         self.assertTrue(builder.ingest(route, received))
-        self.assertFalse(builder.ingest(route, received + STEP))
+        route.goal_pose.position.x = 58.0
+        self.assertTrue(builder.ingest(route, received + STEP))
 
         before_receipt = builder.build_window(anchor, "before", received_through_ns=received - 1)
         self.assertIsNone(before_receipt.current_frame.route)
@@ -455,6 +475,8 @@ class InstalledGenerationTest(unittest.TestCase):
         after_receipt = builder.build_window(anchor, "after", received_through_ns=received)
         self.assertEqual(after_receipt.current_frame.route.segments[0].preferred_lane_id, 42)
         self.assertEqual(after_receipt.current_frame.goal_pose_3d[0, 3], 57.0)
+        restored = builder.build_window(anchor, "restored", received_through_ns=received + STEP)
+        self.assertEqual(restored.current_frame.goal_pose_3d[0, 3], 58.0)
 
     def test_object_orientation_uses_the_reported_quaternion(self):
         builder = SceneBuilder(CONFIGS / "online.yaml")

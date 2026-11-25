@@ -8,8 +8,9 @@ as a complete configuration and rejects unknown or duplicate keys.
 
 ## Choose a preset
 
-All three presets use a 100 ms grid, `map` as the Scene frame, and `base_link`
-as the body frame.
+Use the preset closest to the Scene you need. All three place rows 100 ms
+apart using the odometry measurement clock. Their Scene frame is `map` and
+their vehicle body frame is `base_link`.
 
 | Preset | Output | Observation order | Visibility |
 | --- | --- | --- | --- |
@@ -19,10 +20,9 @@ as the body frame.
 
 ## Validate generated Scenes
 
-`validate_scene` defaults to `true`. It checks the assembled Scene before
-`build_latest_window()`, `build_window()`, or `build_range()` returns it.
-The online preset sets it to `false`. All presets check incoming messages and
-polygon footprints during import.
+`validate_scene` defaults to `true` and checks each Scene built by a window or
+range method before returning it. Only `online.yaml` sets it to `false`.
+Incoming observations and polygon footprints are checked in either case.
 
 ## Set the time grid
 
@@ -121,10 +121,12 @@ lane must belong to its segment.
 
 ## Select visible observations
 
-The measurement timestamp comes from the ROS message, for example
-`header.stamp` in odometry or `stamp` in steering. The receipt timestamp comes
-from the caller or bag recorder. Scene rows and API timestamps use integer
-nanoseconds.
+The **measurement time** is the stamp in the message, such as `header.stamp`
+in odometry or `stamp` in steering. The **receipt time** is when the live
+callback received it or when the recorder logged it. Grid times and API
+timestamps are integer nanoseconds. The rules below apply to inputs sampled
+by measurement time. See [route selection](#select-the-active-route) for the
+receipt-time rule.
 
 | `observations.visibility` | Eligible measurements |
 | --- | --- |
@@ -132,10 +134,9 @@ nanoseconds.
 | `at_anchor` | For history and current rows, both measurement and receipt times must be at or before the anchor. The two clocks must use comparable epochs. |
 | `all_observations` | Measurements on either side of each row. Required for ranges and available for offline windows. |
 
-Window future rows can use loaded measurements after the anchor. An explicit
-`received_through_ns` caps receipt time for **every** window row, including
-future rows. To replay a live decision, use the same ordering and receipt
-cutoff as the original input stream.
+Future rows can use measurements after the anchor. If you supply
+`received_through_ns`, only messages received at or before that value are
+visible in the entire window, including future rows.
 
 | `observations.timestamp_order` | Ingest behavior |
 | --- | --- |
@@ -147,16 +148,16 @@ presets select 9.9 s at a 10.0 s anchor. The training preset can still use the
 10.1 s measurement in future rows. `sorted` also lets training retain late
 observations measured at or before the anchor.
 
-On topics with interleaved publishers, the online preset can drop a message
-whose stamp is older than a message already accepted for that input. This
-includes traffic-light observations. The offline presets use sorted
-measurements and may select different observations for the same grid rows.
+Use `sorted` if interleaved publishers can deliver older stamps that you need
+to retain, for example on a traffic-light topic. It can select different
+measurements from `received_monotonic` even on the same grid.
 
 ## Resample each input
 
-The builder selects from eligible measurements for each row. Odometry,
-steering, and acceleration can use all five methods. Indicators, tracked
-objects, traffic lights, and routes use `previous` or `nearest`.
+The builder selects from eligible observations for each row. Odometry,
+steering, and acceleration can use the five measurement-time methods.
+Indicators, tracked objects, traffic lights, and routes use `previous` or
+`nearest`. The route also supports [`latest_received`](#select-the-active-route).
 
 `previous` takes the latest measurement at or before the row within
 `max_age_ns`. `nearest` takes the closest measurement within `max_delta_ns`
@@ -181,20 +182,50 @@ the measurements are 200 ms apart. The hold methods also leave the row missing
 when a bracketing pair fails a limit. With one eligible measurement on the
 permitted side, a hold applies `max_delta_ns` to that measurement.
 
-Limits are inclusive nonnegative integers in nanoseconds. Omit a limit for
-unbounded selection. Explicit `null` is invalid. An interpolated value uses
-the row timestamp. A selected or held value preserves its measurement
-timestamp. Values and their component timestamps are masked for missing rows.
+Limits are inclusive nonnegative integers in nanoseconds. Omit a limit to
+leave that distance or gap unconstrained. Explicit `null` is invalid.
+Interpolated values use the row timestamp. Selected or held values keep their
+measurement timestamp. Missing rows mask both the value and its timestamp.
 
-The presets use a 200 ms `max_delta_ns` with `interpolate_or_hold_previous`
-for odometry and steering, and for acceleration in the offline presets. They
-use a 200 ms `max_age_ns` for turn indicators, tracked objects, and traffic
-lights. Routes use `previous` without an age limit so the last route can
-persist until a new one arrives. `discard_before()` retains preceding route
-updates that can still be selected at different receipt cutoffs. An unbounded
-`previous` route can also arrive after pruning with a measurement stamp before
-the cutoff. The configured timestamp ordering and snapshot receipt cutoffs
-still apply.
+All three presets hold tracked-object batches for up to 1 s with `previous`.
+A recent batch with zero objects is still an observation. If there is no
+eligible batch within 1 s, the row's tracked-object data is missing. Indicators
+and traffic lights use `previous` with a 200 ms limit. Odometry and steering
+use `interpolate_or_hold_previous` with a 200 ms limit, as does acceleration
+in the offline presets.
+
+### Select the active route
+
+All three presets use `latest_received`. A route stays active from its receipt
+time until the next route arrives, even when the next message reuses an older
+header stamp. Live ingestion uses the supplied `received_ns`. `open_bag()`
+uses recorder time. If receipts tie, the last ingested route wins. The Scene
+keeps the message's original `header.stamp` in `RouteData.timestamp_ns`.
+
+Each row selects the route active at its grid time, excluding any arrivals
+after `received_through_ns`. With `decision_snapshot`, the current row instead
+uses an explicit `received_through_ns` as its selection time. With odometry at
+10.00 s and a decision at 10.05 s, a route received at 10.03 s appears in the
+current row when you pass the decision time. Without a cutoff, the current row
+selects through 10.00 s.
+
+Use the same time base for route receipts and odometry stamps. If a recording
+uses system time for receipts and simulation time for message stamps, copy
+the preset and replace just its `route` entry under `resampling`:
+
+```yaml
+route: {method: previous}
+```
+
+This selects by message stamps instead, so the route and odometry stamps must
+share a time base. `previous` uses `observations.timestamp_order` for a
+re-published message. `latest_received` does not apply that header-stamp rule.
+
+`discard_before()` preserves the `latest_received` route active just before
+the cutoff and routes received at or after it. For unbounded `previous`, it
+keeps older routes that can still win at different receipt cutoffs. An
+unbounded `previous` route can still arrive with a measurement stamp older
+than the cutoff, subject to `observations.timestamp_order`.
 
 ## Example with odometry only
 

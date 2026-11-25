@@ -37,6 +37,35 @@ autoware_vehicle_msgs::msg::SteeringReport steer(int64_t time, float angle) {
   return msg;
 }
 
+autoware_planning_msgs::msg::LaneletRoute route(int64_t stamp, int64_t lane) {
+  autoware_planning_msgs::msg::LaneletRoute msg;
+  msg.header.frame_id = "map";
+  msg.header.stamp = rclcpp::Time(stamp);
+  msg.goal_pose.orientation.w = 1;
+  msg.goal_pose.position.x = static_cast<double>(lane);
+  auto &segment = msg.segments.emplace_back();
+  segment.preferred_primitive.id = lane;
+  segment.primitives.push_back(segment.preferred_primitive);
+  return msg;
+}
+
+void check_route(const SceneBuilder &builder, int64_t cutoff, int64_t lane,
+                 int64_t original_stamp) {
+  const auto window =
+      builder.build_window_with_route(36 * step, {"route"}, cutoff);
+  const auto &scene = window.scene;
+  const auto &routes = scene.routes.value();
+  const auto &current = routes.rows.at(routes.indices.at(scene.current_index));
+  check(current.segments.at(0).preferred_lane_id == lane,
+        "incorrect active route");
+  check(current.timestamp_ns == original_stamp, "route stamp rewritten");
+  check(scene.goal_poses_3d->at(scene.current_index * 16 + 3) == lane,
+        "route and goal differ");
+  check(window.active_route &&
+            window.active_route->goal_pose.position.x == lane,
+        "source route differs from Scene route");
+}
+
 void check_polygon_footprints(const fs::path &configs) {
   autoware_perception_msgs::msg::TrackedObjects msg;
   msg.header.frame_id = "map";
@@ -167,6 +196,24 @@ void check_annotation_reuse(const fs::path &configs) {
         "discarded object observations must be unavailable");
 }
 
+void check_window_retention(const fs::path &configs, const fs::path &work) {
+  check(SceneBuilder(configs / "online.yaml").window_retention_ns() == 46 * step,
+        "online retention must include the 1 s tracked-object lookback");
+
+  const auto path = work / "retention.yaml";
+  std::ofstream(path) << R"(mode: window
+grid: {interval_ns: 100000000, history_steps: 2, future_steps: 5}
+frames: {scene: map, body: base_link}
+inputs: {odometry: /odometry, acceleration: /acceleration}
+observations: {visibility: decision_snapshot, timestamp_order: sorted}
+resampling:
+  odometry: {method: interpolate, max_interpolation_gap_ns: 300000000}
+  acceleration: {method: previous, max_age_ns: 400000000, options: {axes: body}}
+)";
+  check(SceneBuilder(path).window_retention_ns() == 9 * step,
+        "retention needs odometry support for body acceleration at the history edge");
+}
+
 int main(int argc, char **argv) {
   try {
     if (argc != 3)
@@ -178,6 +225,7 @@ int main(int argc, char **argv) {
     fs::path work = pattern, bag = work / "test_bag";
     check_polygon_footprints(configs);
     check_annotation_reuse(configs);
+    check_window_retention(configs, work);
     SceneBuilder live(configs / "online.yaml");
     {
       rosbag2_cpp::Writer writer;
@@ -195,6 +243,15 @@ int main(int argc, char **argv) {
       writer.write(late, live.topic("steering"), rclcpp::Time(36 * step + 2));
       check(live.ingest(first, 36 * step + 1), "first arrival rejected");
       check(!live.ingest(late, 36 * step + 2), "out-of-order arrival accepted");
+      const auto main = route(20 * step, 101);
+      const auto temporary = route(30 * step, 202);
+      auto record_route = [&](const auto &msg, int64_t received) {
+        writer.write(msg, live.topic("route"), rclcpp::Time(received));
+        check(live.ingest(msg, received), "route arrival rejected");
+      };
+      record_route(main, 36 * step - 1);
+      record_route(temporary, 36 * step + 3);
+      record_route(main, 36 * step + 4);
     }
     auto window = live.build_latest_window({"window"});
     check(window.size() == 37 && window.current_index == 36, "window grid");
@@ -219,6 +276,14 @@ int main(int argc, char **argv) {
           "online scene must still be checked by explicit validation");
     const auto replay =
         generation::open_bag(bag, configs / "online.yaml");
+    for (const auto *builder : {&live, replay.get()}) {
+      check_route(*builder, 36 * step, 101, 20 * step);
+      check_route(*builder, 36 * step + 3, 202, 30 * step);
+      check_route(*builder, 36 * step + 4, 101, 20 * step);
+    }
+    check(replay->ingest(route(25 * step, 303), 36 * step + 4),
+          "route sharing the receipt timestamp rejected");
+    check_route(*replay, 36 * step + 4, 303, 25 * step);
     check(t4scene::protobuf::to_proto(replay->build_window(36 * step, {"window"}))
                   .SerializeAsString() ==
               t4scene::protobuf::to_proto(window).SerializeAsString(),
@@ -226,6 +291,8 @@ int main(int argc, char **argv) {
     check(replay->build_window(36 * step, {"decision"}, 36 * step)
               .ego->tire_steering_angles->masked(36),
           "decision replay included a late message");
+    replay->discard_before(36 * step + 5);
+    check_route(*replay, 36 * step + 5, 303, 25 * step);
     {
       std::ifstream input(configs / "online.yaml");
       std::string cfg((std::istreambuf_iterator<char>(input)), {});

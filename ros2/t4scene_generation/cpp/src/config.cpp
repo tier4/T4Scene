@@ -42,6 +42,10 @@ Input input(const YAML::Node &root, const char *key,
             std::initializer_list<std::string_view> option_keys = {}) {
   const auto rule = root["resampling"][key];
   const auto method = text(rule, "method");
+  if (method == "latest_received" && std::string_view(key) == "route") {
+    keys(rule, {"method"});
+    return {text(root["inputs"], key), {Method::LatestReceived, {}, {}}};
+  }
   if (const auto options = rule["options"])
     keys(options, option_keys);
   if (method == "previous") {
@@ -110,9 +114,10 @@ Config load_config(const std::filesystem::path &path) {
     if (!topics.insert(binding.topic).second)
       throw std::invalid_argument("topics must be distinct");
     if (binding.rule.method != Method::Previous &&
-        binding.rule.method != Method::Nearest)
-      throw std::invalid_argument(
-          "discrete observations require previous or nearest: " + key);
+        binding.rule.method != Method::Nearest &&
+        binding.rule.method != Method::LatestReceived)
+      throw std::invalid_argument("unsupported discrete selection method for " +
+                                  key);
     c.additional.emplace(key, std::move(binding));
   }
   if (root["inputs"]["acceleration"] || root["resampling"]["acceleration"]) {

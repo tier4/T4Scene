@@ -1,9 +1,10 @@
 # Versioning and releases
 
-A release pairs a Python wheel with a Git tag. Python projects can pin the
-wheel from the GitHub Release or a trusted mirror. Autoware workspaces pin
-the tagged commit in their `.repos` file. See the [Python installation
-guide](t4scene/python/README.md#install-in-another-project) for dependency examples.
+Git tags identify SDK releases. Python projects can pin a tag or its commit,
+or use a published wheel. See the
+[Python installation guide](t4scene/python/README.md#install-in-another-project)
+for dependency examples. Autoware workspaces pin the release commit in their
+`.repos` manifest.
 
 T4Scene uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 In the `0.x` series, use patches for compatible fixes and minor releases for
@@ -34,7 +35,7 @@ Describe any migration a caller needs to perform.
 
 1. Set the release version in [pyproject.toml](pyproject.toml) and both
    package manifests, [`t4scene`](t4scene/package.xml) and
-   [`t4scene_generation`](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/package.xml). Move the release
+   [`t4scene_generation`](ros2/t4scene_generation/package.xml). Move the release
    entries under a heading with the version and date (`YYYY-MM-DD`). Run
    `python .github/scripts/check_versions.py vX.Y.Z` to confirm that the
    three manifests name the release.

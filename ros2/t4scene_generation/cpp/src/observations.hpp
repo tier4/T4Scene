@@ -10,6 +10,7 @@ void check_observation(
 struct RouteObservation {
   RouteData route;
   Transform3D goal;
+  autoware_planning_msgs::msg::LaneletRoute::ConstSharedPtr source;
 };
 RouteObservation read_route(const autoware_planning_msgs::msg::LaneletRoute &);
 void pack(

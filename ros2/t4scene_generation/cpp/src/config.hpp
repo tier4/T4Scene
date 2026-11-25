@@ -16,7 +16,8 @@ enum class Method {
   Nearest,
   Interpolate,
   InterpolateOrHold,
-  InterpolateOrHoldPrevious
+  InterpolateOrHoldPrevious,
+  LatestReceived
 };
 enum class Visibility { DecisionSnapshot, AtAnchor, All };
 enum class AccelerationFrame { Body, Scene };

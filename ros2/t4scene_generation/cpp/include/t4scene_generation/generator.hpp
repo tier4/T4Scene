@@ -16,6 +16,11 @@
 
 namespace t4scene::ros2::generation {
 
+struct WindowWithRoute {
+  T4Scene scene;
+  autoware_planning_msgs::msg::LaneletRoute::ConstSharedPtr active_route;
+};
+
 // A builder owns the observations of one recording or one live clock epoch.
 class SceneBuilder {
 public:
@@ -53,11 +58,18 @@ public:
   T4Scene
   build_window(int64_t anchor_ns, SceneMetadata metadata,
                std::optional<int64_t> received_through_ns = std::nullopt) const;
+  // Return the source route selected at the current row of this same window.
+  WindowWithRoute build_window_with_route(
+      int64_t anchor_ns, SceneMetadata metadata,
+      std::optional<int64_t> received_through_ns = std::nullopt) const;
   T4Scene build_latest_window(SceneMetadata metadata) const;
   // An omitted bound uses the extent of the reference measurements.
   T4Scene build_range(SceneMetadata metadata,
                       std::optional<int64_t> start_ns = std::nullopt,
                       std::optional<int64_t> end_ns = std::nullopt) const;
+  // Window history span plus the largest bounded resampling lookback.
+  // Unbounded rules depend on the observations the caller keeps.
+  int64_t window_retention_ns() const;
   // The caller chooses a watermark before the earliest support it still needs.
   void discard_before(int64_t measurement_ns);
   void reset();

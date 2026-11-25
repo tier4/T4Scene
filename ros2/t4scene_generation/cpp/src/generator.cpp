@@ -217,24 +217,37 @@ Samples<Vec> rotate_accelerations(const View<Accel> &input,
   return output;
 }
 template <class Msg>
-void pack_selected(T4Scene &scene,
-                   const Samples<std::shared_ptr<const Msg>> &rows,
-                   const Input &input, const Config &config, int64_t anchor,
-                   std::optional<int64_t> through) {
-  auto past =
-      eligible(rows, config.monotonic, config.visibility, anchor, through);
-  const bool split = config.visibility != Visibility::All &&
-                     scene.current_index + 1 < scene.size();
-  auto future =
-      split ? eligible(rows, config.monotonic, Visibility::All, anchor, through)
+const Msg *pack_selected(T4Scene &scene,
+                         const Samples<std::shared_ptr<const Msg>> &rows,
+                         const Input &input, const Config &config,
+                         int64_t anchor, std::optional<int64_t> through) {
+  // Receipt-ordered route samples use their receipt time as the selection key.
+  const bool by_receipt = input.rule.method == Method::LatestReceived;
+  const auto visibility = by_receipt ? Visibility::All : config.visibility;
+  const bool monotonic = !by_receipt && config.monotonic;
+  const auto past = eligible(rows, monotonic, visibility, anchor, through);
+  const bool split =
+      visibility != Visibility::All && scene.current_index + 1 < scene.size();
+  const auto future =
+      split ? eligible(rows, monotonic, Visibility::All, anchor, through)
             : View<std::shared_ptr<const Msg>>{};
+  const auto rule = by_receipt ? Rule{Method::Previous, {}, {}} : input.rule;
+  std::optional<int64_t> current_receipt_cutoff;
+  if (by_receipt && config.window &&
+      config.visibility == Visibility::DecisionSnapshot)
+    current_receipt_cutoff = through;
   std::vector<const Msg *> selected;
+  selected.reserve(scene.size());
   for (size_t i = 0; i < scene.size(); ++i) {
-    auto sample = select(split && i > scene.current_index ? future : past,
-                         scene.timestamps_ns.at(i), input.rule);
+    const auto cutoff = i == scene.current_index && current_receipt_cutoff
+                            ? *current_receipt_cutoff
+                            : scene.timestamps_ns.at(i);
+    const auto sample =
+        select(split && i > scene.current_index ? future : past, cutoff, rule);
     selected.push_back(sample ? sample->value.get() : nullptr);
   }
   pack(scene, selected);
+  return selected.at(scene.current_index);
 }
 } // namespace
 struct SceneBuilder::Impl {
@@ -254,6 +267,12 @@ struct SceneBuilder::Impl {
   std::optional<int64_t> discarded_before;
   std::optional<std::chrono::steady_clock::time_point> last_odometry_warning;
 
+  bool route_uses_receipt_time() const {
+    const auto input = config.additional.find("route");
+    return input != config.additional.end() &&
+           input->second.rule.method == Method::LatestReceived;
+  }
+
   bool route_is_persistent() const {
     const auto input = config.additional.find("route");
     return input != config.additional.end() &&
@@ -263,7 +282,8 @@ struct SceneBuilder::Impl {
 
   template <class T, class Read>
   bool admit(Samples<T> &rows, const std::string &topic, int64_t received,
-             Read read, bool allow_before_cutoff = false) {
+             Read read, bool allow_before_cutoff = false,
+             bool measurement_order = true) {
     if (topic.empty())
       return false;
     try {
@@ -271,8 +291,9 @@ struct SceneBuilder::Impl {
       std::unique_lock lock(mutex);
       const bool before_cutoff = !allow_before_cutoff && discarded_before &&
                                  measured < *discarded_before;
-      const bool non_increasing =
-          config.monotonic && !rows.empty() && measured <= rows.back().measured;
+      const bool non_increasing = measurement_order && config.monotonic &&
+                                  !rows.empty() &&
+                                  measured <= rows.back().measured;
       if (!before_cutoff && !non_increasing) {
         rows.push_back({measured, received, std::move(value)});
         return true;
@@ -328,7 +349,9 @@ struct SceneBuilder::Impl {
     return build({*first, step, size_t(steps + 1), 0}, std::move(meta));
   }
   T4Scene build(Grid grid, SceneMetadata metadata,
-                std::optional<int64_t> received_through = {}) const {
+                std::optional<int64_t> received_through = {},
+                autoware_planning_msgs::msg::LaneletRoute::ConstSharedPtr
+                    *active_route = nullptr) const {
     const auto n = grid.count;
     const auto anchor = grid_time(grid.first, grid.current, grid.step);
     const auto visibility = config.visibility;
@@ -404,8 +427,12 @@ struct SceneBuilder::Impl {
       pack_selected(scene, traffic_lights, it->second, config, anchor,
                     received_through);
     if (auto it = config.additional.find("route");
-        it != config.additional.end())
-      pack_selected(scene, route, it->second, config, anchor, received_through);
+        it != config.additional.end()) {
+      const auto *selected = pack_selected(scene, route, it->second, config,
+                                           anchor, received_through);
+      if (active_route && selected)
+        *active_route = selected->source;
+    }
     if (auto it = config.additional.find("acceleration");
         it != config.additional.end()) {
       auto aligned = [&](Visibility visibility, const View<Motion> &odometry) {
@@ -535,16 +562,20 @@ T4Scene SceneBuilder::convert(
 }
 bool SceneBuilder::ingest(const autoware_planning_msgs::msg::LaneletRoute &msg,
                           int64_t received) {
+  const bool use_receipt_time = impl_->route_uses_receipt_time();
   auto read = [&] {
     if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
       throw std::invalid_argument("unexpected route frame");
     auto route = read_route(msg);
-    const auto measured = *route.route.timestamp_ns;
+    route.source =
+        std::make_shared<const autoware_planning_msgs::msg::LaneletRoute>(msg);
+    const auto time = use_receipt_time ? received : *route.route.timestamp_ns;
     return std::pair{
-        measured, std::make_shared<const RouteObservation>(std::move(route))};
+        time, std::make_shared<const RouteObservation>(std::move(route))};
   };
   return impl_->admit(impl_->route, topic("route"), received, read,
-                      impl_->route_is_persistent());
+                      use_receipt_time || impl_->route_is_persistent(),
+                      !use_receipt_time);
 }
 T4Scene SceneBuilder::convert(
     const autoware_planning_msgs::msg::LaneletRoute &msg) const {
@@ -614,6 +645,16 @@ SceneBuilder::build_window(int64_t anchor, SceneMetadata meta,
   return impl_->build(window_grid(impl_->config, anchor), std::move(meta),
                       received_through);
 }
+WindowWithRoute SceneBuilder::build_window_with_route(
+    int64_t anchor, SceneMetadata meta,
+    std::optional<int64_t> received_through) const {
+  std::lock_guard lock(impl_->mutex);
+  WindowWithRoute window;
+  window.scene =
+      impl_->build(window_grid(impl_->config, anchor), std::move(meta),
+                   received_through, &window.active_route);
+  return window;
+}
 T4Scene SceneBuilder::build_latest_window(SceneMetadata meta) const {
   std::lock_guard lock(impl_->mutex);
   if (impl_->motion.empty())
@@ -631,6 +672,29 @@ T4Scene SceneBuilder::build_range(SceneMetadata meta,
   if (start && end && *start >= *end)
     throw std::invalid_argument("build_range requires start < end");
   return impl_->range(start, end, std::move(meta));
+}
+int64_t SceneBuilder::window_retention_ns() const {
+  const auto &config = impl_->config;
+  if (!config.window)
+    throw std::invalid_argument("window_retention_ns requires a window profile");
+  auto lookback = [](const Rule &rule) {
+    if (rule.method == Method::Interpolate && rule.gap_ns)
+      return std::min(rule.limit_ns.value_or(*rule.gap_ns), *rule.gap_ns);
+    return rule.limit_ns.value_or(0);
+  };
+  const auto odometry_ns = lookback(config.odometry.rule);
+  auto support_ns = odometry_ns;
+  if (config.steering)
+    support_ns = std::max(support_ns, lookback(config.steering->rule));
+  for (const auto &[key, input] : config.additional) {
+    auto input_ns = lookback(input.rule);
+    // Body-axis acceleration can need older odometry for its orientation.
+    if (key == "acceleration" &&
+        config.acceleration_options.axes != AccelerationFrame::Scene)
+      input_ns = grid_time(input_ns, 1, odometry_ns);
+    support_ns = std::max(support_ns, input_ns);
+  }
+  return grid_time(support_ns, config.history_steps, config.interval_ns);
 }
 void SceneBuilder::discard_before(int64_t cutoff) {
   std::lock_guard lock(impl_->mutex);
@@ -650,7 +714,23 @@ void SceneBuilder::discard_before(int64_t cutoff) {
   drop(impl_->traffic_lights);
   drop(impl_->acceleration);
   auto &routes = impl_->route;
-  if (impl_->route_is_persistent()) {
+  if (impl_->route_uses_receipt_time()) {
+    std::shared_ptr<const RouteObservation> carry;
+    std::optional<int64_t> last_receipt;
+    for (const auto &route : routes) {
+      if (route.received < cutoff &&
+          (!last_receipt || route.received >= *last_receipt)) {
+        last_receipt = route.received;
+        carry = route.value;
+      }
+    }
+    routes.erase(std::remove_if(routes.begin(), routes.end(),
+                                [&](const auto &route) {
+                                  return route.received < cutoff &&
+                                         route.value != carry;
+                                }),
+                 routes.end());
+  } else if (impl_->route_is_persistent()) {
     // Keep the winning persistent route for each possible receipt cutoff.
     Samples<std::shared_ptr<const RouteObservation>> prior;
     for (auto &route : routes)
