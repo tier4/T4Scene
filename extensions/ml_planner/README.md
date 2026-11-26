@@ -63,6 +63,9 @@ uses the SDK Protobuf codec to cross the language boundary and does not perform
 file IO. It normalizes the features by default. Pass `normalize=False` for raw
 features.
 
+Set `validate=False` only for windows that have already passed SDK scene
+validation. This skips the Python SDK check, not the converter's input checks.
+
 Both interfaces infer future traffic-light features from observations through
 the decision anchor by default. Select `TrafficLightFuture.Recorded` in C++ or
 `TrafficLightFuture.RECORDED` in Python to use 80 recorded future rows for traffic

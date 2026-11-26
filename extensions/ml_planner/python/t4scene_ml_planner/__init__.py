@@ -38,12 +38,15 @@ class SceneInputBuilder:
         traffic_light_future: TrafficLightFuture = TrafficLightFuture.INFER,
         traffic_light_timeout_s: float = 0.2,
         normalize: bool = True,
+        validate: bool = True,
     ) -> SceneInput:
         """Build one window's features. Keep recorded signal futures opt-in."""
         if not isinstance(scene.map, MapData) or scene.map.lanelet_map is not self._geometry:
             raise ValueError("Scene must use the builder's Lanelet2 map geometry")
         observations = replace(scene, cameras=None, lidar=None, model_data=None)
-        payload = observations.to_proto(map_resources=self._resources).SerializeToString()
+        payload = observations.to_proto(
+            map_resources=self._resources, validate=validate
+        ).SerializeToString()
         return self._builder.build(
             payload, traffic_light_future, traffic_light_timeout_s, normalize
         )
