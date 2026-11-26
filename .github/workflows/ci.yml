@@ -146,7 +146,10 @@ jobs:
         run: |
           sed -i -E 's#http://((archive|security)\.ubuntu\.com/ubuntu)#https://\1#g' /etc/apt/sources.list
           apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
-          apt-get install -y build-essential cmake libprotobuf-dev protobuf-compiler libssl-dev ros-humble-lanelet2-io python3-venv
+          apt-get install -y build-essential cmake libprotobuf-dev protobuf-compiler libssl-dev \
+            libboost-dev libeigen3-dev libexpected-dev libxtensor-dev python3-dev python3-venv \
+            ros-humble-lanelet2-io ros-humble-ament-cmake-gtest \
+            ros-humble-ament-cmake-python ros-humble-autoware-lanelet2-extension
       - name: Exchange a Lanelet2 map and Scene through installed C++ and Python packages
         run: |
           source /opt/ros/humble/setup.bash
@@ -163,6 +166,24 @@ jobs:
           T4SCENE_MAP_EXCHANGE="$PWD/build-exchange/map_exchange" .venv/bin/python -I -m pytest -q -ra \
             t4scene/python/tests/test_native_maps.py t4scene/tests/test_map_exchange.py --junitxml="$RUNNER_TEMP/native-map-python.xml"
           .venv/bin/python .github/scripts/check_junit.py "$RUNNER_TEMP/native-map-python.xml"
+      - name: Test the ML-Planner C++ converter and installed NumPy interface
+        run: |
+          source /opt/ros/humble/setup.bash
+          .venv/bin/pip install 'pybind11==2.13.6' 'numpy==2.2.6'
+          cmake -S extensions/ml_planner -B build-ml-planner \
+            -DCMAKE_PREFIX_PATH="$PWD/install" -DCMAKE_INSTALL_PREFIX="$PWD/install-ml-planner" \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DT4SCENE_ML_PLANNER_WITH_PYTHON=ON \
+            -DPython3_EXECUTABLE=/usr/bin/python3 \
+            -Dpybind11_DIR="$(.venv/bin/python -m pybind11 --cmakedir)"
+          cmake --build build-ml-planner -j2
+          ctest --test-dir build-ml-planner --output-on-failure --no-tests=error \
+            --output-junit "$RUNNER_TEMP/ml-planner-cpp.xml"
+          cmake --install build-ml-planner
+          export LD_LIBRARY_PATH="$PWD/install/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          source install-ml-planner/share/t4scene_ml_planner/local_setup.bash
+          .venv/bin/python -m pytest -q -ra extensions/ml_planner/tests \
+            --junitxml="$RUNNER_TEMP/ml-planner-python.xml"
+          .venv/bin/python .github/scripts/check_junit.py "$RUNNER_TEMP/ml-planner-python.xml"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -170,6 +191,8 @@ jobs:
           path: |
             ${{ runner.temp }}/native-map-cpp.xml
             ${{ runner.temp }}/native-map-python.xml
+            ${{ runner.temp }}/ml-planner-cpp.xml
+            ${{ runner.temp }}/ml-planner-python.xml
           if-no-files-found: ignore
           retention-days: 7
 
