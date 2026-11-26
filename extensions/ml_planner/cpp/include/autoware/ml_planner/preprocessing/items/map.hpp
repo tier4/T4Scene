@@ -77,7 +77,6 @@ struct LaneSegment
   Polyline centerline;
   Polyline left_boundary;
   Polyline right_boundary;
-  LanePoint mean_point;
   LineType left_line_type;
   LineType right_line_type;
   std::optional<float> speed_limit_mps{std::nullopt};
@@ -93,14 +92,13 @@ struct LaneSegment
 
   LaneSegment(
     const int64_t id, const Polyline & centerline, const Polyline & left_boundary,
-    const Polyline & right_boundary, const LanePoint & mean_point, const LineType left_line_type,
-    const LineType right_line_type, const std::optional<float> speed_limit_mps,
-    const int64_t turn_direction, const int64_t traffic_light_id)
+    const Polyline & right_boundary, const LineType left_line_type, const LineType right_line_type,
+    const std::optional<float> speed_limit_mps, const int64_t turn_direction,
+    const int64_t traffic_light_id)
   : id(id),
     centerline(centerline),
     left_boundary(left_boundary),
     right_boundary(right_boundary),
-    mean_point(mean_point),
     left_line_type(left_line_type),
     right_line_type(right_line_type),
     speed_limit_mps(speed_limit_mps),
@@ -121,7 +119,6 @@ struct LaneletMap
 /**
  * @brief Convert a lanelet map to line segment data
  * @param lanelet_map_ptr Pointer of loaded lanelet map.
- * @param line_string_max_step_m Maximum arc-length step per point for resampled line strings.
  * @return LaneletMap
  */
 [[nodiscard]] LaneletMap convert_to_internal_lanelet_map(
@@ -148,7 +145,6 @@ public:
    * @brief Constructor that initializes the context with static data determined at initialization.
    *
    * @param lanelet_map_ptr Shared pointer to the lanelet map.
-   * @param line_string_max_step_m Maximum arc-length step per point for resampled line strings.
    */
   explicit LaneSegmentContext(
     const std::shared_ptr<const lanelet::LaneletMap> & lanelet_map_ptr);
@@ -156,8 +152,7 @@ public:
   /// Select segments from the preferred lane IDs in route order.
   std::vector<int64_t> select_route_segment_indices(
     const std::vector<lanelet::Id> & preferred_lane_ids, const Eigen::Matrix4d & transform_matrix,
-    double center_x, double center_y, double center_z, double center_yaw,
-    int64_t max_segments) const;
+    double center_x, double center_y, double center_yaw, int64_t max_segments) const;
 
   /**
    * @brief Select lane segment indices based on distances and constraints.
@@ -208,17 +203,6 @@ public:
    */
   std::vector<std::pair<lanelet::Id, int64_t>> get_traffic_light_ids(
     const std::vector<int64_t> & segment_indices) const;
-
-  /**
-   * @brief Get the mapping from lanelet ID to array indices.
-   *
-   * @return Map of lanelet IDs to the indices of their lane segments, in driving order. A lanelet
-   *         maps to several indices when it was split.
-   */
-  const std::map<lanelet::Id, std::vector<size_t>> & get_lanelet_id_to_array_index() const
-  {
-    return lanelet_id_to_array_index_;
-  }
 
   // Create intersection-area and map-polyline tensor data. Polylines are kept when a point lies
   // within the same ego-frame box as lane segments.

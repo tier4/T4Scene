@@ -81,18 +81,15 @@ protected:
     lanelet_map->add(eastbound_);
     lanelet_map->add(northbound_);
     context_ = std::make_unique<LaneSegmentContext>(lanelet_map);
+    segments_ = convert_to_internal_lanelet_map(lanelet_map).lane_segments;
 
     route_ = {eastbound_.id(), northbound_.id()};
-  }
-
-  int64_t array_index(const lanelet::Lanelet & lanelet) const
-  {
-    return static_cast<int64_t>(context_->get_lanelet_id_to_array_index().at(lanelet.id()).front());
   }
 
   lanelet::Lanelet eastbound_;
   lanelet::Lanelet northbound_;
   std::unique_ptr<LaneSegmentContext> context_;
+  std::vector<LaneSegment> segments_;
   std::vector<lanelet::Id> route_;
 };
 
@@ -100,30 +97,30 @@ TEST_F(RouteSegmentSelectionTest, SelectsSegmentAlignedWithEgoAtSelfCrossing)
 {
   // The ego drives east at the crossing point, where it is on both lanelets.
   const auto indices = context_->select_route_segment_indices(
-    route_, map_to_ego(50.0, 0.3, 0.0), 50.0, 0.3, 0.0, 0.0, NUM_SEGMENTS_IN_ROUTE);
+    route_, map_to_ego(50.0, 0.3, 0.0), 50.0, 0.3, 0.0, NUM_SEGMENTS_IN_ROUTE);
 
   ASSERT_EQ(indices.size(), 2U);
-  EXPECT_EQ(indices.front(), array_index(eastbound_));
-  EXPECT_EQ(indices.back(), array_index(northbound_));
+  EXPECT_EQ(segments_.at(indices.front()).id, eastbound_.id());
+  EXPECT_EQ(segments_.at(indices.back()).id, northbound_.id());
 }
 
 TEST_F(RouteSegmentSelectionTest, SelectsCrossingSegmentWhenEgoHeadsAlongIt)
 {
   const auto indices = context_->select_route_segment_indices(
-    route_, map_to_ego(50.3, 0.0, M_PI / 2.0), 50.3, 0.0, 0.0, M_PI / 2.0, NUM_SEGMENTS_IN_ROUTE);
+    route_, map_to_ego(50.3, 0.0, M_PI / 2.0), 50.3, 0.0, M_PI / 2.0, NUM_SEGMENTS_IN_ROUTE);
 
   ASSERT_EQ(indices.size(), 1U);
-  EXPECT_EQ(indices.front(), array_index(northbound_));
+  EXPECT_EQ(segments_.at(indices.front()).id, northbound_.id());
 }
 
 TEST_F(RouteSegmentSelectionTest, FallsBackToClosestSegmentWhenNoSegmentIsAligned)
 {
   // The ego heads west, which matches neither lanelet direction, and is only on `northbound_`.
   const auto indices = context_->select_route_segment_indices(
-    route_, map_to_ego(50.0, 3.0, M_PI), 50.0, 3.0, 0.0, M_PI, NUM_SEGMENTS_IN_ROUTE);
+    route_, map_to_ego(50.0, 3.0, M_PI), 50.0, 3.0, M_PI, NUM_SEGMENTS_IN_ROUTE);
 
   ASSERT_EQ(indices.size(), 1U);
-  EXPECT_EQ(indices.front(), array_index(northbound_));
+  EXPECT_EQ(segments_.at(indices.front()).id, northbound_.id());
 }
 
 }  // namespace autoware::ml_planner::test

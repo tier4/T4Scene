@@ -101,7 +101,6 @@ TEST_F(LaneSegmentSplitTest, LongLaneletIsSplitIntoContiguousEqualPieces)
     EXPECT_NEAR(segment.centerline.back().x(), 37.5 * static_cast<double>(part + 1), 1e-6);
     EXPECT_NEAR(segment.left_boundary.front().x(), segment.centerline.front().x(), 1e-6);
     EXPECT_NEAR(segment.right_boundary.back().x(), segment.centerline.back().x(), 1e-6);
-    EXPECT_NEAR(segment.mean_point.x(), 37.5 * static_cast<double>(part) + 18.75, 1e-6);
     ASSERT_TRUE(segment.speed_limit_mps.has_value());
     if (part > 0) {
       EXPECT_EQ(segment.centerline.front(), map.lane_segments[part - 1].centerline.back());
@@ -112,12 +111,10 @@ TEST_F(LaneSegmentSplitTest, LongLaneletIsSplitIntoContiguousEqualPieces)
 TEST_F(LaneSegmentSplitTest, RouteSelectionStartsFromClosestPiece)
 {
   const preprocess::LaneSegmentContext context(lanelet_map_ptr_);
-  const auto & id_to_indices = context.get_lanelet_id_to_array_index();
-  ASSERT_EQ(id_to_indices.at(lanelet_id_).size(), 4u);
 
   // Ego at x = 70 m lies on the second piece [37.5, 75]; the piece behind it is dropped.
   const std::vector<int64_t> selected = context.select_route_segment_indices(
-    {lanelet_id_}, ego_at(70.0), 70.0, 0.0, 0.0, 0.0, NUM_SEGMENTS_IN_ROUTE);
+    {lanelet_id_}, ego_at(70.0), 70.0, 0.0, 0.0, NUM_SEGMENTS_IN_ROUTE);
   const std::vector<int64_t> expected{1, 2, 3};
   EXPECT_EQ(selected, expected);
 }

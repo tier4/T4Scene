@@ -430,15 +430,8 @@ LaneletMap convert_to_internal_lanelet_map(const lanelet::LaneletMapConstPtr lan
                                   : traffic_light_list.front()->id());
 
     for (size_t part = 0; part < centerlines.size(); ++part) {
-      const Polyline & centerline = centerlines[part];
-      LanePoint mean_point(0.0, 0.0, 0.0);
-      for (const LanePoint & p : centerline) {
-        mean_point += p;
-      }
-      mean_point /= static_cast<double>(centerline.size());
-
       lanelet_map.lane_segments.emplace_back(
-        lanelet.id(), centerline, left_boundaries.at(part), right_boundaries.at(part), mean_point,
+        lanelet.id(), centerlines[part], left_boundaries.at(part), right_boundaries.at(part),
         left_line_type, right_line_type, speed_limit_mps, turn_direction, traffic_light_id);
     }
   }
@@ -642,8 +635,8 @@ xt::xarray<float> LaneSegmentContext::create_road_border_tensor(
 
 std::vector<int64_t> LaneSegmentContext::select_route_segment_indices(
   const std::vector<lanelet::Id> & preferred_lane_ids, const Eigen::Matrix4d & transform_matrix,
-  const double center_x, const double center_y, [[maybe_unused]] const double center_z,
-  const double center_yaw, const int64_t max_segments) const
+  const double center_x, const double center_y, const double center_yaw,
+  const int64_t max_segments) const
 {
   std::vector<int64_t> array_indices;
   for (const auto lanelet_id : preferred_lane_ids) {

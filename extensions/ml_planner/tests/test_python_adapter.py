@@ -50,7 +50,7 @@ def scene():
     goal[0, 3] = 80
     frames = []
     for index in range(31):
-        timestamp = index * 100_000_000
+        timestamp = 1_000_000_000 + index * 100_000_000
         pose = np.eye(4)
         pose[0, 3] = 10 + index / 10
         frames.append(
@@ -100,6 +100,34 @@ def test_vehicle_inputs(scene):
     raw = builder.build(scene, normalize=False)["tensors"]
     np.testing.assert_allclose(raw["goal_pose"], [67, 0, 1, 0])
     np.testing.assert_allclose(raw["lanes_speed_limit"][0], [10])
+
+
+def test_preserve_fresh_tracking_at_the_oldest_history_row(scene):
+    frames = scene.frames
+    first = frames[0]
+    frames[0] = replace(
+        first,
+        annotations=replace(first.annotations, timestamp_ns=first.timestamp_ns - 900_000_000),
+    )
+    current = frames[-1]
+    future_timestamp = current.timestamp_ns + 100_000_000
+    future = replace(
+        current,
+        frame_index=current.frame_index + 1,
+        timestamp_ns=future_timestamp,
+        annotations=replace(
+            current.annotations,
+            timestamp_ns=future_timestamp,
+            boxes=replace(current.annotations.boxes, positions=np.array([[500.0, 0.0, 0.0]])),
+        ),
+    )
+    window = T4Scene.from_frames(scene.scene_metadata, frames, [future])
+    result = SceneInputBuilder(window.map).build(window, normalize=False)
+
+    assert result["selected_track_ids"] == ["ahead"]
+    neighbors = result["tensors"]["neighbor_agents_past"][0]
+    np.testing.assert_allclose(neighbors[0], [7.0, 0.0, 1.0, 0.0])
+    np.testing.assert_allclose(neighbors[-1], [10.0, 0.0, 1.0, 0.0])
 
 
 def test_reuse_map_with_new_registration(scene):

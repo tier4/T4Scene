@@ -107,7 +107,7 @@ ModelPose model_pose(const Eigen::Matrix4d & pose)
 }
 
 // A missing source timestamp leaves the sampled grid timestamp as the only
-// time available. Known source times retain the model's existing freshness rules.
+// time available. Known source times determine which grid rows may use the observation.
 int64_t measurement_time(const std::optional<int64_t> timestamp, const int64_t grid_time)
 {
   const auto stamp = timestamp.value_or(grid_time);
@@ -209,8 +209,7 @@ void add_ego_tensors(
 
 TimestampedRows observation_rows(
   const t4scene::T4Scene & scene, const size_t first, const size_t last,
-  const t4scene::Array<bool> & available, const std::optional<t4scene::Array<int64_t>> & timestamps,
-  const bool trim_history = true)
+  const t4scene::Array<bool> & available, const std::optional<t4scene::Array<int64_t>> & timestamps)
 {
   TimestampedRows rows;
   for (size_t row = first; row <= last; ++row) {
@@ -218,10 +217,6 @@ TimestampedRows observation_rows(
       const auto grid_time = scene.timestamps_ns.at(row);
       rows.try_emplace(measurement_time(value_at(timestamps, row), grid_time), row);
     }
-  }
-  while (trim_history && !rows.empty() &&
-         !within_history(rows.begin()->first, rows.rbegin()->first)) {
-    rows.erase(rows.begin());
   }
   return rows;
 }
@@ -364,6 +359,7 @@ std::vector<std::string> add_neighbor_tensors(
     const auto current = scene.current_index;
     const auto anchor = scene.timestamps_ns.at(current);
     const auto & annotations = *scene.annotations;
+    // The producer has already checked tracking freshness for each available row.
     auto rows =
       observation_rows(scene, first, current, annotations.available, annotations.timestamps_ns);
     rows.erase(rows.upper_bound(anchor), rows.end());
@@ -451,8 +447,11 @@ SignalHistory signal_history(
   }
   const auto & sequence = *scene.traffic_lights;
   const auto & data = sequence.values;
-  const auto rows =
-    observation_rows(scene, first, last, sequence.available, sequence.timestamps_ns, trim_history);
+  auto rows = observation_rows(scene, first, last, sequence.available, sequence.timestamps_ns);
+  while (trim_history && !rows.empty() &&
+         !within_history(rows.begin()->first, rows.rbegin()->first)) {
+    rows.erase(rows.begin());
+  }
   for (const auto & [stamp, row] : rows) {
     const auto first_group = sequence.group_offsets.at(row);
     const auto last_group = sequence.group_offsets.at(row + 1);
@@ -631,7 +630,7 @@ SceneInputBuilderResult build_scene_input(
     const double center_yaw = std::atan2(ego_to_map(1, 0), ego_to_map(0, 0));
     const auto route_segments = map_context.select_route_segment_indices(
       route, map_to_ego, static_cast<float>(ego_to_map(0, 3)), static_cast<float>(ego_to_map(1, 3)),
-      static_cast<float>(ego_to_map(2, 3)), center_yaw, NUM_SEGMENTS_IN_ROUTE);
+      center_yaw, NUM_SEGMENTS_IN_ROUTE);
     tensors.emplace(
       "route_waypoints",
       map_context.create_route_waypoint_tensor(

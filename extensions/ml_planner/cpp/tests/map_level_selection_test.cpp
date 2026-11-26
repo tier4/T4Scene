@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
-#include <numeric>
 #include <vector>
 
 namespace autoware::ml_planner::test
@@ -98,6 +97,7 @@ protected:
     lanelet_map->add(make_road_border(0.0, -3.0, 100.0, -3.0, 0.0));
     lanelet_map->add(make_road_border(47.0, -50.0, 47.0, 50.0, 6.0));
     context_ = std::make_unique<LaneSegmentContext>(lanelet_map);
+    segments_ = convert_to_internal_lanelet_map(lanelet_map).lane_segments;
   }
 
   std::vector<lanelet::Id> selected_lanelet_ids(
@@ -106,15 +106,9 @@ protected:
     const auto indices =
       context_->select_lane_segment_indices(map_to_ego(x, y, z), NUM_SEGMENTS_IN_LANE);
     std::vector<lanelet::Id> ids;
-    for (const auto & [id, segment_indices] : context_->get_lanelet_id_to_array_index()) {
-      const bool selected =
-        std::any_of(segment_indices.begin(), segment_indices.end(), [&](const size_t index) {
-          return std::find(indices.begin(), indices.end(), static_cast<int64_t>(index)) !=
-                 indices.end();
-        });
-      if (selected) {
-        ids.push_back(id);
-      }
+    ids.reserve(indices.size());
+    for (const auto index : indices) {
+      ids.push_back(segments_.at(index).id);
     }
     return ids;
   }
@@ -145,6 +139,7 @@ protected:
   lanelet::Lanelet overpass_;
   lanelet::Lanelet uphill_;
   std::unique_ptr<LaneSegmentContext> context_;
+  std::vector<LaneSegment> segments_;
 };
 
 TEST_F(MapLevelSelectionTest, LeavesOutTheOverpassUnderTheEgo)
@@ -183,10 +178,11 @@ TEST(MapLaneSelectionTest, KeepsLaneInsideTheTiltedEgoMask)
   map->add(far_away);
   const LaneSegmentContext context(map);
 
-  const auto expected = context.get_lanelet_id_to_array_index().at(in_mask.id()).front();
-  EXPECT_EQ(
-    context.select_lane_segment_indices(ego_to_map.inverse().matrix(), NUM_SEGMENTS_IN_LANE),
-    (std::vector<int64_t>{static_cast<int64_t>(expected)}));
+  const auto indices =
+    context.select_lane_segment_indices(ego_to_map.inverse().matrix(), NUM_SEGMENTS_IN_LANE);
+  ASSERT_EQ(indices.size(), 1U);
+  const auto segments = convert_to_internal_lanelet_map(map).lane_segments;
+  EXPECT_EQ(segments.at(indices.front()).id, in_mask.id());
 }
 
 TEST(MapLaneSelectionTest, PreservesMapIterationOrderBeforeTheDistanceSort)
@@ -199,11 +195,15 @@ TEST(MapLaneSelectionTest, PreservesMapIterationOrderBeforeTheDistanceSort)
   const auto far_away = make_lanelet(2000.0, 2000.0, 0.0, 2010.0, 2000.0, 0.0);
   map->add(far_away);
   const LaneSegmentContext context(map);
-  const auto far_index = context.get_lanelet_id_to_array_index().at(far_away.id()).front();
-
-  std::vector<int64_t> expected(tied_count + 1);
-  std::iota(expected.begin(), expected.end(), 0);
-  expected.erase(expected.begin() + far_index);
+  const auto segments = convert_to_internal_lanelet_map(map).lane_segments;
+  std::vector<int64_t> expected;
+  expected.reserve(tied_count);
+  for (size_t i = 0; i < segments.size(); ++i) {
+    if (segments[i].id != far_away.id()) {
+      expected.push_back(static_cast<int64_t>(i));
+    }
+  }
+  ASSERT_EQ(expected.size(), tied_count);
   // The original full scan fed these tied distances to std::sort in map order.
   std::sort(expected.begin(), expected.end(), [](int64_t, int64_t) { return false; });
   expected.resize(NUM_SEGMENTS_IN_LANE);
