@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "t4scene-ml-planner"
+version = "0.0.0"
+description = "Differentiable ML-Planner 7.0 input preparation from T4Scene"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+dependencies = ["numpy>=1.24", "t4scene[maps]>=0.0.0"]
+
+[project.optional-dependencies]
+torch = ["torch>=2.1"]
+
+[project.urls]
+Repository = "https://github.com/tier4/T4Scene"
+
+[tool.setuptools.packages.find]
+where = ["python"]
+
+[tool.setuptools.package-data]
+t4scene_ml_planner = ["py.typed", "contract.json"]

@@ -1,0 +1,30 @@
+{
+  "contract": "ml_planner/7.0",
+  "dtype": "float32",
+  "interval_ns": 100000000,
+  "history_frames": 30,
+  "future_signal_frames": 80,
+  "normalization": {
+    "position_m": 50.0,
+    "speed_mps": 15.0,
+    "vehicle_shape_m": 10.0
+  },
+  "input_shapes": {
+    "ego_agent_past": [31, 7],
+    "neighbor_agents_past": [320, 31, 4],
+    "agent_shape": [320, 2],
+    "agent_label": [320, 3],
+    "lanes": [140, 20, 4],
+    "lane_types": [140, 20],
+    "lanes_speed_limit": [140, 1],
+    "lane_traffic_light_past": [140, 31, 6],
+    "lane_traffic_light_future": [140, 80, 6],
+    "route_waypoints": [25, 4],
+    "intersection_area": [10, 40, 2],
+    "stop_lines": [30, 2, 2],
+    "road_borders": [30, 20, 2],
+    "goal_pose": [4],
+    "ego_shape": [4],
+    "turn_indicators": [31]
+  }
+}

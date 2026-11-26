@@ -54,6 +54,7 @@ print(restored.current_frame.ego_status.ego_velocity_3d.tolist())
 | Install a wheel or declare a Python dependency, use Torch arrays or exchange native maps | [Python package](t4scene/python/README.md) |
 | Install the C++ SDK and build a standalone application with `find_package(t4scene)` | [C++ package](t4scene/cpp/README.md) |
 | Build within Autoware, convert ROS2 messages or read a rosbag | [Autoware workspace](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/cpp/README.md#build-in-an-autoware-workspace) · [ROS2 Scene generation](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/README.md) |
+| Convert a Scene to ML-Planner vehicle-model inputs from C++ or Torch | [ML-Planner extension](extensions/ml_planner/README.md) |
 | Interpret timestamps, coordinates, missing values and map references on the wire | [Protobuf format](t4scene/proto/README.md) |
 | Run tests or find executable examples | [Python](t4scene/python/README.md#run-the-tests) · [C++](t4scene/cpp/README.md#run-the-tests) · [Python/C++ exchange](t4scene/tests/README.md) |
 

@@ -13,6 +13,10 @@ Keep model features, inference and the meanings of `model_data` keys with the
 consumer. Integrations depend on the standalone SDK, which must work without
 ROS2, Autoware, Torch or Lanelet2.
 
+Put optional model adapters shared by independent consumers in `extensions/`.
+Each extension owns its model-specific features, packages and tests. Keep the
+extension's dependencies out of the core SDK.
+
 ## Validate at the boundary that owns the requirement
 
 Core checks data structure, time ordering and consistency across fields. Keep
