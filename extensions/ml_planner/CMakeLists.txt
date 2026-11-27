@@ -28,7 +28,8 @@ target_link_libraries(${PROJECT_NAME}
   PRIVATE Boost::boost
 )
 
-install(DIRECTORY cpp/include/t4scene_ml_planner DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(DIRECTORY cpp/include/t4scene_ml_planner DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+  PATTERN "detail" EXCLUDE)
 install(TARGETS ${PROJECT_NAME} EXPORT ml_planner_targets)
 set(config_dir "${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME}")
 install(EXPORT ml_planner_targets NAMESPACE t4scene:: DESTINATION "${config_dir}")

@@ -16,7 +16,7 @@
 
 #include "t4scene_ml_planner/constants.hpp"
 #include "t4scene_ml_planner/dimensions.hpp"
-#include "traffic_light_features.hpp"
+#include "t4scene_ml_planner/detail/traffic_light_features.hpp"
 
 #include <Eigen/Geometry>
 #include <xtensor/xbuilder.hpp>
