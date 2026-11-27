@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "t4scene_ml_planner/detail/traffic_light_features.hpp"
+#include "traffic_light_features.hpp"
 
 #include "t4scene_ml_planner/dimensions.hpp"
 #include "t4scene_ml_planner/map.hpp"
