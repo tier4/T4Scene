@@ -12,11 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "autoware/ml_planner/dimensions.hpp"
-#include "autoware/ml_planner/preprocessing/items/map.hpp"
+#include "t4scene_ml_planner/dimensions.hpp"
+#include "t4scene_ml_planner/map.hpp"
 
 #include <Eigen/Core>
-
 
 #include <gtest/gtest.h>
 #include <lanelet2_core/LaneletMap.h>
@@ -29,7 +28,7 @@
 #include <memory>
 #include <vector>
 
-namespace autoware::ml_planner::test
+namespace t4scene::ml_planner::test
 {
 
 class LaneSegmentSplitTest : public ::testing::Test
@@ -110,7 +109,7 @@ TEST_F(LaneSegmentSplitTest, LongLaneletIsSplitIntoContiguousEqualPieces)
 
 TEST_F(LaneSegmentSplitTest, RouteSelectionStartsFromClosestPiece)
 {
-  const preprocess::LaneSegmentContext context(lanelet_map_ptr_);
+  const LaneSegmentContext context(lanelet_map_ptr_);
 
   // Ego at x = 70 m lies on the second piece [37.5, 75]; the piece behind it is dropped.
   const std::vector<int64_t> selected = context.select_route_segment_indices(
@@ -121,7 +120,7 @@ TEST_F(LaneSegmentSplitTest, RouteSelectionStartsFromClosestPiece)
 
 TEST_F(LaneSegmentSplitTest, LaneSelectionKeepsFiftyMetresBehind)
 {
-  const preprocess::LaneSegmentContext context(lanelet_map_ptr_);
+  const LaneSegmentContext context(lanelet_map_ptr_);
   // Pieces are [0,37.5], [37.5,75], [75,112.5], [112.5,150]. Facing +x at x = 150, only points
   // with x >= 100 are inside, so the first two pieces are dropped.
   std::vector<int64_t> forward =
@@ -135,4 +134,4 @@ TEST_F(LaneSegmentSplitTest, LaneSelectionKeepsFiftyMetresBehind)
   EXPECT_EQ(backward.size(), 4u);
 }
 
-}  // namespace autoware::ml_planner::test
+}  // namespace t4scene::ml_planner::test

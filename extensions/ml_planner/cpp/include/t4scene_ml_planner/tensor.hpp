@@ -12,19 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef AUTOWARE__ML_PLANNER__PREPROCESSING__PREPROCESSING_UTILS_HPP_
-#define AUTOWARE__ML_PLANNER__PREPROCESSING__PREPROCESSING_UTILS_HPP_
+#pragma once
 
 #include <tl/expected.hpp>
 #include <xtensor/xarray.hpp>
 
-#include <cassert>
 #include <string>
 #include <unordered_map>
-#include <utility>
-#include <vector>
 
-namespace autoware::ml_planner::preprocess
+namespace t4scene::ml_planner
 {
 
 using TensorMap = std::unordered_map<std::string, xt::xarray<float>>;
@@ -33,5 +29,4 @@ using TensorMapResult = tl::expected<TensorMap, std::string>;
 /// Apply the fixed scales used by the Python training dataset.
 void normalize_input_data(TensorMap & input_data_map);
 
-}  // namespace autoware::ml_planner::preprocess
-#endif  // AUTOWARE__ML_PLANNER__PREPROCESSING__PREPROCESSING_UTILS_HPP_
+}  // namespace t4scene::ml_planner

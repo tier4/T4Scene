@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "autoware/ml_planner/preprocessing/items/map.hpp"
+#include "t4scene_ml_planner/map.hpp"
 
-#include "autoware/ml_planner/constants.hpp"
-#include "autoware/ml_planner/dimensions.hpp"
+#include "t4scene_ml_planner/constants.hpp"
+#include "t4scene_ml_planner/dimensions.hpp"
 
 #include <Eigen/LU>
 #include <xtensor/xbuilder.hpp>
@@ -39,17 +39,27 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
-namespace autoware::ml_planner
+namespace t4scene::ml_planner
 {
 
 namespace
 {
+const std::map<std::string, LineType> LINE_TYPE_MAP = {
+  {"crosswalk", LINE_TYPE_CROSSWALK},     {"curbstone", LINE_TYPE_CURBSTONE},
+  {"guard_rail", LINE_TYPE_GUARD_RAIL},   {"line_thick", LINE_TYPE_LINE_THICK},
+  {"line_thin", LINE_TYPE_LINE_THIN},     {"pedestrian_marking", LINE_TYPE_PEDESTRIAN_MARKING},
+  {"road_border", LINE_TYPE_ROAD_BORDER}, {"road_shoulder", LINE_TYPE_ROAD_SHOULDER},
+  {"virtual", LINE_TYPE_VIRTUAL},         {"zebra_marking", LINE_TYPE_ZEBRA_MARKING}};
+
+const std::set<std::string> ACCEPTABLE_LANE_SUBTYPES = {
+  "bicycle_lane", "crosswalk", "highway", "pedestrian_lane", "road", "road_shoulder", "walkway"};
 
 std::vector<LanePoint> interpolate_points(const std::vector<LanePoint> & input, size_t num_points)
 {
@@ -473,10 +483,6 @@ LaneletMap convert_to_internal_lanelet_map(const lanelet::LaneletMapConstPtr lan
 
   return lanelet_map;
 }
-}  // namespace autoware::ml_planner
-
-namespace autoware::ml_planner::preprocess
-{
 
 // Internal functions declaration
 namespace
@@ -568,7 +574,7 @@ private:
       return std::nullopt;
     }
 
-    using namespace autoware::ml_planner::constants;
+    using namespace constants;
     const double radius =
       std::hypot(std::max(LANE_MASK_BACKWARD_M, LANE_MASK_FORWARD_M), LANE_MASK_RANGE_M);
     const double height =
@@ -655,7 +661,7 @@ std::vector<int64_t> LaneSegmentContext::select_route_segment_indices(
   const lanelet::BasicPoint2d center(center_x, center_y);
   auto closest_index = find_closest_segment_index(
     lanelet_map_.lane_segments, array_indices, center, center_yaw,
-    autoware::ml_planner::constants::MAX_ROUTE_SEGMENT_YAW_DIFF_RAD);
+    constants::MAX_ROUTE_SEGMENT_YAW_DIFF_RAD);
   if (!closest_index) {
     closest_index = find_closest_segment_index(
       lanelet_map_.lane_segments, array_indices, center, center_yaw,
@@ -1011,9 +1017,9 @@ std::map<lanelet::Id, std::vector<size_t>> create_lane_id_to_array_index_map(
 
 bool is_inside_lane_mask(const Eigen::Vector4d & ego_point)
 {
-  using autoware::ml_planner::constants::LANE_MASK_BACKWARD_M;
-  using autoware::ml_planner::constants::LANE_MASK_FORWARD_M;
-  using autoware::ml_planner::constants::LANE_MASK_RANGE_M;
+  using constants::LANE_MASK_BACKWARD_M;
+  using constants::LANE_MASK_FORWARD_M;
+  using constants::LANE_MASK_RANGE_M;
   return ego_point.x() >= -LANE_MASK_BACKWARD_M && ego_point.x() <= LANE_MASK_FORWARD_M &&
          std::abs(ego_point.y()) <= LANE_MASK_RANGE_M;
 }
@@ -1036,8 +1042,8 @@ bool is_on_ego_level(const Polyline & points_in_ego_frame)
     [](const LanePoint & a, const LanePoint & b) {
       return std::hypot(a.x(), a.y()) < std::hypot(b.x(), b.y());
     });
-  using autoware::ml_planner::constants::MAX_SAME_LEVEL_HEIGHT_DIFF_M;
-  using autoware::ml_planner::constants::SAME_LEVEL_HEIGHT_DIFF_PER_DISTANCE;
+  using constants::MAX_SAME_LEVEL_HEIGHT_DIFF_M;
+  using constants::SAME_LEVEL_HEIGHT_DIFF_PER_DISTANCE;
   if (closest == points_in_ego_frame.end()) {
     return false;
   }
@@ -1091,4 +1097,4 @@ std::optional<size_t> find_closest_segment_index(
 
 }  // namespace
 
-}  // namespace autoware::ml_planner::preprocess
+}  // namespace t4scene::ml_planner

@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "autoware/ml_planner/dimensions.hpp"
-#include "autoware/ml_planner/preprocessing/items/map.hpp"
+#include "t4scene_ml_planner/dimensions.hpp"
+#include "t4scene_ml_planner/map.hpp"
 
 #include <Eigen/Core>
 #include <Eigen/Geometry>
@@ -28,9 +28,8 @@
 #include <memory>
 #include <vector>
 
-namespace autoware::ml_planner::test
+namespace t4scene::ml_planner::test
 {
-using autoware::ml_planner::preprocess::LaneSegmentContext;
 
 namespace
 {
@@ -222,4 +221,4 @@ TEST_F(MapLevelSelectionTest, LeavesOutTheRoadBorderOnTheOtherLevel)
   EXPECT_GT(road_border_rows_at(50.0, -5.0, 6.0, true, -3.0), 0U);
 }
 
-}  // namespace autoware::ml_planner::test
+}  // namespace t4scene::ml_planner::test

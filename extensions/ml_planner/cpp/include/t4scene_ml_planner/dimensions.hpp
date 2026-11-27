@@ -12,15 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef AUTOWARE__ML_PLANNER__DIMENSIONS_HPP_
-#define AUTOWARE__ML_PLANNER__DIMENSIONS_HPP_
-
-#include "autoware/ml_planner/preprocessing/items/map.hpp"
+#pragma once
 
 #include <array>
 #include <cstdint>
 
-namespace autoware::ml_planner
+namespace t4scene::ml_planner
 {
 inline constexpr int64_t NUM_SEGMENTS_IN_LANE = 140;
 inline constexpr int64_t NUM_SEGMENTS_IN_ROUTE = 25;
@@ -57,6 +54,20 @@ inline constexpr int64_t LB_Y = 1;
 inline constexpr int64_t RB_X = 2;
 inline constexpr int64_t RB_Y = 3;
 inline constexpr int64_t SEGMENT_POINT_DIM = 4;
+enum LineType {
+  LINE_TYPE_CROSSWALK = 0,
+  LINE_TYPE_CURBSTONE = 1,
+  LINE_TYPE_GUARD_RAIL = 2,
+  LINE_TYPE_LINE_THICK = 3,
+  LINE_TYPE_LINE_THIN = 4,
+  LINE_TYPE_PEDESTRIAN_MARKING = 5,
+  LINE_TYPE_ROAD_BORDER = 6,
+  LINE_TYPE_ROAD_SHOULDER = 7,
+  LINE_TYPE_VIRTUAL = 8,
+  LINE_TYPE_ZEBRA_MARKING = 9,
+  LINE_TYPE_NUM = 10
+};
+
 inline constexpr int64_t LINE_TYPE_LEFT_START = 0;
 inline constexpr int64_t LINE_TYPE_RIGHT_START = LINE_TYPE_NUM;
 inline constexpr int64_t LANE_TYPE_DIM = 2 * LINE_TYPE_NUM;
@@ -113,5 +124,4 @@ inline constexpr std::array<int64_t, 4> LANE_TRAFFIC_LIGHT_FUTURE_SHAPE = {
 inline constexpr float POSITION_SCALE = 50.0F;
 inline constexpr float SPEED_SCALE = 15.0F;
 inline constexpr float VEHICLE_SHAPE_SCALE = 10.0F;
-}  // namespace autoware::ml_planner
-#endif  // AUTOWARE__ML_PLANNER__DIMENSIONS_HPP_
+}  // namespace t4scene::ml_planner

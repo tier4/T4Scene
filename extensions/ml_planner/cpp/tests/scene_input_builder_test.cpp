@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "autoware/ml_planner/preprocessing/scene_input_builder.hpp"
+#include "t4scene_ml_planner/scene_input_builder.hpp"
 
-#include "autoware/ml_planner/dimensions.hpp"
+#include "t4scene_ml_planner/dimensions.hpp"
 
 #include <gtest/gtest.h>
 #include <lanelet2_core/primitives/BasicRegulatoryElements.h>
@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-namespace autoware::ml_planner::preprocess
+namespace t4scene::ml_planner
 {
 namespace
 {
@@ -247,4 +247,4 @@ TEST(SceneInputBuilder, ReadsSlicedNeighborPoseColumnsAndMasks)
   EXPECT_FLOAT_EQ(history(0, current_index, 2), -1.0F);
 }
 
-}  // namespace autoware::ml_planner::preprocess
+}  // namespace t4scene::ml_planner

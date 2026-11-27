@@ -12,10 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef LANELET_TEST_HPP_
-#define LANELET_TEST_HPP_
+#pragma once
 
-#include "autoware/ml_planner/preprocessing/items/map.hpp"
+#include "t4scene_ml_planner/map.hpp"
 
 #include <gtest/gtest.h>
 #include <lanelet2_core/LaneletMap.h>
@@ -25,7 +24,7 @@
 #include <memory>
 #include <vector>
 
-namespace autoware::ml_planner::test
+namespace t4scene::ml_planner::test
 {
 
 class LaneletTest : public ::testing::Test
@@ -53,6 +52,4 @@ protected:
   lanelet::Lanelet lanelet_;
 };
 
-}  // namespace autoware::ml_planner::test
-
-#endif  // LANELET_TEST_HPP_
+}  // namespace t4scene::ml_planner::test

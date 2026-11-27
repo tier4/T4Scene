@@ -12,11 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef AUTOWARE__ML_PLANNER__PREPROCESSING__SCENE_INPUT_BUILDER_HPP_
-#define AUTOWARE__ML_PLANNER__PREPROCESSING__SCENE_INPUT_BUILDER_HPP_
+#pragma once
 
-#include "autoware/ml_planner/preprocessing/items/map.hpp"
-#include "autoware/ml_planner/preprocessing/preprocessing_utils.hpp"
+#include "t4scene_ml_planner/map.hpp"
+#include "t4scene_ml_planner/tensor.hpp"
 
 #include <t4_scene/scene.hpp>
 
@@ -24,7 +23,7 @@
 #include <string>
 #include <vector>
 
-namespace autoware::ml_planner::preprocess
+namespace t4scene::ml_planner
 {
 
 enum class TrafficLightFuture { Infer, Recorded };
@@ -51,6 +50,4 @@ SceneInputBuilderResult build_scene_input(
   TrafficLightFuture traffic_light_future = TrafficLightFuture::Infer,
   double traffic_light_timeout_s = 0.2);
 
-}  // namespace autoware::ml_planner::preprocess
-
-#endif  // AUTOWARE__ML_PLANNER__PREPROCESSING__SCENE_INPUT_BUILDER_HPP_
+}  // namespace t4scene::ml_planner

@@ -6,7 +6,7 @@
   <maintainer email="temkei.kem@tier4.jp">TIER IV, Inc.</maintainer>
   <license>Apache-2.0</license>
 
-  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>cmake</buildtool_depend>
   <build_depend>boost</build_depend>
   <depend>eigen</depend>
   <depend>lanelet2_core</depend>
@@ -14,9 +14,9 @@
   <depend>t4scene</depend>
   <depend>xtensor</depend>
 
-  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>libgtest-dev</test_depend>
 
   <export>
-    <build_type>ament_cmake</build_type>
+    <build_type>cmake</build_type>
   </export>
 </package>

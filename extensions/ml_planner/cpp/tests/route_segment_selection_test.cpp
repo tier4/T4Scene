@@ -12,11 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "autoware/ml_planner/dimensions.hpp"
-#include "autoware/ml_planner/preprocessing/items/map.hpp"
+#include "t4scene_ml_planner/dimensions.hpp"
+#include "t4scene_ml_planner/map.hpp"
 
 #include <Eigen/Geometry>
-
 
 #include <gtest/gtest.h>
 #include <lanelet2_core/LaneletMap.h>
@@ -27,9 +26,8 @@
 #include <memory>
 #include <vector>
 
-namespace autoware::ml_planner::test
+namespace t4scene::ml_planner::test
 {
-using autoware::ml_planner::preprocess::LaneSegmentContext;
 
 namespace
 {
@@ -123,4 +121,4 @@ TEST_F(RouteSegmentSelectionTest, FallsBackToClosestSegmentWhenNoSegmentIsAligne
   EXPECT_EQ(segments_.at(indices.front()).id, northbound_.id());
 }
 
-}  // namespace autoware::ml_planner::test
+}  // namespace t4scene::ml_planner::test

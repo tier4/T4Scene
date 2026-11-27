@@ -12,17 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "autoware/ml_planner/preprocessing/items/traffic_light_features.hpp"
+#include "traffic_light_features.hpp"
 
-#include "autoware/ml_planner/dimensions.hpp"
-#include "autoware/ml_planner/preprocessing/items/map.hpp"
+#include "t4scene_ml_planner/dimensions.hpp"
+#include "t4scene_ml_planner/map.hpp"
 
 #include <xtensor/xbuilder.hpp>
 
 #include <algorithm>
 #include <tuple>
 
-namespace autoware::ml_planner::preprocess
+namespace t4scene::ml_planner
 {
 namespace
 {
@@ -117,4 +117,4 @@ xt::xarray<float> infer_traffic_light_future(const xt::xarray<float> & past)
   return future;
 }
 
-}  // namespace autoware::ml_planner::preprocess
+}  // namespace t4scene::ml_planner

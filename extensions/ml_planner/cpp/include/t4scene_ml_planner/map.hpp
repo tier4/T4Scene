@@ -12,13 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef AUTOWARE__ML_PLANNER__PREPROCESSING__ITEMS__MAP_HPP_
-#define AUTOWARE__ML_PLANNER__PREPROCESSING__ITEMS__MAP_HPP_
+#pragma once
+
+#include "t4scene_ml_planner/dimensions.hpp"
 
 #include <Eigen/Core>
 #include <xtensor/xarray.hpp>
 
-#include <Eigen/src/Core/Matrix.h>
 #include <lanelet2_core/LaneletMap.h>
 #include <lanelet2_core/primitives/CompoundPolygon.h>
 #include <lanelet2_core/primitives/Lanelet.h>
@@ -30,38 +30,13 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
 
-namespace autoware::ml_planner
+namespace t4scene::ml_planner
 {
-
-enum LineType {
-  LINE_TYPE_CROSSWALK = 0,
-  LINE_TYPE_CURBSTONE = 1,
-  LINE_TYPE_GUARD_RAIL = 2,
-  LINE_TYPE_LINE_THICK = 3,
-  LINE_TYPE_LINE_THIN = 4,
-  LINE_TYPE_PEDESTRIAN_MARKING = 5,
-  LINE_TYPE_ROAD_BORDER = 6,
-  LINE_TYPE_ROAD_SHOULDER = 7,
-  LINE_TYPE_VIRTUAL = 8,
-  LINE_TYPE_ZEBRA_MARKING = 9,
-  LINE_TYPE_NUM = 10
-};
-
-const std::map<std::string, LineType> LINE_TYPE_MAP = {
-  {"crosswalk", LINE_TYPE_CROSSWALK},     {"curbstone", LINE_TYPE_CURBSTONE},
-  {"guard_rail", LINE_TYPE_GUARD_RAIL},   {"line_thick", LINE_TYPE_LINE_THICK},
-  {"line_thin", LINE_TYPE_LINE_THIN},     {"pedestrian_marking", LINE_TYPE_PEDESTRIAN_MARKING},
-  {"road_border", LINE_TYPE_ROAD_BORDER}, {"road_shoulder", LINE_TYPE_ROAD_SHOULDER},
-  {"virtual", LINE_TYPE_VIRTUAL},         {"zebra_marking", LINE_TYPE_ZEBRA_MARKING}};
-
-const std::set<std::string> ACCEPTABLE_LANE_SUBTYPES = {
-  "bicycle_lane", "crosswalk", "highway", "pedestrian_lane", "road", "road_shoulder", "walkway"};
 
 using LanePoint = Eigen::Vector3d;
 using Polyline = std::vector<LanePoint>;
@@ -123,13 +98,6 @@ struct LaneletMap
  */
 [[nodiscard]] LaneletMap convert_to_internal_lanelet_map(
   const lanelet::LaneletMapConstPtr lanelet_map_ptr);
-
-}  // namespace autoware::ml_planner
-
-namespace autoware::ml_planner::preprocess
-{
-using autoware::ml_planner::LanePoint;
-using autoware::ml_planner::LaneSegment;
 
 /**
  * @brief Context class that encapsulates static lane segment processing data and operations.
@@ -212,7 +180,7 @@ public:
 
 private:
   class LaneSegmentIndex;
-  const autoware::ml_planner::LaneletMap lanelet_map_;
+  const LaneletMap lanelet_map_;
   const std::map<lanelet::Id, std::vector<size_t>> lanelet_id_to_array_index_;
   const std::shared_ptr<const LaneSegmentIndex> lane_segment_index_;
 };
@@ -234,6 +202,4 @@ private:
 xt::xarray<float> sample_route_waypoints(
   const std::vector<Eigen::Vector2d> & line, const int64_t num_waypoints, const double spacing_m);
 
-}  // namespace autoware::ml_planner::preprocess
-
-#endif  // AUTOWARE__ML_PLANNER__PREPROCESSING__ITEMS__MAP_HPP_
+}  // namespace t4scene::ml_planner

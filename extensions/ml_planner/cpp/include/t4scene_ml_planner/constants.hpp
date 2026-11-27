@@ -12,12 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef AUTOWARE__ML_PLANNER__CONSTANTS_HPP_
-#define AUTOWARE__ML_PLANNER__CONSTANTS_HPP_
+#pragma once
 
 #include <cmath>
 
-namespace autoware::ml_planner::constants
+namespace t4scene::ml_planner::constants
 {
 
 // Velocity thresholds
@@ -25,7 +24,6 @@ constexpr float MOVING_VELOCITY_THRESHOLD_MPS = 0.2f;
 
 // Time constants
 constexpr double PREDICTION_TIME_STEP_S = 0.1;
-constexpr int LOG_THROTTLE_INTERVAL_MS = 5000;
 
 // Geometric constants
 constexpr double LANE_MASK_RANGE_M = 100.0;
@@ -51,6 +49,4 @@ constexpr double LANE_SEGMENT_MAX_LENGTH_M = 40.0;
 // POINTS_PER_ROAD_BORDER points is at most (POINTS_PER_ROAD_BORDER - 1) * this long.
 constexpr double ROAD_BORDER_MAX_STEP_M = 2.5;
 
-}  // namespace autoware::ml_planner::constants
-
-#endif  // AUTOWARE__ML_PLANNER__CONSTANTS_HPP_
+}  // namespace t4scene::ml_planner::constants

@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "autoware/ml_planner/constants.hpp"
-#include "autoware/ml_planner/dimensions.hpp"
-#include "autoware/ml_planner/preprocessing/items/map.hpp"
+#include "t4scene_ml_planner/constants.hpp"
+#include "t4scene_ml_planner/dimensions.hpp"
+#include "t4scene_ml_planner/map.hpp"
 
 #include <gtest/gtest.h>
 #include <lanelet2_core/LaneletMap.h>
@@ -24,7 +24,7 @@
 #include <memory>
 #include <vector>
 
-namespace autoware::ml_planner::test
+namespace t4scene::ml_planner::test
 {
 
 class RoadBorderSplitTest : public ::testing::Test
@@ -133,4 +133,4 @@ TEST_F(RoadBorderSplitTest, ShortBorderIsFilledByDividingEdges)
   EXPECT_EQ(points.back(), LanePoint(2.0, 0.0, 0.0));
 }
 
-}  // namespace autoware::ml_planner::test
+}  // namespace t4scene::ml_planner::test

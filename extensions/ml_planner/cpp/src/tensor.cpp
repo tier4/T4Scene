@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "autoware/ml_planner/preprocessing/preprocessing_utils.hpp"
+#include "t4scene_ml_planner/tensor.hpp"
 
-#include "autoware/ml_planner/dimensions.hpp"
+#include "t4scene_ml_planner/dimensions.hpp"
 
-namespace autoware::ml_planner::preprocess
+namespace t4scene::ml_planner
 {
 namespace
 {
@@ -54,4 +54,4 @@ void normalize_input_data(TensorMap & input_data_map)
   }
 }
 
-}  // namespace autoware::ml_planner::preprocess
+}  // namespace t4scene::ml_planner

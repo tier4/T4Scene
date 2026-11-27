@@ -12,18 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef AUTOWARE__ML_PLANNER__PREPROCESSING__ITEMS__TRAFFIC_LIGHT_FEATURES_HPP_
-#define AUTOWARE__ML_PLANNER__PREPROCESSING__ITEMS__TRAFFIC_LIGHT_FEATURES_HPP_
+#pragma once
 
 #include <xtensor/xarray.hpp>
 
 #include <cstdint>
 #include <vector>
 
-namespace autoware::ml_planner::preprocess
+namespace t4scene::ml_planner
 {
 
-// Numeric values match T4Scene v0.0.0 and Autoware's TrafficLightElement.
+// Numeric values follow the T4Scene traffic-light encoding.
 enum class TrafficLightColor : int64_t { Unknown = 0, Red = 1, Amber = 2, Green = 3, White = 4 };
 enum class TrafficLightShape : int64_t {
   Unknown = 0,
@@ -56,6 +55,4 @@ TrafficLightFeature select_traffic_light(
 /// Infer eight seconds from the observed light history with a three-second amber cycle.
 xt::xarray<float> infer_traffic_light_future(const xt::xarray<float> & past);
 
-}  // namespace autoware::ml_planner::preprocess
-
-#endif  // AUTOWARE__ML_PLANNER__PREPROCESSING__ITEMS__TRAFFIC_LIGHT_FEATURES_HPP_
+}  // namespace t4scene::ml_planner

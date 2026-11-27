@@ -14,11 +14,11 @@
 
 #include "lanelet_test.hpp"
 
-#include "autoware/ml_planner/dimensions.hpp"
+#include "t4scene_ml_planner/dimensions.hpp"
 
 #include <vector>
 
-namespace autoware::ml_planner::test
+namespace t4scene::ml_planner::test
 {
 
 TEST_F(LaneletTest, ConvertToLaneSegments)
@@ -29,4 +29,4 @@ TEST_F(LaneletTest, ConvertToLaneSegments)
   EXPECT_EQ(lane_segments.lane_segments[0].centerline.size(), POINTS_PER_SEGMENT);
 }
 
-}  // namespace autoware::ml_planner::test
+}  // namespace t4scene::ml_planner::test

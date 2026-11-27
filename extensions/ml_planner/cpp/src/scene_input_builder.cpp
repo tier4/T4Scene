@@ -12,12 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "autoware/ml_planner/preprocessing/scene_input_builder.hpp"
+#include "t4scene_ml_planner/scene_input_builder.hpp"
 
-#include "autoware/ml_planner/constants.hpp"
-#include "autoware/ml_planner/dimensions.hpp"
-#include "autoware/ml_planner/preprocessing/items/ego_shape.hpp"
-#include "autoware/ml_planner/preprocessing/items/traffic_light_features.hpp"
+#include "t4scene_ml_planner/constants.hpp"
+#include "t4scene_ml_planner/dimensions.hpp"
+#include "traffic_light_features.hpp"
 
 #include <Eigen/Geometry>
 #include <xtensor/xbuilder.hpp>
@@ -37,7 +36,7 @@
 #include <utility>
 #include <vector>
 
-namespace autoware::ml_planner::preprocess
+namespace t4scene::ml_planner
 {
 namespace
 {
@@ -203,8 +202,9 @@ void add_ego_tensors(
       dimensions.begin(), dimensions.end(),
       [](double dimension) { return std::isfinite(dimension) && dimension > 0.0; }),
     "T4Scene vehicle dimensions must be finite and positive");
-  tensors.emplace(
-    "ego_shape", create_ego_shape(dimensions[0], dimensions[1], dimensions[2], dimensions[3]));
+  auto ego_shape = xt::xarray<float>::from_shape({dimensions.size()});
+  std::copy(dimensions.begin(), dimensions.end(), ego_shape.begin());
+  tensors.emplace("ego_shape", std::move(ego_shape));
 }
 
 TimestampedRows observation_rows(
@@ -646,4 +646,4 @@ SceneInputBuilderResult build_scene_input(
     return tl::unexpected(std::string(error.what()));
   }
 }
-}  // namespace autoware::ml_planner::preprocess
+}  // namespace t4scene::ml_planner
