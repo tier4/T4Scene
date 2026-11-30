@@ -27,6 +27,8 @@ from t4scene_generation import SceneBuilder, _native
 
 CONFIGS = Path(get_package_share_directory("t4scene_generation")) / "configs"
 STEP = 100_000_000
+# Jazzy requires a numeric topic ID, which Humble's metadata does not expose.
+TOPIC_METADATA_ID = {"id": 0} if hasattr(rosbag2_py.TopicMetadata, "id") else {}
 
 
 def odometry(index):
@@ -326,7 +328,8 @@ class InstalledGenerationTest(unittest.TestCase):
                     ros_type = type(msg).__module__.split(".")[0] + "/msg/" + type(msg).__name__
                     writer.create_topic(
                         rosbag2_py.TopicMetadata(
-                            name=topic, type=ros_type, serialization_format="cdr"
+                            name=topic, type=ros_type, serialization_format="cdr",
+                            **TOPIC_METADATA_ID,
                         )
                     )
                     topics.add(topic)
@@ -665,7 +668,8 @@ class InstalledGenerationTest(unittest.TestCase):
             topic = "/localization/kinematic_state"
             writer.create_topic(
                 rosbag2_py.TopicMetadata(
-                    name=topic, type="nav_msgs/msg/Odometry", serialization_format="cdr"
+                    name=topic, type="nav_msgs/msg/Odometry", serialization_format="cdr",
+                    **TOPIC_METADATA_ID,
                 )
             )
             writer.write(topic, serialize_message(odometry(0)), 0)
@@ -703,7 +707,8 @@ class InstalledGenerationTest(unittest.TestCase):
             topic = "/localization/kinematic_state"
             writer.create_topic(
                 rosbag2_py.TopicMetadata(
-                    name=topic, type="nav_msgs/msg/Odometry", serialization_format="cdr"
+                    name=topic, type="nav_msgs/msg/Odometry", serialization_format="cdr",
+                    **TOPIC_METADATA_ID,
                 )
             )
             writer.write(topic, serialize_message(odometry(0)), 0)
