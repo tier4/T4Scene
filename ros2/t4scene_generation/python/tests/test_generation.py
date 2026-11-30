@@ -390,7 +390,84 @@ class InstalledGenerationTest(unittest.TestCase):
                     scene.frame_at(times.index(row)).traffic_lights.group_ids.tolist()
                     for row in (anchor - STEP, anchor)
                 ]
-                self.assertEqual(groups, [[3], [1]])
+                # Each preset keeps every group's latest message within 200 ms.
+                self.assertEqual(groups, [[3], [1, 2, 3]])
+
+    def test_traffic_lights_per_group(self):
+        def lights(stamp_ns, *groups):
+            msg = TrafficLightGroupArray(
+                traffic_light_groups=[
+                    TrafficLightGroup(
+                        traffic_light_group_id=group,
+                        elements=[TrafficLightElement(color=color, shape=1, status=2)],
+                    )
+                    for group, color in groups
+                ]
+            )
+            msg.stamp.sec, msg.stamp.nanosec = divmod(stamp_ns, 10**9)
+            return msg
+
+        template = (CONFIGS / "range.yaml").read_text()
+        per_group = "traffic_lights: {method: previous_per_group, max_age_ns: 200000000}"
+        messages = [
+            # Publisher A lists groups 1 and 2, publisher B only group 1.
+            lights(10 * STEP - 50_000_000, (1, 3), (2, 1)),
+            lights(10 * STEP, (1, 0)),  # B: group 1 turns unknown
+            lights(13 * STEP, (2, 3)),
+            lights(20 * STEP),  # observed, no groups
+        ]
+        with TemporaryDirectory() as directory:
+            config = Path(directory) / "custom.yaml"
+            scenes = {}
+            for method in ("previous_per_group", "previous"):
+                config.write_text(
+                    template.replace(per_group, per_group.replace("previous_per_group", method))
+                )
+                builder = SceneBuilder(config)
+                for i in range(25):
+                    self.assertTrue(builder.ingest(odometry(i), i * STEP))
+                for msg in messages:
+                    self.assertTrue(builder.ingest(msg, 0))
+                scenes[method] = builder.build_range("sample")
+            for invalid in (
+                template.replace(
+                    "indicator: {method: previous,", "indicator: {method: previous_per_group,"
+                ),
+                template.replace(
+                    per_group,
+                    "traffic_lights: {method: previous_per_group, max_delta_ns: 200000000}",
+                ),
+            ):
+                config.write_text(invalid)
+                with self.assertRaises(ValueError):
+                    SceneBuilder(config)
+
+        def row(scene, index):
+            value = scene.frame_at(index).traffic_lights
+            if value is None:
+                return None
+            return (
+                value.timestamp_ns,
+                value.group_ids.tolist(),
+                value.element_colors.tolist(),
+                value.element_timestamps_ns.tolist(),
+            )
+
+        scene = scenes["previous_per_group"]
+        early = 10 * STEP - 50_000_000
+        self.assertIsNone(row(scene, 9))
+        # Group 1 comes from B's newer message, unknown included; group 2 from A's.
+        self.assertEqual(row(scene, 10), (10 * STEP, [1, 2], [0, 1], [10 * STEP, early]))
+        self.assertEqual(row(scene, 11), (10 * STEP, [1, 2], [0, 1], [10 * STEP, early]))
+        # A's message is now older than the limit.
+        self.assertEqual(row(scene, 12), (10 * STEP, [1], [0], [10 * STEP]))
+        self.assertEqual(row(scene, 13), (13 * STEP, [2], [3], [13 * STEP]))
+        self.assertIsNone(row(scene, 16))
+        empty = scene.frame_at(20).traffic_lights
+        self.assertEqual((empty.timestamp_ns, len(empty.group_ids)), (20 * STEP, 0))
+        scene.validate()
+        # previous keeps one message, so group 2 is lost at row 10.
+        self.assertEqual(row(scenes["previous"], 10), (10 * STEP, [1], [0], [10 * STEP]))
 
     def test_tracking_freshness_is_one_second_in_every_preset(self):
         for preset in ("online.yaml", "window.yaml", "range.yaml"):

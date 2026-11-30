@@ -250,6 +250,41 @@ const Msg *pack_selected(T4Scene &scene,
   pack(scene, selected);
   return selected.at(scene.current_index);
 }
+using Lights = autoware_perception_msgs::msg::TrafficLightGroupArray;
+// A message is a partial update: several recognizers can publish the topic,
+// each with its own groups. previous_per_group therefore hands every message
+// within the limit to pack(), newest first, which keeps each group's latest.
+void pack_lights(T4Scene &scene,
+                 const Samples<std::shared_ptr<const Lights>> &rows,
+                 const Input &input, const Config &config, int64_t anchor,
+                 std::optional<int64_t> through) {
+  if (input.rule.method != Method::PreviousPerGroup) {
+    pack_selected(scene, rows, input, config, anchor, through, false);
+    return;
+  }
+  const auto past = eligible(rows, false, config.visibility, anchor, through);
+  const bool split = config.visibility != Visibility::All &&
+                     scene.current_index + 1 < scene.size();
+  const auto future = split
+                          ? eligible(rows, false, Visibility::All, anchor, through)
+                          : View<std::shared_ptr<const Lights>>{};
+  std::vector<std::vector<const Lights *>> selected(scene.size());
+  for (size_t i = 0; i < scene.size(); ++i) {
+    const auto &view = split && i > scene.current_index ? future : past;
+    const auto time = scene.timestamps_ns.at(i);
+    auto it = std::upper_bound(
+        view.begin(), view.end(), time,
+        [](int64_t t, const auto &s) { return t < s->measured; });
+    while (it != view.begin()) {
+      --it;
+      if (input.rule.limit_ns &&
+          distance((*it)->measured, time) > uint64_t(*input.rule.limit_ns))
+        break;
+      selected[i].push_back((*it)->value.get());
+    }
+  }
+  pack(scene, selected);
+}
 } // namespace
 struct SceneBuilder::Impl {
   Config config;
@@ -425,8 +460,8 @@ struct SceneBuilder::Impl {
                     received_through);
     if (auto it = config.additional.find("traffic_lights");
         it != config.additional.end())
-      pack_selected(scene, traffic_lights, it->second, config, anchor,
-                    received_through, false);
+      pack_lights(scene, traffic_lights, it->second, config, anchor,
+                  received_through);
     if (auto it = config.additional.find("route");
         it != config.additional.end()) {
       const auto *selected = pack_selected(scene, route, it->second, config,
