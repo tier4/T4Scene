@@ -72,7 +72,6 @@ using t4scene::ros2::generation::SceneBuilder;
 
 // At node initialization
 SceneBuilder builder(configs_dir / "online.yaml");
-const auto retention_ns = builder.window_retention_ns();
 
 // In the respective subscription callbacks
 builder.ingest(odometry_msg, odometry_received_ns);
@@ -80,7 +79,7 @@ builder.ingest(steering_msg, steering_received_ns);
 builder.ingest(route_msg, route_received_ns);
 
 // In the timer callback, after accepting at least one odometry message
-builder.discard_before(latest_odometry_ns - retention_ns);
+builder.prune_window(latest_odometry_ns);
 auto scene = builder.build_window(
     latest_odometry_ns, {"decision-42"}, decision_time_ns);
 ```
@@ -96,8 +95,13 @@ row. `active_route` is null if no route was selected.
 
 `window_retention_ns()` adds the history span to the largest bounded
 sampling lookback. At 100 ms per step, the online preset needs 3.6 s of
-history plus 1 s for tracked objects. Use that duration to set the cutoff
-for `discard_before()`. A persistent route carries across the cutoff.
+history plus 1 s for tracked objects. For forward decisions on monotonic
+streams, `prune_window(anchor_ns)` keeps that interval and one earlier
+measurement for each unbounded `previous` rule. A delayed predecessor can
+replace that measurement until the stream advances into the retained interval.
+Use a decision receipt cutoff that includes the inputs already polled.
+For an explicit measurement watermark, call `discard_before(cutoff_ns)`.
+A persistent route carries across the cutoff.
 
 For a custom profile, keep extra history if you rely on an unbounded rule or
 need exact results with `interpolate_or_hold`. With that method, removing

@@ -80,6 +80,10 @@ public:
   int64_t window_retention_ns() const;
   // The caller chooses a watermark before the earliest support it still needs.
   void discard_before(int64_t measurement_ns);
+  // Advance a live received_monotonic window. Keep one preceding sample for
+  // unbounded previous rules. Build subsequent windows after this poll, with
+  // receipt cutoffs that include the observations already received.
+  void prune_window(int64_t anchor_ns);
   void reset();
   // Match a regular sequence of requests to distinct preceding odometry stamps.
   std::vector<int64_t>
@@ -96,6 +100,7 @@ public:
   std::string topic(const std::string &component) const;
 
 private:
+  void prune_before(int64_t cutoff, bool keep_previous);
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

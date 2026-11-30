@@ -8,6 +8,7 @@
 #include <limits>
 #include <mutex>
 #include <rclcpp/logging.hpp>
+#include <set>
 #include <t4_scene/scene.hpp>
 #include <t4scene_generation/generator.hpp>
 #include <tuple>
@@ -310,7 +311,8 @@ struct SceneBuilder::Impl {
       traffic_lights;
   Samples<std::shared_ptr<const RouteObservation>> route;
   Samples<Accel> acceleration;
-  std::optional<int64_t> discarded_before;
+  std::optional<int64_t> discarded_before, live_before;
+  std::set<std::string> unbounded_previous_topics;
   std::optional<std::chrono::steady_clock::time_point> last_odometry_warning;
 
   bool route_uses_receipt_time() const {
@@ -335,13 +337,22 @@ struct SceneBuilder::Impl {
     try {
       auto [measured, value] = read();
       std::unique_lock lock(mutex);
-      const bool before_cutoff = !allow_before_cutoff && discarded_before &&
-                                 measured < *discarded_before;
+      const bool late_previous = !allow_before_cutoff && live_before &&
+                                 measured < *live_before &&
+                                 unbounded_previous_topics.count(topic);
+      const auto cutoff = late_previous ? discarded_before
+                                        : std::max(discarded_before, live_before);
+      const bool before_cutoff = !allow_before_cutoff && cutoff && measured < *cutoff;
       const bool non_increasing = measurement_order && config.monotonic &&
                                   !rows.empty() &&
                                   measured <= rows.back().measured;
       if (!before_cutoff && !non_increasing) {
-        rows.push_back({measured, received, std::move(value)});
+        // A delayed, newer measurement can replace the one row retained to
+        // the left of a live window. This also bounds memory at a paused anchor.
+        if (late_previous && !rows.empty())
+          rows.back() = {measured, received, std::move(value)};
+        else
+          rows.push_back({measured, received, std::move(value)});
         return true;
       }
       if (config.monotonic && topic == config.odometry.topic) {
@@ -350,7 +361,7 @@ struct SceneBuilder::Impl {
             now - *last_odometry_warning >= std::chrono::seconds(5)) {
           last_odometry_warning = now;
           const auto boundary =
-              before_cutoff ? *discarded_before : rows.back().measured;
+              before_cutoff ? *cutoff : rows.back().measured;
           lock.unlock();
           RCLCPP_WARN(
               rclcpp::get_logger("t4scene_generation"),
@@ -371,7 +382,18 @@ struct SceneBuilder::Impl {
     }
   }
 
-  explicit Impl(Config c) : config(std::move(c)) {}
+  explicit Impl(Config c) : config(std::move(c)) {
+    const auto remember = [&](const Input &input) {
+      if (input.rule.method == Method::Previous && !input.rule.limit_ns)
+        unbounded_previous_topics.insert(input.topic);
+    };
+    remember(config.odometry);
+    if (config.steering)
+      remember(*config.steering);
+    for (const auto &[name, input] : config.additional)
+      if (name != "route")
+        remember(input);
+  }
   T4Scene range(std::optional<int64_t> start, std::optional<int64_t> end,
                 SceneMetadata meta) const {
     if (config.window)
@@ -782,22 +804,39 @@ int64_t SceneBuilder::window_retention_ns() const {
   return grid_time(support_ns, config.history_steps, config.interval_ns);
 }
 void SceneBuilder::discard_before(int64_t cutoff) {
+  prune_before(cutoff, false);
+}
+void SceneBuilder::prune_window(int64_t anchor_ns) {
+  if (!impl_->config.monotonic)
+    throw std::invalid_argument("prune_window requires received_monotonic input");
+  prune_before(grid_time(anchor_ns, -1, window_retention_ns()), true);
+}
+void SceneBuilder::prune_before(int64_t cutoff, bool keep_previous) {
   std::lock_guard lock(impl_->mutex);
-  if (impl_->discarded_before && cutoff <= *impl_->discarded_before)
+  auto &watermark = keep_previous ? impl_->live_before : impl_->discarded_before;
+  if (watermark && cutoff <= *watermark)
     return;
-  impl_->discarded_before = cutoff;
-  auto drop = [&](auto &rows) {
+  watermark = cutoff;
+  auto drop = [&](auto &rows, const std::string &source = {}) {
+    if (keep_previous && impl_->unbounded_previous_topics.count(source)) {
+      const auto first = std::lower_bound(
+          rows.begin(), rows.end(), cutoff,
+          [](const auto &row, int64_t time) { return row.measured < time; });
+      if (first != rows.begin())
+        rows.erase(rows.begin(), std::prev(first));
+      return;
+    }
     rows.erase(
         std::remove_if(rows.begin(), rows.end(),
                        [&](const auto &s) { return s.measured < cutoff; }),
         rows.end());
   };
-  drop(impl_->motion);
-  drop(impl_->steering);
-  drop(impl_->indicator);
-  drop(impl_->annotations);
-  drop(impl_->traffic_lights);
-  drop(impl_->acceleration);
+  drop(impl_->motion, topic("odometry"));
+  drop(impl_->steering, topic("steering"));
+  drop(impl_->indicator, topic("indicator"));
+  drop(impl_->annotations, topic("annotations"));
+  drop(impl_->traffic_lights, topic("traffic_lights"));
+  drop(impl_->acceleration, topic("acceleration"));
   auto &routes = impl_->route;
   if (impl_->route_uses_receipt_time()) {
     std::shared_ptr<const RouteObservation> carry;
@@ -853,6 +892,7 @@ void SceneBuilder::reset() {
   impl_->acceleration.clear();
 
   impl_->discarded_before.reset();
+  impl_->live_before.reset();
 }
 std::vector<int64_t>
 SceneBuilder::window_anchors(std::optional<int64_t> interval_ns) const {

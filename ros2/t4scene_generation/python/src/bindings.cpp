@@ -91,5 +91,6 @@ PYBIND11_MODULE(_native, m) {
            py::call_guard<py::gil_scoped_release>())
       .def("topic", &SceneBuilder::topic)
       .def("reset", &SceneBuilder::reset)
-      .def("discard_before", &SceneBuilder::discard_before);
+      .def("discard_before", &SceneBuilder::discard_before)
+      .def("prune_window", &SceneBuilder::prune_window);
 }

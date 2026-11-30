@@ -47,6 +47,9 @@ class SceneBuilder:
     def discard_before(self, measurement_ns):
         self._builder.discard_before(measurement_ns)
 
+    def prune_window(self, anchor_ns):
+        self._builder.prune_window(anchor_ns)
+
     def window_anchors(self, interval_ns=None):
         return self._builder.window_anchors(interval_ns)
 
