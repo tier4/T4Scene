@@ -328,7 +328,9 @@ class InstalledGenerationTest(unittest.TestCase):
                     ros_type = type(msg).__module__.split(".")[0] + "/msg/" + type(msg).__name__
                     writer.create_topic(
                         rosbag2_py.TopicMetadata(
-                            name=topic, type=ros_type, serialization_format="cdr",
+                            name=topic,
+                            type=ros_type,
+                            serialization_format="cdr",
                             **TOPIC_METADATA_ID,
                         )
                     )
@@ -668,7 +670,9 @@ class InstalledGenerationTest(unittest.TestCase):
             topic = "/localization/kinematic_state"
             writer.create_topic(
                 rosbag2_py.TopicMetadata(
-                    name=topic, type="nav_msgs/msg/Odometry", serialization_format="cdr",
+                    name=topic,
+                    type="nav_msgs/msg/Odometry",
+                    serialization_format="cdr",
                     **TOPIC_METADATA_ID,
                 )
             )
@@ -707,7 +711,9 @@ class InstalledGenerationTest(unittest.TestCase):
             topic = "/localization/kinematic_state"
             writer.create_topic(
                 rosbag2_py.TopicMetadata(
-                    name=topic, type="nav_msgs/msg/Odometry", serialization_format="cdr",
+                    name=topic,
+                    type="nav_msgs/msg/Odometry",
+                    serialization_format="cdr",
                     **TOPIC_METADATA_ID,
                 )
             )
