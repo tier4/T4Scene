@@ -67,6 +67,9 @@ public:
   WindowWithRoute build_window_with_route(
       int64_t anchor_ns, SceneMetadata metadata,
       std::optional<int64_t> received_through_ns = std::nullopt) const;
+  // Use the recorded receipt of the exact odometry anchor to limit what is
+  // visible through the current row. Future rows use the full recording.
+  T4Scene build_recorded_window(int64_t anchor_ns, SceneMetadata metadata) const;
   T4Scene build_latest_window(SceneMetadata metadata) const;
   // An omitted bound uses the extent of the reference measurements.
   T4Scene build_range(SceneMetadata metadata,

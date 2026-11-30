@@ -70,6 +70,10 @@ PYBIND11_MODULE(_native, m) {
               std::optional<int64_t> through) {
              return snapshot(b.build_window(anchor, metadata(id), through));
            })
+      .def("recorded_window",
+           [](const SceneBuilder &b, int64_t anchor, const py::object &id) {
+             return snapshot(b.build_recorded_window(anchor, metadata(id)));
+           })
       .def("latest_window",
            [](const SceneBuilder &b, const py::object &id) {
              return snapshot(b.build_latest_window(metadata(id)));

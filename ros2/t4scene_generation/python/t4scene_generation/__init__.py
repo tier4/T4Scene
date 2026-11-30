@@ -33,6 +33,10 @@ class SceneBuilder:
     def build_window(self, anchor_ns, scene_id, *, received_through_ns=None):
         return _scene(self._builder.window(anchor_ns, scene_id, received_through_ns))
 
+    def build_recorded_window(self, anchor_ns, scene_id):
+        """Use the anchor's receipt cutoff for inputs and keep the recorded future."""
+        return _scene(self._builder.recorded_window(anchor_ns, scene_id))
+
     def build_latest_window(self, scene_id):
         return _scene(self._builder.latest_window(scene_id))
 

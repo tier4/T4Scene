@@ -214,6 +214,21 @@ void check_window_retention(const fs::path &configs, const fs::path &work) {
             std::vector<std::array<double, 3>>{{36, 0, 0}, {37, 0, 0}},
         "positions must match the timestamp order");
 
+  SceneBuilder recorded(configs / "window.yaml");
+  check(recorded.ingest(odom(37 * step, 37), 37 * step + 5),
+        "anchor odometry rejected");
+  check(recorded.ingest(steer(36 * step, 0.25), 37 * step + 4),
+        "visible steer rejected");
+  check(recorded.ingest(steer(37 * step, 0.5), 38 * step + 5),
+        "late steer rejected");
+  check(recorded.ingest(odom(38 * step, 38), 38 * step + 5),
+        "future odometry rejected");
+  const auto replay = recorded.build_recorded_window(37 * step, {"recorded"});
+  check(replay.ego->tire_steering_angles->at(replay.current_index) == 0.25,
+        "late steer leaked into a recorded decision");
+  check(replay.ego->poses_3d->at(16 * (replay.current_index + 1) + 3) == 38,
+        "future odometry must remain visible to recorded target rows");
+
   const auto path = work / "retention.yaml";
   std::ofstream(path) << R"(mode: window
 grid: {interval_ns: 100000000, history_steps: 2, future_steps: 5}
