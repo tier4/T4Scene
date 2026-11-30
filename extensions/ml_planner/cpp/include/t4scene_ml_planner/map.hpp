@@ -117,7 +117,7 @@ public:
   explicit LaneSegmentContext(
     const std::shared_ptr<const lanelet::LaneletMap> & lanelet_map_ptr);
 
-  /// Select segments from the preferred lane IDs in route order.
+  /// Select up to max_segments (nonnegative) from the preferred lane IDs in route order.
   std::vector<int64_t> select_route_segment_indices(
     const std::vector<lanelet::Id> & preferred_lane_ids, const Eigen::Matrix4d & transform_matrix,
     double center_x, double center_y, double center_yaw, int64_t max_segments) const;
@@ -126,7 +126,7 @@ public:
    * @brief Select lane segment indices based on distances and constraints.
    *
    * @param transform_matrix Map-to-ego transform; the range check and distances use the ego frame.
-   * @param max_segments Maximum number of segments to select.
+   * @param max_segments Nonnegative maximum number of segments to select.
    * @return Vector of lane segment indices.
    */
   std::vector<int64_t> select_lane_segment_indices(
@@ -137,7 +137,7 @@ public:
    *
    * @param transform_matrix Transformation matrix to apply to the points.
    * @param segment_indices Vector of segment indices to process.
-   * @param max_segments Maximum number of segments for output tensor.
+   * @param max_segments Nonnegative maximum number of segments for the output tensor.
    * @return Lane geometry, lane type, and speed limit tensors.
    */
   std::tuple<xt::xarray<float>, xt::xarray<float>, xt::xarray<float>>
@@ -154,7 +154,7 @@ public:
    *
    * @param transform_matrix Transformation matrix to apply to the points.
    * @param segment_indices Route segment indices, in route order.
-   * @param num_waypoints Number of waypoints.
+   * @param num_waypoints Nonnegative number of waypoints.
    * @param spacing_m Distance between two consecutive waypoints along the route [m].
    * @return Route waypoints with shape (num_waypoints, 4).
    */
@@ -195,7 +195,7 @@ private:
  * Waypoints beyond the end of the line stay all zero.
  *
  * @param line Points of the line in the ego frame, in route order.
- * @param num_waypoints Number of waypoints.
+ * @param num_waypoints Nonnegative number of waypoints.
  * @param spacing_m Distance between two consecutive waypoints along the line [m].
  * @return Route waypoints with shape (num_waypoints, 4).
  */
