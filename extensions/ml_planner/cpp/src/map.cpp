@@ -34,6 +34,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -45,6 +46,14 @@ namespace t4scene::ml_planner
 
 namespace
 {
+size_t checked_count(const int64_t count)
+{
+  if (count < 0) {
+    throw std::invalid_argument("ML-Planner map output counts must be nonnegative");
+  }
+  return static_cast<size_t>(count);
+}
+
 const std::map<std::string, LineType> LINE_TYPE_MAP = {
   {"crosswalk", LINE_TYPE_CROSSWALK},     {"curbstone", LINE_TYPE_CURBSTONE},
   {"guard_rail", LINE_TYPE_GUARD_RAIL},   {"line_thick", LINE_TYPE_LINE_THICK},
@@ -367,6 +376,9 @@ std::vector<Polyline> join_line_strings(
 
 LaneletMap convert_to_internal_lanelet_map(const lanelet::LaneletMapConstPtr lanelet_map_ptr)
 {
+  if (!lanelet_map_ptr) {
+    throw std::invalid_argument("ML-Planner requires a loaded Lanelet2 map");
+  }
   LaneletMap lanelet_map;
   lanelet_map.lane_segments.reserve(lanelet_map_ptr->laneletLayer.size());
   lanelet_map.intersection_areas.reserve(lanelet_map_ptr->polygonLayer.size());
@@ -539,6 +551,11 @@ std::vector<int64_t> LaneSegmentContext::select_route_segment_indices(
   const double center_x, const double center_y, const double center_yaw,
   const int64_t max_segments) const
 {
+  const auto limit = checked_count(max_segments);
+  if (limit == 0) {
+    return {};
+  }
+
   std::vector<int64_t> array_indices;
   for (const auto lanelet_id : preferred_lane_ids) {
     const auto itr = lanelet_id_to_array_index_.find(lanelet_id);
@@ -582,7 +599,7 @@ std::vector<int64_t> LaneSegmentContext::select_route_segment_indices(
     has_entered_valid_region = true;
 
     selected_indices.push_back(segment_idx);
-    if (selected_indices.size() >= static_cast<size_t>(max_segments)) {
+    if (selected_indices.size() >= limit) {
       break;
     }
   }
@@ -596,7 +613,7 @@ std::vector<std::pair<lanelet::Id, int64_t>> LaneSegmentContext::get_traffic_lig
   std::vector<std::pair<lanelet::Id, int64_t>> result;
   result.reserve(segment_indices.size());
   for (const int64_t segment_idx : segment_indices) {
-    const LaneSegment & segment = lanelet_map_.lane_segments[segment_idx];
+    const LaneSegment & segment = lanelet_map_.lane_segments.at(segment_idx);
     result.emplace_back(segment.traffic_light_id, segment.turn_direction);
   }
   return result;
@@ -605,6 +622,11 @@ std::vector<std::pair<lanelet::Id, int64_t>> LaneSegmentContext::get_traffic_lig
 std::vector<int64_t> LaneSegmentContext::select_lane_segment_indices(
   const Eigen::Matrix4d & transform_matrix, const int64_t max_segments) const
 {
+  const auto limit = checked_count(max_segments);
+  if (limit == 0) {
+    return {};
+  }
+
   struct ColWithDistance
   {
     int64_t index;           //!< Column index in the input matrix.
@@ -665,7 +687,7 @@ std::vector<int64_t> LaneSegmentContext::select_lane_segment_indices(
   std::vector<int64_t> selected_indices;
   for (const ColWithDistance & distance : distances) {
     selected_indices.push_back(distance.index);
-    if (selected_indices.size() >= static_cast<size_t>(max_segments)) {
+    if (selected_indices.size() >= limit) {
       break;
     }
   }
@@ -678,13 +700,12 @@ LaneSegmentContext::create_tensor_data_from_indices(
   const Eigen::Matrix4d & transform_matrix, const std::vector<int64_t> & segment_indices,
   const int64_t max_segments) const
 {
+  const auto count = checked_count(max_segments);
   xt::xarray<float> tensor_data = xt::zeros<float>(
-    {static_cast<size_t>(max_segments), static_cast<size_t>(POINTS_PER_SEGMENT),
-     static_cast<size_t>(SEGMENT_POINT_DIM)});
-  xt::xarray<float> speed_limit_tensor =
-    xt::zeros<float>({static_cast<size_t>(max_segments), size_t{1}});
+    {count, static_cast<size_t>(POINTS_PER_SEGMENT), static_cast<size_t>(SEGMENT_POINT_DIM)});
+  xt::xarray<float> speed_limit_tensor = xt::zeros<float>({count, size_t{1}});
   xt::xarray<float> lane_type_tensor =
-    xt::zeros<float>({static_cast<size_t>(max_segments), static_cast<size_t>(LANE_TYPE_DIM)});
+    xt::zeros<float>({count, static_cast<size_t>(LANE_TYPE_DIM)});
 
   auto convert_to_vector4d = [](const LanePoint & point) {
     return Eigen::Vector4d(point.x(), point.y(), point.z(), 1.0);
@@ -704,7 +725,7 @@ LaneSegmentContext::create_tensor_data_from_indices(
       break;
     }
 
-    const LaneSegment & lane_segment = lanelet_map_.lane_segments[segment_idx];
+    const LaneSegment & lane_segment = lanelet_map_.lane_segments.at(segment_idx);
 
     // Check if segment has valid data
     if (
@@ -760,7 +781,7 @@ xt::xarray<float> LaneSegmentContext::create_route_waypoint_tensor(
   std::vector<Eigen::Vector2d> line;
   line.reserve(segment_indices.size() * static_cast<size_t>(POINTS_PER_SEGMENT));
   for (const int64_t segment_idx : segment_indices) {
-    const LaneSegment & lane_segment = lanelet_map_.lane_segments[segment_idx];
+    const LaneSegment & lane_segment = lanelet_map_.lane_segments.at(segment_idx);
     if (
       lane_segment.centerline.size() != POINTS_PER_SEGMENT ||
       lane_segment.left_boundary.size() != POINTS_PER_SEGMENT ||
@@ -784,7 +805,7 @@ xt::xarray<float> sample_route_waypoints(
   constexpr double epsilon = 1e-9;
 
   xt::xarray<float> waypoints =
-    xt::zeros<float>({static_cast<size_t>(num_waypoints), static_cast<size_t>(POSE_DIM)});
+    xt::zeros<float>({checked_count(num_waypoints), static_cast<size_t>(POSE_DIM)});
   if (line.size() < 2) {
     return waypoints;
   }

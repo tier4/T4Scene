@@ -15,11 +15,43 @@
 #include "lanelet_test.hpp"
 
 #include "t4scene_ml_planner/dimensions.hpp"
+#include "t4scene_ml_planner/scene_input_builder.hpp"
 
-#include <vector>
+#include <stdexcept>
 
 namespace t4scene::ml_planner::test
 {
+
+TEST(MapContext, RejectsMissingGeometry)
+{
+  EXPECT_THROW(build_map_context(nullptr), std::invalid_argument);
+}
+
+TEST_F(LaneletTest, ZeroCapacityReturnsNoLaneOrRouteSegments)
+{
+  const auto context = build_map_context(lanelet_map_);
+  const auto identity = Eigen::Matrix4d::Identity();
+  EXPECT_TRUE(context->select_lane_segment_indices(identity, 0).empty());
+  EXPECT_TRUE(context->select_route_segment_indices({lanelet_.id()}, identity, 0, 0, 0, 0).empty());
+  const auto [lanes, types, limits] = context->create_tensor_data_from_indices(identity, {}, 0);
+  EXPECT_EQ(lanes.size(), 0U);
+  EXPECT_EQ(types.size(), 0U);
+  EXPECT_EQ(limits.size(), 0U);
+}
+
+TEST_F(LaneletTest, RejectsNegativeCountsAndUnknownSegmentIndices)
+{
+  const auto context = build_map_context(lanelet_map_);
+  const auto identity = Eigen::Matrix4d::Identity();
+  EXPECT_THROW(context->select_lane_segment_indices(identity, -1), std::invalid_argument);
+  EXPECT_THROW(
+    context->select_route_segment_indices({}, identity, 0, 0, 0, -1), std::invalid_argument);
+  EXPECT_THROW(context->create_tensor_data_from_indices(identity, {}, -1), std::invalid_argument);
+  EXPECT_THROW(context->create_route_waypoint_tensor(identity, {}, -1, 1.0), std::invalid_argument);
+  EXPECT_THROW(context->get_traffic_light_ids({-1}), std::out_of_range);
+  EXPECT_THROW(context->create_tensor_data_from_indices(identity, {1}, 1), std::out_of_range);
+  EXPECT_THROW(context->create_route_waypoint_tensor(identity, {1}, 1, 1.0), std::out_of_range);
+}
 
 TEST_F(LaneletTest, ConvertToLaneSegments)
 {
