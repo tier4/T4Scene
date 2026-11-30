@@ -106,7 +106,7 @@ private:
 };
 
 // Load a recording into a fresh builder using recorder timestamps.
-std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
-                                       const std::filesystem::path &config);
+std::unique_ptr<SceneBuilder>
+open_bag(const std::filesystem::path &bag, const std::filesystem::path &config);
 
 } // namespace t4scene::ros2::generation
