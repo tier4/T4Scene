@@ -471,6 +471,13 @@ struct SceneBuilder::Impl {
 };
 SceneBuilder::SceneBuilder(const std::filesystem::path &config)
     : impl_(std::make_unique<Impl>(load_config(config))) {}
+SceneBuilder::SceneBuilder(const std::filesystem::path &path,
+                           uint32_t future_steps)
+    : SceneBuilder(path) {
+  if (!impl_->config.window)
+    throw std::invalid_argument("future steps require a window profile");
+  impl_->config.future_steps = future_steps;
+}
 SceneBuilder::~SceneBuilder() = default;
 bool SceneBuilder::ingest(const nav_msgs::msg::Odometry &msg,
                           int64_t received) {
@@ -796,6 +803,46 @@ SceneBuilder::window_anchors(std::optional<int64_t> interval_ns) const {
       anchors.push_back(stamp);
   }
   return anchors;
+}
+std::vector<int64_t>
+SceneBuilder::observation_timestamps_ns(const std::string &component) const {
+  if (topic(component).empty())
+    return {};
+  std::lock_guard lock(impl_->mutex);
+  const auto times = [](const auto &rows, bool monotonic) {
+    const auto observations = eligible(rows, monotonic, Visibility::All, 0, {});
+    std::vector<int64_t> stamps;
+    stamps.reserve(observations.size());
+    for (const auto *row : observations)
+      stamps.push_back(row->measured);
+    return stamps;
+  };
+  const auto monotonic = impl_->config.monotonic;
+  if (component == "odometry")
+    return times(impl_->motion, monotonic);
+  if (component == "steering")
+    return times(impl_->steering, monotonic);
+  if (component == "indicator")
+    return times(impl_->indicator, monotonic);
+  if (component == "annotations")
+    return times(impl_->annotations, monotonic);
+  if (component == "traffic_lights")
+    return times(impl_->traffic_lights, monotonic);
+  if (component == "route")
+    return times(impl_->route, monotonic && !impl_->route_uses_receipt_time());
+  return times(impl_->acceleration, monotonic);
+}
+std::vector<std::array<double, 3>> SceneBuilder::odometry_positions() const {
+  std::lock_guard lock(impl_->mutex);
+  const auto observations =
+      eligible(impl_->motion, impl_->config.monotonic, Visibility::All, 0, {});
+  std::vector<std::array<double, 3>> positions;
+  positions.reserve(observations.size());
+  for (const auto *row : observations) {
+    const auto &position = row->value.position;
+    positions.push_back({position.x(), position.y(), position.z()});
+  }
+  return positions;
 }
 std::string SceneBuilder::topic(const std::string &component) const {
   if (component == "odometry")

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <autoware_perception_msgs/msg/tracked_objects.hpp>
 #include <autoware_perception_msgs/msg/traffic_light_group_array.hpp>
 #include <autoware_planning_msgs/msg/lanelet_route.hpp>
@@ -13,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <t4_scene/scene.hpp>
+#include <vector>
 
 namespace t4scene::ros2::generation {
 
@@ -25,6 +27,9 @@ struct WindowWithRoute {
 class SceneBuilder {
 public:
   explicit SceneBuilder(const std::filesystem::path &config);
+  // Reuse a window profile with a different future horizon, for example 0
+  // when making a live decision. The history and resampling rules stay fixed.
+  SceneBuilder(const std::filesystem::path &config, uint32_t future_steps);
   ~SceneBuilder();
 
   // Admit one message to its configured input. False means it was discarded.
@@ -76,6 +81,13 @@ public:
   // Match a regular sequence of requests to distinct preceding odometry stamps.
   std::vector<int64_t>
   window_anchors(std::optional<int64_t> interval_ns = {}) const;
+  // Accepted observations before resampling, in increasing timestamp order.
+  // For a receipt-ordered route, this returns the receipt timestamps.
+  std::vector<int64_t>
+  observation_timestamps_ns(const std::string &component) const;
+  // XYZ positions in the configured scene frame, aligned with odometry
+  // timestamps.
+  std::vector<std::array<double, 3>> odometry_positions() const;
   // Returns an empty string for an unconfigured input. An unknown component
   // name throws std::invalid_argument.
   std::string topic(const std::string &component) const;
@@ -86,7 +98,7 @@ private:
 };
 
 // Load a recording into a fresh builder using recorder timestamps.
-std::unique_ptr<SceneBuilder>
-open_bag(const std::filesystem::path &bag, const std::filesystem::path &config);
+std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
+                                       const std::filesystem::path &config);
 
 } // namespace t4scene::ros2::generation

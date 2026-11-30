@@ -80,6 +80,11 @@ PYBIND11_MODULE(_native, m) {
              return snapshot(b.build_range(metadata(id), start, end));
            })
       .def("window_anchors", &SceneBuilder::window_anchors)
+      .def("observation_timestamps_ns",
+           &SceneBuilder::observation_timestamps_ns,
+           py::call_guard<py::gil_scoped_release>())
+      .def("odometry_positions", &SceneBuilder::odometry_positions,
+           py::call_guard<py::gil_scoped_release>())
       .def("topic", &SceneBuilder::topic)
       .def("reset", &SceneBuilder::reset)
       .def("discard_before", &SceneBuilder::discard_before);

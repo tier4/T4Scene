@@ -200,6 +200,20 @@ void check_window_retention(const fs::path &configs, const fs::path &work) {
   check(SceneBuilder(configs / "online.yaml").window_retention_ns() == 46 * step,
         "online retention must include the 1 s tracked-object lookback");
 
+  SceneBuilder past_only(configs / "window.yaml", 0);
+  check(past_only.ingest(odom(37 * step, 37), 37 * step), "odometry rejected");
+  check(past_only.ingest(odom(36 * step, 36), 36 * step),
+        "out-of-order odometry rejected in sorted profile");
+  auto scene = past_only.build_window(37 * step, {"past-only"});
+  check(scene.timestamps_ns.size() == scene.current_index + 1,
+        "past-only window includes future frames");
+  check(past_only.observation_timestamps_ns("odometry") ==
+            std::vector<int64_t>{36 * step, 37 * step},
+        "wrong odometry observation timestamps");
+  check(past_only.odometry_positions() ==
+            std::vector<std::array<double, 3>>{{36, 0, 0}, {37, 0, 0}},
+        "positions must match the timestamp order");
+
   const auto path = work / "retention.yaml";
   std::ofstream(path) << R"(mode: window
 grid: {interval_ns: 100000000, history_steps: 2, future_steps: 5}

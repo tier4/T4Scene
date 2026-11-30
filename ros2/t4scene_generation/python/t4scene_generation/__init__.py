@@ -46,6 +46,14 @@ class SceneBuilder:
     def window_anchors(self, interval_ns=None):
         return self._builder.window_anchors(interval_ns)
 
+    def observation_timestamps_ns(self, component):
+        """Return the accepted timestamps before resampling."""
+        return self._builder.observation_timestamps_ns(component)
+
+    def odometry_positions(self):
+        """Return XYZ positions aligned with the accepted odometry timestamps."""
+        return self._builder.odometry_positions()
+
     def topic(self, component):
         return self._builder.topic(component)
 
