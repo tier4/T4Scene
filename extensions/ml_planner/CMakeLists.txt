@@ -4,7 +4,6 @@ project(t4scene_ml_planner LANGUAGES CXX)
 include(GNUInstallDirs)
 
 find_package(tl-expected CONFIG REQUIRED)
-find_package(Boost REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(xtensor REQUIRED)
 find_package(lanelet2_core REQUIRED)
@@ -25,7 +24,6 @@ target_include_directories(${PROJECT_NAME} PUBLIC
 )
 target_link_libraries(${PROJECT_NAME}
   PUBLIC Eigen3::Eigen lanelet2_core::lanelet2_core t4scene::data tl::expected xtensor
-  PRIVATE Boost::boost
 )
 
 install(DIRECTORY cpp/include/t4scene_ml_planner DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
