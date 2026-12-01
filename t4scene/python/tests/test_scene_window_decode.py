@@ -1,0 +1,117 @@
+"""Decoding a window of a stored Scene equals decoding all of it and slicing."""
+
+import numpy as np
+import pytest
+
+from t4scene import T4Scene
+from t4scene.data.camera import Camera, Cameras
+from t4scene.data.lidar import Lidar
+from t4scene.protobuf import t4_scene_pb2 as pb
+
+
+def stored(scene):
+    """The packed Scene with sensor rows, as a reader gets it from a file."""
+    rotation = np.array([[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
+    count = len(scene.timestamps_ns)
+    scene.cameras = [
+        None
+        if i == 2
+        else Cameras(
+            {
+                name: Camera(
+                    name,
+                    camera2ego_rotation=rotation,
+                    camera2ego_translation=np.array([1.0, side, 2.0]),
+                    intrinsics=np.diag([1000.0, 1000.0, 1.0]),
+                    distortion=np.zeros(5),
+                    timestamp_ns=i * 10 + 3,
+                )
+                for name, side in (("front", 0.0), ("left", 0.5))
+            }
+        )
+        for i in range(count)
+    ]
+    scene.lidar = [None if i == 1 else Lidar(timestamp_ns=i * 10 + 1) for i in range(count)]
+    scene.validate()
+    return pb.T4Scene.FromString(scene.to_proto().SerializeToString())
+
+
+def wire(scene):
+    return scene.to_proto().SerializeToString(deterministic=True)
+
+
+@pytest.mark.parametrize("rows", [(0, 5), (1, 4), (3, 4), (2, 5), (0, 3)])
+def test_window_equals_whole_decode_then_slice(rows, packed_scene):
+    message = stored(packed_scene)
+    current = rows[1] - 1
+    whole = T4Scene.from_proto(message)
+    whole.current_index = current
+    expected = whole.slice_time(*rows)
+    window = T4Scene.from_proto(message, rows=rows, current_index=current)
+    assert wire(window) == wire(expected)
+    assert window.current_index == expected.current_index
+    for group in ("boxes", "polygons"):
+        ids = getattr(window.annotations.values, group).track_ids
+        assert isinstance(ids, list)
+        assert ids == list(getattr(expected.annotations.values, group).track_ids)
+    assert [row is None for row in window.cameras] == [row is None for row in expected.cameras]
+    assert [row is None for row in window.lidar] == [row is None for row in expected.lidar]
+
+
+def test_window_keeps_the_stored_current_row_by_default(packed_scene):
+    message = stored(packed_scene)
+    window = T4Scene.from_proto(message, rows=(2, 5))
+    assert window.current_index == message.current_index - 2 == 1
+
+
+def test_window_decodes_no_sensor_row_outside_it(monkeypatch, packed_scene):
+    from t4scene.protobuf import blocks
+
+    message = stored(packed_scene)
+    decoded = []
+    read_camera = blocks._read_camera
+
+    def counting(value, calibrations):
+        decoded.append(value.timestamp_ns)
+        return read_camera(value, calibrations)
+
+    monkeypatch.setattr(blocks, "_read_camera", counting)
+    T4Scene.from_proto(message, rows=(3, 5))
+    assert decoded == [33, 33, 43, 43]
+
+
+def test_rows_share_one_decoded_calibration(packed_scene):
+    scene = T4Scene.from_proto(stored(packed_scene))
+    first, last = scene.cameras[0]["front"], scene.cameras[4]["front"]
+    assert first is not last and first.timestamp_ns != last.timestamp_ns
+    assert first.intrinsics is last.intrinsics
+    assert not first.intrinsics.flags.writeable
+    assert scene.cameras[0]["left"].camera2ego_translation[1] == 0.5
+
+
+@pytest.mark.parametrize(
+    ("rows", "current"), [((0, 3), None), ((4, 5), 3), ((0, 6), None), ((3, 3), None)]
+)
+def test_window_must_contain_the_current_row(rows, current, packed_scene):
+    with pytest.raises(ValueError):
+        T4Scene.from_proto(stored(packed_scene), rows=rows, current_index=current)
+
+
+def test_current_index_needs_a_window_and_model_data_needs_a_whole_decode(packed_scene):
+    message = stored(packed_scene)
+    with pytest.raises(ValueError, match="current_index requires rows"):
+        T4Scene.from_proto(message, current_index=1)
+    message.model_data.entries["key"].text = "value"
+    with pytest.raises(ValueError, match="model_data"):
+        T4Scene.from_proto(message, rows=(0, 5))
+
+
+def test_window_validation_covers_the_window_only(packed_scene):
+    packed_scene.goal_poses_3d[0] = np.nan
+    message = pb.T4Scene.FromString(packed_scene.to_proto(validate=False).SerializeToString())
+    with pytest.raises(ValueError):
+        T4Scene.from_proto(message)
+    T4Scene.from_proto(message, rows=(1, 5))
+    with pytest.raises(ValueError):
+        T4Scene.from_proto(message, rows=(0, 5))
+    T4Scene.from_proto(message, rows=(0, 5), validate=False)

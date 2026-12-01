@@ -12,6 +12,7 @@ from .blocks import (
     read_block,
     read_blocks,
     read_fields,
+    read_sensors,
     write_block,
     write_blocks,
 )
@@ -70,11 +71,24 @@ def to_proto(
 
 
 def from_proto(
-    message: pb.T4Scene, *, map_resources: MapResourceStore | None = None, validate: bool = True
+    message: pb.T4Scene,
+    *,
+    map_resources: MapResourceStore | None = None,
+    validate: bool = True,
+    rows: tuple[int, int] | None = None,
+    current_index: int | None = None,
 ) -> T4Scene:
     """Decode and validate the public Scene.
 
     ``validate=False`` skips Scene semantics. Wire structure checks remain enabled.
+
+    ``rows=(start, stop)`` decodes only that window. The result equals
+    ``from_proto(message).slice_time(start, stop)``, but camera, LiDAR and string
+    rows outside the window are never decoded, and only the window is validated.
+    ``current_index`` then replaces the message's current row, as an index into
+    the stored rows, before the window is cut; the window must contain it. A
+    message with ``model_data`` cannot be windowed here: decode it whole and
+    pass a callback to ``slice_time``.
 
     Unknown protobuf fields are not retained by the NumPy representation; this
     converter is not a forward-compatible relay for newer schema versions.
@@ -82,6 +96,11 @@ def from_proto(
     for name in ("scene_metadata", "timestamps_ns"):
         if not message.HasField(name):
             raise ValueError(f"missing required Scene field: {name}")
+    if rows is None and current_index is not None:
+        raise ValueError("current_index requires rows")
+    if rows is not None and message.HasField("model_data") and message.model_data.entries:
+        raise ValueError("a Scene with model_data cannot be decoded as a window")
+    window = rows is not None
     metadata = message.scene_metadata
     columns = read_fields(
         message,
@@ -104,22 +123,29 @@ def from_proto(
         for name in ("values", "available"):
             if not block.HasField(name):
                 raise ValueError(f"missing required annotations field: {name}")
-        annotations = read_block(block, AnnotationSequence)
+        annotations = read_block(block, AnnotationSequence, lazy_strings=window)
     scene = T4Scene(
         scene_metadata=SceneMetadata(
             scene_id=metadata.scene_id,
             recording_id=metadata.recording_id if metadata.HasField("recording_id") else None,
             tags=tuple(metadata.tags),
         ),
-        current_index=message.current_index,
+        current_index=message.current_index if current_index is None else current_index,
         model_data=model_data_from_proto(message.model_data)
         if message.HasField("model_data")
         else None,
         ego=read_block(message.ego, EgoSequence) if message.HasField("ego") else None,
         annotations=annotations,
-        **read_blocks(message, map_resources, timestamps_ns=columns["timestamps_ns"]),
+        **read_blocks(
+            message, map_resources, timestamps_ns=columns["timestamps_ns"], sensors=not window
+        ),
         **columns,
     )
+    if window:
+        start, stop = rows
+        scene = scene.slice_time(start, stop)
+        for name, values in read_sensors(message, start, stop).items():
+            setattr(scene, name, values)
     if validate:
         scene.validate()
     return scene

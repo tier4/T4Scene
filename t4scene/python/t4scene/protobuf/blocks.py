@@ -54,6 +54,35 @@ def _read_strings(message):
     return [row.value if row.HasField("value") else None for row in message.values]
 
 
+class _StringRows:
+    """A StringColumn whose rows are decoded when read.
+
+    A slice returns a list, as slicing the decoded column does, so cutting a
+    window out of a long column decodes only the rows of the window.
+    """
+
+    __slots__ = ("_rows",)
+
+    def __init__(self, message):
+        self._rows = message.values
+
+    def __len__(self):
+        return len(self._rows)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return _read_strings_rows(self._rows[index])
+        row = self._rows[index]
+        return row.value if row.HasField("value") else None
+
+    def __iter__(self):
+        return iter(_read_strings_rows(self._rows))
+
+
+def _read_strings_rows(rows):
+    return [row.value if row.HasField("value") else None for row in rows]
+
+
 def write_block(source, target, *, exclude=()):
     """Encode explicit schema fields, preserving optional collection rows."""
     target.SetInParent()
@@ -86,7 +115,11 @@ def write_block(source, target, *, exclude=()):
             raise ValueError(f"unsupported block: {kind}")
 
 
-def read_fields(message, *, exclude=()):
+def read_fields(message, *, exclude=(), lazy_strings=False):
+    """Decode the set fields of ``message``.
+
+    ``lazy_strings`` leaves string columns undecoded until their rows are read.
+    """
     values = {}
     for field, value in message.ListFields():
         if field.name in exclude:
@@ -98,7 +131,7 @@ def read_fields(message, *, exclude=()):
         if kind in NUMERIC_KINDS:
             decoded = read_numeric(message, field, value)
         elif kind == "StringColumn":
-            decoded = _read_strings(value)
+            decoded = _StringRows(value) if lazy_strings else _read_strings(value)
         elif kind in _BLOCK_TYPES:
             if kind in (
                 "BoxAnnotations",
@@ -106,15 +139,15 @@ def read_fields(message, *, exclude=()):
                 "PolygonAnnotations",
             ) and not value.HasField("positions"):
                 raise ValueError("annotations require positions")
-            decoded = read_block(value, _BLOCK_TYPES[kind])
+            decoded = read_block(value, _BLOCK_TYPES[kind], lazy_strings=lazy_strings)
         else:
             raise ValueError(f"unsupported block: {kind}")
         values[field.name] = decoded
     return values
 
 
-def read_block(message, cls):
-    return cls(**read_fields(message))
+def read_block(message, cls, *, lazy_strings=False):
+    return cls(**read_fields(message, lazy_strings=lazy_strings))
 
 
 def write_blocks(scene, message, map_resources):
@@ -149,7 +182,8 @@ def write_blocks(scene, message, map_resources):
                 write_block(lidar, row.value)
 
 
-def read_blocks(message, map_resources, *, timestamps_ns):
+def read_blocks(message, map_resources, *, timestamps_ns, sensors=True):
+    """Decode the map, routes and signals, and the sensor rows unless ``sensors`` is false."""
     result = {}
     if message.HasField("map"):
         result["map"] = (
@@ -164,17 +198,53 @@ def read_blocks(message, map_resources, *, timestamps_ns):
             if not message.traffic_lights.HasField(name):
                 raise ValueError(f"traffic light sequence requires {name}")
         result["traffic_lights"] = read_block(message.traffic_lights, TrafficLightSequence)
+    if sensors:
+        result.update(read_sensors(message))
+    return result
+
+
+_CALIBRATION = ("camera2ego_rotation", "camera2ego_translation", "intrinsics", "distortion")
+
+
+def _read_camera(value, calibrations):
+    """Decode one camera, sharing the arrays of a calibration seen before.
+
+    A camera without an image differs between rows only in its time, and its
+    decoded arrays are read-only, so one decoded calibration serves every row.
+    """
+    present = tuple(field.name for field, _ in value.ListFields())
+    if "image" in present or "annotations" in present:
+        # A required constructor argument can still have proto3's default
+        # value; ListFields() omits an empty name.
+        return Camera(name=value.name, **read_fields(value, exclude=("name",)))
+    key = (
+        value.name,
+        present,
+        *(getattr(value, name).SerializeToString(deterministic=True) for name in _CALIBRATION),
+    )
+    shared = calibrations.get(key)
+    if shared is None:
+        shared = calibrations[key] = read_fields(value, exclude=("name", "timestamp_ns"))
+    return Camera(
+        name=value.name,
+        timestamp_ns=value.timestamp_ns if "timestamp_ns" in present else None,
+        **shared,
+    )
+
+
+def read_sensors(message, start=0, stop=None):
+    """Decode the camera and LiDAR rows in ``[start, stop)``; no other row is touched."""
+    result = {}
     if message.HasField("cameras"):
+        calibrations = {}
         registers = []
-        for row in message.cameras.rows:
+        for row in message.cameras.rows[start:stop]:
             if not row.HasField("value"):
                 registers.append(None)
                 continue
             register = {}
             for value in row.value.cameras:
-                # A required constructor argument can still have proto3's default
-                # value; ListFields() omits an empty name.
-                camera = Camera(name=value.name, **read_fields(value, exclude=("name",)))
+                camera = _read_camera(value, calibrations)
                 if camera.name in register:
                     raise ValueError("duplicate camera name")
                 register[camera.name] = camera
@@ -183,6 +253,6 @@ def read_blocks(message, map_resources, *, timestamps_ns):
     if message.HasField("lidar"):
         result["lidar"] = [
             read_block(row.value, Lidar) if row.HasField("value") else None
-            for row in message.lidar.rows
+            for row in message.lidar.rows[start:stop]
         ]
     return result

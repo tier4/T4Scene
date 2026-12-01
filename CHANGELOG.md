@@ -5,6 +5,10 @@ compatibility.
 
 ## Unreleased
 
+- `T4Scene.from_proto(message, rows=(start, stop))` decodes one window of a
+  stored Scene without decoding or validating its other rows. Decoding also
+  shares the arrays of a camera calibration that repeats across rows. See
+  [reading a Scene back](t4scene/python/README.md#save-a-scene-and-read-it-back).
 - ROS2 generation presets select routes by receipt time, so a re-published
   route can become active again even when its header stamp is unchanged.
   For recordings with different receipt and odometry clocks, see

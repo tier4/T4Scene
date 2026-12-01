@@ -129,6 +129,20 @@ restored = T4Scene.from_proto(t4_scene_pb2.T4Scene.FromString(path.read_bytes())
 print(restored.scene_metadata.scene_id)  # drive-01
 ```
 
+To read a window of a long stored Scene, pass its rows to `from_proto`:
+
+```python
+message = t4_scene_pb2.T4Scene.FromString(path.read_bytes())
+window = T4Scene.from_proto(message, rows=(120, 231), current_index=150)
+```
+
+The result equals decoding the whole Scene, setting `current_index` and calling
+`slice_time(120, 231)`. Camera, LiDAR and track-ID rows outside the window are
+not decoded, and only the window is validated, so the cost follows the window
+instead of the file. `current_index` is an index into the stored rows and
+defaults to the stored one. A Scene with `model_data` must be decoded whole.
+See the [window examples](tests/test_scene_window_decode.py).
+
 Serialization takes a CPU snapshot of tensor data. If your Scene has loaded
 map geometry, export the map once and use the resource store when encoding
 each Scene. See [working with maps](maps.md#exchange-a-map-once).
