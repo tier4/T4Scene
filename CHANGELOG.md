@@ -12,6 +12,12 @@ compatibility.
   for the measurement-time option.
 - The online, training, and range presets hold tracked-object batches for
   up to 1 s instead of 200 ms.
+- `received_monotonic` no longer rejects traffic-light messages with an older
+  or repeated stamp. Several recognizers can publish the topic, and the
+  online preset dropped the messages of all but the latest one.
+- Traffic lights support `previous_per_group`, and the three presets use it.
+  A row holds every group's latest observation within the limit. `previous`
+  kept one message and lost the groups of every other publisher.
 - A C++ node can get the selected ROS route with its Scene and size its
   history buffer from the generation profile. See the
   [online C++ guide](ros2/t4scene_generation/cpp/README.md#build-an-online-planning-window).

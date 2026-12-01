@@ -53,7 +53,8 @@ using GridSupport = std::pair<int64_t, int64_t>;
 template <class T>
 View<T> eligible(const Samples<T> &rows, bool monotonic, Visibility visibility,
                  int64_t anchor, std::optional<int64_t> received_through,
-                 std::optional<GridSupport> support = {}) {
+                 std::optional<GridSupport> support = {},
+                 bool one_per_stamp = true) {
   const auto visible = [&](const Sample<T> &r) {
     return (!received_through || r.received <= *received_through) &&
            (visibility == Visibility::All ||
@@ -105,6 +106,8 @@ View<T> eligible(const Samples<T> &rows, bool monotonic, Visibility visibility,
                        return std::tie(a->measured, a->received) <
                               std::tie(b->measured, b->received);
                      });
+    if (!one_per_stamp)
+      return selected;
     // Keep the last eligible arrival at each duplicate stamp.
     auto end = std::unique(selected.rbegin(), selected.rend(),
                            [](const auto &a, const auto &b) {
@@ -261,11 +264,12 @@ const Msg *pack_selected(T4Scene &scene,
                          const Samples<std::shared_ptr<const Msg>> &rows,
                          const Input &input, const Config &config,
                          int64_t anchor, std::optional<int64_t> through,
-                         bool unrestricted_future) {
+                         bool unrestricted_future,
+                         bool measurement_order = true) {
   // Receipt-ordered route samples use their receipt time as the selection key.
   const bool by_receipt = input.rule.method == Method::LatestReceived;
   const auto visibility = by_receipt ? Visibility::All : config.visibility;
-  const bool monotonic = !by_receipt && config.monotonic;
+  const bool monotonic = measurement_order && !by_receipt && config.monotonic;
   const bool split = (visibility != Visibility::All || unrestricted_future) &&
                      scene.current_index + 1 < scene.size();
   const auto end = scene.timestamps_ns.at(scene.size() - 1);
@@ -295,6 +299,46 @@ const Msg *pack_selected(T4Scene &scene,
   }
   pack(scene, selected);
   return selected.at(scene.current_index);
+}
+using Lights = autoware_perception_msgs::msg::TrafficLightGroupArray;
+// A message is a partial update: several recognizers can publish the topic,
+// each with its own groups. previous_per_group therefore hands every message
+// within the limit to pack(), newest first, which keeps each group's latest.
+// Messages with one stamp all stay, the later arrival first.
+void pack_lights(T4Scene &scene,
+                 const Samples<std::shared_ptr<const Lights>> &rows,
+                 const Input &input, const Config &config, int64_t anchor,
+                 std::optional<int64_t> through, bool unrestricted_future) {
+  if (input.rule.method != Method::PreviousPerGroup) {
+    pack_selected(scene, rows, input, config, anchor, through,
+                  unrestricted_future, false);
+    return;
+  }
+  const auto past =
+      eligible(rows, false, config.visibility, anchor, through, {}, false);
+  const bool split =
+      (config.visibility != Visibility::All || unrestricted_future) &&
+      scene.current_index + 1 < scene.size();
+  const auto future =
+      split ? eligible(rows, false, Visibility::All, anchor,
+                       unrestricted_future ? std::nullopt : through, {}, false)
+            : View<std::shared_ptr<const Lights>>{};
+  std::vector<std::vector<const Lights *>> selected(scene.size());
+  for (size_t i = 0; i < scene.size(); ++i) {
+    const auto &view = split && i > scene.current_index ? future : past;
+    const auto time = scene.timestamps_ns.at(i);
+    auto it = std::upper_bound(
+        view.begin(), view.end(), time,
+        [](int64_t t, const auto &s) { return t < s->measured; });
+    while (it != view.begin()) {
+      --it;
+      if (input.rule.limit_ns &&
+          distance((*it)->measured, time) > uint64_t(*input.rule.limit_ns))
+        break;
+      selected[i].push_back((*it)->value.get());
+    }
+  }
+  pack(scene, selected);
 }
 } // namespace
 struct SceneBuilder::Impl {
@@ -328,10 +372,17 @@ struct SceneBuilder::Impl {
            !input->second.rule.limit_ns;
   }
 
+  bool lights_are_persistent_per_group() const {
+    const auto input = config.additional.find("traffic_lights");
+    return input != config.additional.end() &&
+           input->second.rule.method == Method::PreviousPerGroup &&
+           !input->second.rule.limit_ns;
+  }
+
   template <class T, class Read>
   bool admit(Samples<T> &rows, const std::string &topic, int64_t received,
              Read read, bool allow_before_cutoff = false,
-             bool measurement_order = true) {
+             bool measurement_order = true, bool ignore_live_cutoff = false) {
     if (topic.empty())
       return false;
     try {
@@ -340,8 +391,9 @@ struct SceneBuilder::Impl {
       const bool late_previous = !allow_before_cutoff && live_before &&
                                  measured < *live_before &&
                                  unbounded_previous_topics.count(topic);
-      const auto cutoff = late_previous ? discarded_before
-                                        : std::max(discarded_before, live_before);
+      const auto cutoff = late_previous || ignore_live_cutoff
+                              ? discarded_before
+                              : std::max(discarded_before, live_before);
       const bool before_cutoff = !allow_before_cutoff && cutoff && measured < *cutoff;
       const bool non_increasing = measurement_order && config.monotonic &&
                                   !rows.empty() &&
@@ -349,7 +401,16 @@ struct SceneBuilder::Impl {
       if (!before_cutoff && !non_increasing) {
         // A delayed, newer measurement can replace the one row retained to
         // the left of a live window. This also bounds memory at a paused anchor.
-        if (late_previous && !rows.empty())
+        if (late_previous && !measurement_order) {
+          // Pruning keeps the predecessor of an unordered stream at the front.
+          if (rows.empty() || rows.front().measured >= *live_before)
+            rows.insert(rows.begin(), {measured, received, std::move(value)});
+          else if (std::tie(measured, received) <
+                   std::tie(rows.front().measured, rows.front().received))
+            return false;
+          else
+            rows.front() = {measured, received, std::move(value)};
+        } else if (late_previous && !rows.empty())
           rows.back() = {measured, received, std::move(value)};
         else
           rows.push_back({measured, received, std::move(value)});
@@ -506,8 +567,8 @@ struct SceneBuilder::Impl {
                     received_through, unrestricted_future);
     if (auto it = config.additional.find("traffic_lights");
         it != config.additional.end())
-      pack_selected(scene, traffic_lights, it->second, config, anchor,
-                    received_through, unrestricted_future);
+      pack_lights(scene, traffic_lights, it->second, config, anchor,
+                  received_through, unrestricted_future);
     if (auto it = config.additional.find("route");
         it != config.additional.end()) {
       const auto *selected = pack_selected(scene, route, it->second, config,
@@ -629,15 +690,19 @@ T4Scene SceneBuilder::convert(
 bool SceneBuilder::ingest(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &msg,
     int64_t received) {
+  // Several recognizers can publish this topic, so stamps interleave. Keep
+  // every message in every timestamp order and sort at selection.
   return impl_->admit(
-      impl_->traffic_lights, topic("traffic_lights"), received, [&] {
+      impl_->traffic_lights, topic("traffic_lights"), received,
+      [&] {
         check_observation(msg);
         return std::pair{
             measurement_time(msg.stamp),
             std::make_shared<
                 const autoware_perception_msgs::msg::TrafficLightGroupArray>(
                 msg)};
-      });
+      },
+      false, false, impl_->lights_are_persistent_per_group());
 }
 T4Scene SceneBuilder::convert(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &msg) const {
@@ -817,17 +882,32 @@ void SceneBuilder::prune_before(int64_t cutoff, bool keep_previous) {
   if (watermark && cutoff <= *watermark)
     return;
   watermark = cutoff;
-  auto drop = [&](auto &rows, const std::string &source = {}) {
+  auto drop = [&](auto &rows, const std::string &source = {},
+                  bool measurement_order = true) {
+    auto first_to_drop = rows.begin();
     if (keep_previous && impl_->unbounded_previous_topics.count(source)) {
-      const auto first = std::lower_bound(
-          rows.begin(), rows.end(), cutoff,
-          [](const auto &row, int64_t time) { return row.measured < time; });
-      if (first != rows.begin())
-        rows.erase(rows.begin(), std::prev(first));
-      return;
+      if (measurement_order) {
+        const auto first = std::lower_bound(
+            rows.begin(), rows.end(), cutoff,
+            [](const auto &row, int64_t time) { return row.measured < time; });
+        if (first != rows.begin())
+          rows.erase(rows.begin(), std::prev(first));
+        return;
+      }
+      auto predecessor = rows.end();
+      for (auto it = rows.begin(); it != rows.end(); ++it)
+        if (it->measured < cutoff &&
+            (predecessor == rows.end() ||
+             std::tie(predecessor->measured, predecessor->received) <=
+                 std::tie(it->measured, it->received)))
+          predecessor = it;
+      if (predecessor != rows.end()) {
+        std::rotate(rows.begin(), predecessor, std::next(predecessor));
+        ++first_to_drop;
+      }
     }
     rows.erase(
-        std::remove_if(rows.begin(), rows.end(),
+        std::remove_if(first_to_drop, rows.end(),
                        [&](const auto &s) { return s.measured < cutoff; }),
         rows.end());
   };
@@ -835,7 +915,8 @@ void SceneBuilder::prune_before(int64_t cutoff, bool keep_previous) {
   drop(impl_->steering, topic("steering"));
   drop(impl_->indicator, topic("indicator"));
   drop(impl_->annotations, topic("annotations"));
-  drop(impl_->traffic_lights, topic("traffic_lights"));
+  if (!keep_previous || !impl_->lights_are_persistent_per_group())
+    drop(impl_->traffic_lights, topic("traffic_lights"), false);
   drop(impl_->acceleration, topic("acceleration"));
   auto &routes = impl_->route;
   if (impl_->route_uses_receipt_time()) {
@@ -945,7 +1026,7 @@ SceneBuilder::observation_timestamps_ns(const std::string &component) const {
   if (component == "annotations")
     return times(impl_->annotations, monotonic);
   if (component == "traffic_lights")
-    return times(impl_->traffic_lights, monotonic);
+    return times(impl_->traffic_lights, false);
   if (component == "route")
     return times(impl_->route, monotonic && !impl_->route_uses_receipt_time());
   return times(impl_->acceleration, monotonic);

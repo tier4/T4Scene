@@ -85,11 +85,11 @@ auto scene = builder.build_window(
 ```
 
 `ingest()` returns `true` for an accepted message. The online preset rejects
-older or duplicate measurement stamps for periodic inputs. Each build
-returns an independent Scene. If your planner also needs the original ROS
-route, use `build_window_with_route()` with the same arguments. Its result
-contains `scene` and `active_route`, the source ROS message for the current
-row. `active_route` is null if no route was selected.
+older or duplicate measurement stamps for periodic inputs except traffic
+lights. Each build returns an independent Scene. If your planner also needs
+the original ROS route, use `build_window_with_route()` with the same
+arguments. Its result contains `scene` and `active_route`, the source ROS
+message for the current row. `active_route` is null if no route was selected.
 
 ### Keep enough history
 
@@ -97,9 +97,10 @@ row. `active_route` is null if no route was selected.
 sampling lookback. At 100 ms per step, the online preset needs 3.6 s of
 history plus 1 s for tracked objects. For forward decisions on monotonic
 streams, `prune_window(anchor_ns)` keeps that interval and one earlier
-measurement for each unbounded `previous` rule. A delayed predecessor can
-replace that measurement until the stream advances into the retained interval.
-Use a decision receipt cutoff that includes the inputs already polled.
+measurement for each unbounded `previous` rule. A newer eligible measurement
+before the interval may replace that predecessor. Use pruning only when the
+effective receipt cutoff includes the inputs already polled. Unbounded
+`previous_per_group` keeps the traffic-light history until explicitly discarded.
 For an explicit measurement watermark, call `discard_before(cutoff_ns)`.
 A persistent route carries across the cutoff.
 

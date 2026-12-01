@@ -75,7 +75,7 @@ class InstalledGenerationTest(unittest.TestCase):
             (CONFIGS / "online.yaml")
             .read_text()
             .replace(
-                "traffic_lights: {method: previous, max_age_ns: 200000000}",
+                "traffic_lights: {method: previous_per_group, max_age_ns: 200000000}",
                 "traffic_lights: {method: previous}",
             )
         )
@@ -89,22 +89,50 @@ class InstalledGenerationTest(unittest.TestCase):
             msg.stamp.sec, msg.stamp.nanosec = divmod(stamp * STEP, 10**9)
             return builder.ingest(msg, received * STEP)
 
-        self.assertTrue(ingest_light(9, 9))
+        self.assertTrue(ingest_light(65, 65))
         self.assertTrue(ingest_light(10, 10))
+        self.assertTrue(ingest_light(9, 9))
         self.assertTrue(builder.ingest(odometry(70), 70 * STEP))
         builder.prune_window(70 * STEP)
-        self.assertEqual(builder.observation_timestamps_ns("traffic_lights"), [10 * STEP])
-        self.assertEqual(
-            builder.build_window(70 * STEP, "silent").current_frame.traffic_lights.timestamp_ns,
-            10 * STEP,
-        )
+        stamps = builder.observation_timestamps_ns
+        self.assertEqual(stamps("traffic_lights"), [10 * STEP, 65 * STEP])
         self.assertTrue(ingest_light(11, 71))
         self.assertFalse(ingest_light(10, 72))
-        self.assertEqual(builder.observation_timestamps_ns("traffic_lights"), [11 * STEP])
+        self.assertEqual(stamps("traffic_lights"), [11 * STEP, 65 * STEP])
+        scene = builder.build_window(70 * STEP, "silent")
+        self.assertEqual(scene.frame_at(0).traffic_lights.timestamp_ns, 11 * STEP)
+        self.assertEqual(scene.current_frame.traffic_lights.timestamp_ns, 65 * STEP)
         self.assertFalse(builder.ingest(odometry(10), 72 * STEP))
         builder.discard_before(24 * STEP)
-        self.assertEqual(builder.observation_timestamps_ns("traffic_lights"), [])
+        self.assertEqual(stamps("traffic_lights"), [65 * STEP])
         self.assertFalse(ingest_light(12, 73))
+
+    def test_recorded_window_traffic_lights_use_later_arrivals_only_in_future(self):
+        template = (
+            (CONFIGS / "online.yaml").read_text().replace("future_steps: 0", "future_steps: 1")
+        )
+        for method, current, future in (
+            ("previous", [1], [4]),
+            ("previous_per_group", [1, 2], [4, 1, 3, 2]),
+        ):
+            with self.subTest(method=method), TemporaryDirectory() as directory:
+                path = Path(directory) / "window.yaml"
+                path.write_text(template.replace("method: previous_per_group", f"method: {method}"))
+                builder = SceneBuilder(path)
+                self.assertTrue(builder.ingest(odometry(40), 40 * STEP))
+                self.assertTrue(builder.ingest(odometry(41), 41 * STEP))
+                for stamp, received, group in ((39, 39, 2), (40, 40, 1), (39, 41, 3), (41, 42, 4)):
+                    msg = TrafficLightGroupArray(
+                        traffic_light_groups=[TrafficLightGroup(traffic_light_group_id=group)]
+                    )
+                    msg.stamp.sec, msg.stamp.nanosec = divmod(stamp * STEP, 10**9)
+                    self.assertTrue(builder.ingest(msg, received * STEP))
+                scene = builder.build_recorded_window(40 * STEP, "recorded")
+                self.assertEqual(scene.current_frame.traffic_lights.group_ids.tolist(), current)
+                self.assertEqual(
+                    scene.frame_at(scene.current_index + 1).traffic_lights.group_ids.tolist(),
+                    future,
+                )
 
     def test_native_binding_checks_cdr_header_length(self):
         builder = _native.Builder(CONFIGS / "online.yaml")
@@ -399,6 +427,142 @@ class InstalledGenerationTest(unittest.TestCase):
         for row in range(3):
             self.assertAlmostEqual(float(scene.ego.accelerations_3d[row, 1]), 2.0)
         self.assertTrue(scene.ego.accelerations_3d.mask[3:].all())
+
+    def test_interleaved_traffic_light_stamps_are_kept_in_every_preset(self):
+        def lights(group, stamp_ns):
+            element = TrafficLightElement(color=3, shape=1, status=2, confidence=0.75)
+            msg = TrafficLightGroupArray(
+                traffic_light_groups=[
+                    TrafficLightGroup(traffic_light_group_id=group, elements=[element])
+                ]
+            )
+            msg.stamp.sec, msg.stamp.nanosec = divmod(stamp_ns, 10**9)
+            return msg
+
+        anchor = 40 * STEP
+        for preset in ("online.yaml", "window.yaml", "range.yaml"):
+            with self.subTest(preset=preset):
+                builder = SceneBuilder(CONFIGS / preset)
+                for i in range(125):
+                    self.assertTrue(builder.ingest(odometry(i), i * STEP))
+                # Two publishers: the later arrivals carry older stamps.
+                self.assertTrue(builder.ingest(lights(1, anchor), anchor))
+                self.assertTrue(builder.ingest(lights(2, anchor - STEP // 2), anchor + 1))
+                self.assertTrue(builder.ingest(lights(3, anchor - STEP), anchor + 2))
+                scene = (
+                    builder.build_range("sample")
+                    if preset == "range.yaml"
+                    else builder.build_window(anchor, "sample")
+                )
+                times = scene.timestamps_ns.tolist()
+                groups = [
+                    scene.frame_at(times.index(row)).traffic_lights.group_ids.tolist()
+                    for row in (anchor - STEP, anchor)
+                ]
+                # Each preset keeps every group's latest message within 200 ms.
+                self.assertEqual(groups, [[3], [1, 2, 3]])
+
+    def test_traffic_lights_per_group(self):
+        def lights(stamp_ns, *groups):
+            msg = TrafficLightGroupArray(
+                traffic_light_groups=[
+                    TrafficLightGroup(
+                        traffic_light_group_id=group,
+                        elements=[TrafficLightElement(color=color, shape=1, status=2)],
+                    )
+                    for group, color in groups
+                ]
+            )
+            msg.stamp.sec, msg.stamp.nanosec = divmod(stamp_ns, 10**9)
+            return msg
+
+        template = (CONFIGS / "range.yaml").read_text()
+        per_group = "traffic_lights: {method: previous_per_group, max_age_ns: 200000000}"
+        messages = [
+            # Publisher A lists groups 1 and 2, publisher B only group 1.
+            lights(10 * STEP - 50_000_000, (1, 3), (2, 1)),
+            lights(10 * STEP, (1, 0)),  # B: group 1 turns unknown
+            lights(13 * STEP, (2, 3)),
+            lights(20 * STEP),  # observed, no groups
+        ]
+        with TemporaryDirectory() as directory:
+            config = Path(directory) / "custom.yaml"
+            scenes = {}
+            for method in ("previous_per_group", "previous"):
+                config.write_text(
+                    template.replace(per_group, per_group.replace("previous_per_group", method))
+                )
+                builder = SceneBuilder(config)
+                for i in range(25):
+                    self.assertTrue(builder.ingest(odometry(i), i * STEP))
+                for msg in messages:
+                    self.assertTrue(builder.ingest(msg, 0))
+                scenes[method] = builder.build_range("sample")
+            # Two publishers can stamp their messages alike: disjoint groups all stay,
+            # and a repeated group comes from the later arrival.
+            config.write_text(template)
+            builder = SceneBuilder(config)
+            for i in range(25):
+                self.assertTrue(builder.ingest(odometry(i), i * STEP))
+            for msg in (
+                lights(10 * STEP, (1, 3), (2, 1)),
+                lights(10 * STEP, (3, 2), (1, 0)),
+            ):
+                self.assertTrue(builder.ingest(msg, 0))
+            same_stamp = builder.build_range("sample")
+            for invalid in (
+                *(
+                    template.replace(
+                        f"{key}: {{method: {method},", f"{key}: {{method: previous_per_group,"
+                    )
+                    for key, method in (
+                        ("indicator", "previous"),
+                        ("odometry", "interpolate_or_hold_previous"),
+                        ("steering", "interpolate_or_hold_previous"),
+                    )
+                ),
+                template.replace(
+                    "    method: interpolate_or_hold_previous\n",
+                    "    method: previous_per_group\n",
+                ),
+                template.replace(
+                    per_group,
+                    "traffic_lights: {method: previous_per_group, max_delta_ns: 200000000}",
+                ),
+            ):
+                self.assertNotEqual(invalid, template)
+                config.write_text(invalid)
+                with self.assertRaises(ValueError):
+                    SceneBuilder(config)
+
+        def row(scene, index):
+            value = scene.frame_at(index).traffic_lights
+            if value is None:
+                return None
+            return (
+                value.timestamp_ns,
+                value.group_ids.tolist(),
+                value.element_colors.tolist(),
+                value.element_timestamps_ns.tolist(),
+            )
+
+        scene = scenes["previous_per_group"]
+        early = 10 * STEP - 50_000_000
+        self.assertIsNone(row(scene, 9))
+        # Group 1 comes from B's newer message, unknown included; group 2 from A's.
+        self.assertEqual(row(scene, 10), (10 * STEP, [1, 2], [0, 1], [10 * STEP, early]))
+        self.assertEqual(row(scene, 11), (10 * STEP, [1, 2], [0, 1], [10 * STEP, early]))
+        # A's message is now older than the limit.
+        self.assertEqual(row(scene, 12), (10 * STEP, [1], [0], [10 * STEP]))
+        self.assertEqual(row(scene, 13), (13 * STEP, [2], [3], [13 * STEP]))
+        self.assertIsNone(row(scene, 16))
+        empty = scene.frame_at(20).traffic_lights
+        self.assertEqual((empty.timestamp_ns, len(empty.group_ids)), (20 * STEP, 0))
+        scene.validate()
+        self.assertEqual(row(same_stamp, 10), (10 * STEP, [3, 1, 2], [2, 0, 1], [10 * STEP] * 3))
+        same_stamp.validate()
+        # previous keeps one message, so group 2 is lost at row 10.
+        self.assertEqual(row(scenes["previous"], 10), (10 * STEP, [1], [0], [10 * STEP]))
 
     def test_tracking_freshness_is_one_second_in_every_preset(self):
         for preset in ("online.yaml", "window.yaml", "range.yaml"):
