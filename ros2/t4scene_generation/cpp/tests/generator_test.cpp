@@ -200,29 +200,27 @@ void check_window_retention(const fs::path &configs, const fs::path &work) {
   check(SceneBuilder(configs / "online.yaml").window_retention_ns() == 46 * step,
         "online retention must include the 1 s tracked-object lookback");
 
-  SceneBuilder past_only(configs / "window.yaml", 0);
-  check(past_only.ingest(odom(37 * step, 37), 37 * step), "odometry rejected");
-  check(past_only.ingest(odom(36 * step, 36), 36 * step),
-        "out-of-order odometry rejected in sorted profile");
-  auto scene = past_only.build_window(37 * step, {"past-only"});
-  check(scene.timestamps_ns.size() == scene.current_index + 1,
-        "past-only window includes future frames");
-  check(past_only.observation_timestamps_ns("odometry") ==
-            std::vector<int64_t>{36 * step, 37 * step},
-        "wrong odometry observation timestamps");
-  check(past_only.odometry_positions() ==
-            std::vector<std::array<double, 3>>{{36, 0, 0}, {37, 0, 0}},
-        "positions must match the timestamp order");
-
   SceneBuilder recorded(configs / "window.yaml");
   check(recorded.ingest(odom(37 * step, 37), 37 * step + 5),
         "anchor odometry rejected");
-  check(recorded.ingest(steer(36 * step, 0.25), 37 * step + 4),
+  check(recorded.ingest(odom(37 * step, 37.5), 37 * step + 7),
+        "duplicate odometry rejected in sorted profile");
+  check(recorded.ingest(odom(37 * step, 37.25), 37 * step + 6),
+        "out-of-order receipt rejected in sorted profile");
+  check(recorded.ingest(odom(36 * step, 36), 36 * step),
+        "out-of-order odometry rejected in sorted profile");
+  check(recorded.ingest(steer(36 * step, 0.25), 37 * step + 7),
         "visible steer rejected");
   check(recorded.ingest(steer(37 * step, 0.5), 38 * step + 5),
         "late steer rejected");
   check(recorded.ingest(odom(38 * step, 38), 38 * step + 5),
         "future odometry rejected");
+  check(recorded.observation_timestamps_ns("odometry") ==
+            std::vector<int64_t>{36 * step, 37 * step, 38 * step},
+        "wrong odometry observation timestamps");
+  check(recorded.odometry_positions() ==
+            std::vector<std::array<double, 3>>{{36, 0, 0}, {37.5, 0, 0}, {38, 0, 0}},
+        "positions must match sorted unique timestamps and receipts");
   const auto replay = recorded.build_recorded_window(37 * step, {"recorded"});
   check(replay.ego->tire_steering_angles->at(replay.current_index) == 0.25,
         "late steer leaked into a recorded decision");

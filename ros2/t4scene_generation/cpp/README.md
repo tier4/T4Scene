@@ -72,6 +72,7 @@ using t4scene::ros2::generation::SceneBuilder;
 
 // At node initialization
 SceneBuilder builder(configs_dir / "online.yaml");
+const auto retention_ns = builder.window_retention_ns();
 
 // In the respective subscription callbacks
 builder.ingest(odometry_msg, odometry_received_ns);
@@ -79,7 +80,7 @@ builder.ingest(steering_msg, steering_received_ns);
 builder.ingest(route_msg, route_received_ns);
 
 // In the timer callback, after accepting at least one odometry message
-builder.prune_window(latest_odometry_ns);
+builder.discard_before(latest_odometry_ns - retention_ns);
 auto scene = builder.build_window(
     latest_odometry_ns, {"decision-42"}, decision_time_ns);
 ```
@@ -95,14 +96,8 @@ message for the current row. `active_route` is null if no route was selected.
 
 `window_retention_ns()` adds the history span to the largest bounded
 sampling lookback. At 100 ms per step, the online preset needs 3.6 s of
-history plus 1 s for tracked objects. For forward decisions on monotonic
-streams, `prune_window(anchor_ns)` keeps that interval and one earlier
-measurement for each unbounded `previous` rule. A newer eligible measurement
-before the interval may replace that predecessor. Use pruning only when the
-effective receipt cutoff includes the inputs already polled. Unbounded
-`previous_per_group` keeps the traffic-light history until explicitly discarded.
-For an explicit measurement watermark, call `discard_before(cutoff_ns)`.
-A persistent route carries across the cutoff.
+history plus 1 s for tracked objects. Use that duration to set the cutoff
+for `discard_before()`. A persistent route carries across the cutoff.
 
 For a custom profile, keep extra history if you rely on an unbounded rule or
 need exact results with `interpolate_or_hold`. With that method, removing
@@ -120,7 +115,7 @@ recording.
 ```cpp
 auto training = t4scene::ros2::generation::open_bag(bag_path, configs_dir / "window.yaml");
 for (const auto anchor_ns : training->window_anchors(500'000'000)) {
-  auto sample = training->build_window(
+  auto sample = training->build_recorded_window(
       anchor_ns, {"drive-01-" + std::to_string(anchor_ns), "drive-01"});
   // Pass the sample to a training adapter or dataset writer.
 }
@@ -138,6 +133,12 @@ For decision replay, load the bag with `online.yaml`. Pass the original
 anchor and the inclusive receipt cutoff as the first and third arguments
 to `build_window()`, for example
 `replay->build_window(anchor_ns, {"decision-42"}, received_through_ns)`.
+
+`build_recorded_window()` uses the odometry anchor's recorded receipt as the
+cutoff for history and current rows while resampling future rows without that
+cutoff. This models a decision at odometry receipt, not a recorded timer tick.
+Use `build_window()` without a cutoff when the profile's visibility rules alone
+should govern all rows.
 
 ## Convert a single observation
 

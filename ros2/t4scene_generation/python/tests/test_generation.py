@@ -70,43 +70,6 @@ def test_monotonic_odometry_warns_after_pruning_the_buffer(capfd):
 
 
 class InstalledGenerationTest(unittest.TestCase):
-    def test_prune_window_keeps_one_unbounded_previous_measurement(self):
-        config = (
-            (CONFIGS / "online.yaml")
-            .read_text()
-            .replace(
-                "traffic_lights: {method: previous_per_group, max_age_ns: 200000000}",
-                "traffic_lights: {method: previous}",
-            )
-        )
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "window.yaml"
-            path.write_text(config)
-            builder = SceneBuilder(path)
-
-        def ingest_light(stamp, received):
-            msg = TrafficLightGroupArray()
-            msg.stamp.sec, msg.stamp.nanosec = divmod(stamp * STEP, 10**9)
-            return builder.ingest(msg, received * STEP)
-
-        self.assertTrue(ingest_light(65, 65))
-        self.assertTrue(ingest_light(10, 10))
-        self.assertTrue(ingest_light(9, 9))
-        self.assertTrue(builder.ingest(odometry(70), 70 * STEP))
-        builder.prune_window(70 * STEP)
-        stamps = builder.observation_timestamps_ns
-        self.assertEqual(stamps("traffic_lights"), [10 * STEP, 65 * STEP])
-        self.assertTrue(ingest_light(11, 71))
-        self.assertFalse(ingest_light(10, 72))
-        self.assertEqual(stamps("traffic_lights"), [11 * STEP, 65 * STEP])
-        scene = builder.build_window(70 * STEP, "silent")
-        self.assertEqual(scene.frame_at(0).traffic_lights.timestamp_ns, 11 * STEP)
-        self.assertEqual(scene.current_frame.traffic_lights.timestamp_ns, 65 * STEP)
-        self.assertFalse(builder.ingest(odometry(10), 72 * STEP))
-        builder.discard_before(24 * STEP)
-        self.assertEqual(stamps("traffic_lights"), [65 * STEP])
-        self.assertFalse(ingest_light(12, 73))
-
     def test_recorded_window_traffic_lights_use_later_arrivals_only_in_future(self):
         template = (
             (CONFIGS / "online.yaml").read_text().replace("future_steps: 0", "future_steps: 1")

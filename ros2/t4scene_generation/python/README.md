@@ -36,7 +36,7 @@ bag = Path("/data/drive_01")
 builder = SceneBuilder.open_bag(bag, configs / "window.yaml")
 
 for anchor_ns in builder.window_anchors(interval_ns=500_000_000):
-    scene = builder.build_window(anchor_ns, f"drive-01-{anchor_ns}")
+    scene = builder.build_recorded_window(anchor_ns, f"drive-01-{anchor_ns}")
     # Pass the Scene to a training adapter or dataset writer.
 ```
 
@@ -46,6 +46,11 @@ or before the request time, and each matched timestamp appears once. The
 example requests anchors every 500 ms, so the returned anchors can be
 irregularly spaced. Each Scene still has 117 rows on the preset's 100 ms grid
 with missing observations masked.
+
+`build_recorded_window()` limits history and current inputs to messages received
+by the odometry anchor's recorded receipt time. Future rows use the full
+recording. Call `build_window()` instead to use only the profile's visibility
+rules without this receipt cutoff.
 
 The window and range build methods accept a scene ID string or
 `t4scene.SceneMetadata`. Use the latter to store a recording ID and tags,

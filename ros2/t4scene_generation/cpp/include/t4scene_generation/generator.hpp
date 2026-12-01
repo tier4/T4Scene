@@ -27,9 +27,6 @@ struct WindowWithRoute {
 class SceneBuilder {
 public:
   explicit SceneBuilder(const std::filesystem::path &config);
-  // Reuse a window profile with a different future horizon, for example 0
-  // when making a live decision. The history and resampling rules stay fixed.
-  SceneBuilder(const std::filesystem::path &config, uint32_t future_steps);
   ~SceneBuilder();
 
   // Admit one message to its configured input. False means it was discarded.
@@ -67,8 +64,9 @@ public:
   WindowWithRoute build_window_with_route(
       int64_t anchor_ns, SceneMetadata metadata,
       std::optional<int64_t> received_through_ns = std::nullopt) const;
-  // Use the recorded receipt of the exact odometry anchor to limit what is
-  // visible through the current row. Future rows use the full recording.
+  // In addition to the profile's visibility rules, limit receipts through the
+  // current row to that of the exact odometry anchor. Future rows are not
+  // limited by this receipt time.
   T4Scene build_recorded_window(int64_t anchor_ns, SceneMetadata metadata) const;
   T4Scene build_latest_window(SceneMetadata metadata) const;
   // An omitted bound uses the extent of the reference measurements.
@@ -80,15 +78,11 @@ public:
   int64_t window_retention_ns() const;
   // The caller chooses a watermark before the earliest support it still needs.
   void discard_before(int64_t measurement_ns);
-  // Advance a live received_monotonic window. Keep one preceding sample for
-  // unbounded previous rules. Build subsequent windows after this poll, with
-  // receipt cutoffs that include the observations already received.
-  void prune_window(int64_t anchor_ns);
   void reset();
   // Match a regular sequence of requests to distinct preceding odometry stamps.
   std::vector<int64_t>
   window_anchors(std::optional<int64_t> interval_ns = {}) const;
-  // Accepted observations before resampling, in increasing timestamp order.
+  // Sorted, unique timestamps of accepted observations before resampling.
   // For a receipt-ordered route, this returns the receipt timestamps.
   std::vector<int64_t>
   observation_timestamps_ns(const std::string &component) const;
@@ -100,7 +94,6 @@ public:
   std::string topic(const std::string &component) const;
 
 private:
-  void prune_before(int64_t cutoff, bool keep_previous);
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
