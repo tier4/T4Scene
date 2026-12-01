@@ -1,4 +1,7 @@
+#include <algorithm>
+#include <array>
 #include <cstring>
+#include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <pybind11/stl/filesystem.h>
@@ -70,6 +73,12 @@ PYBIND11_MODULE(_native, m) {
               std::optional<int64_t> through) {
              return snapshot(b.build_window(anchor, metadata(id), through));
            })
+      .def("recorded_window",
+           [](const SceneBuilder &b, int64_t anchor, const py::object &id,
+              std::optional<int64_t> through) {
+             return snapshot(
+                 b.build_recorded_window(anchor, metadata(id), through));
+           })
       .def("latest_window",
            [](const SceneBuilder &b, const py::object &id) {
              return snapshot(b.build_latest_window(metadata(id)));
@@ -80,6 +89,29 @@ PYBIND11_MODULE(_native, m) {
              return snapshot(b.build_range(metadata(id), start, end));
            })
       .def("window_anchors", &SceneBuilder::window_anchors)
+      .def("observation_timestamps_ns",
+           [](const SceneBuilder &b, const std::string &component) {
+             auto stamps = [&] {
+               py::gil_scoped_release release;
+               return b.observation_timestamps_ns(component);
+             }();
+             py::array_t<int64_t> result(std::array<py::ssize_t, 1>{
+                 static_cast<py::ssize_t>(stamps.size())});
+             std::copy(stamps.begin(), stamps.end(), result.mutable_data());
+             return result;
+           })
+      .def("odometry_positions", [](const SceneBuilder &b) {
+        auto positions = [&] {
+          py::gil_scoped_release release;
+          return b.odometry_positions();
+        }();
+        py::array_t<double> result(std::array<py::ssize_t, 2>{
+            static_cast<py::ssize_t>(positions.size()), 3});
+        auto *data = result.mutable_data();
+        for (const auto &position : positions)
+          data = std::copy(position.begin(), position.end(), data);
+        return result;
+      })
       .def("topic", &SceneBuilder::topic)
       .def("reset", &SceneBuilder::reset)
       .def("discard_before", &SceneBuilder::discard_before);

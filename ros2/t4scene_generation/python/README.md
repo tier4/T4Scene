@@ -36,7 +36,7 @@ bag = Path("/data/drive_01")
 builder = SceneBuilder.open_bag(bag, configs / "window.yaml")
 
 for anchor_ns in builder.window_anchors(interval_ns=500_000_000):
-    scene = builder.build_window(anchor_ns, f"drive-01-{anchor_ns}")
+    scene = builder.build_recorded_window(anchor_ns, f"drive-01-{anchor_ns}")
     # Pass the Scene to a training adapter or dataset writer.
 ```
 
@@ -46,6 +46,22 @@ or before the request time, and each matched timestamp appears once. The
 example requests anchors every 500 ms, so the returned anchors can be
 irregularly spaced. Each Scene still has 117 rows on the preset's 100 ms grid
 with missing observations masked.
+
+`build_recorded_window()` limits receipt times only in history and current
+rows. Pass `received_through_ns=decision_time_ns` when you know the original
+decision time. Without it, the anchor must match an odometry measurement.
+In `sorted` mode the latest receipt at that measurement stamp wins, so the
+fallback can include corrections that were unavailable at the first decision.
+Future rows use the full recording. A cutoff on `build_window()` applies to
+every row instead. Regenerating a dataset with an input cutoff can change
+which observations it contains.
+
+Before resampling, use `observation_timestamps_ns(component)` to check topic
+coverage and detect gaps. It returns a sorted, unique `int64` NumPy array of
+shape `(N,)`. A receipt-ordered route reports receipt times.
+`odometry_positions()` returns a `float64` NumPy array of shape `(N, 3)`,
+aligned with `observation_timestamps_ns("odometry")`. Use these positions to
+screen bags by traveled distance without generating training windows.
 
 The window and range build methods accept a scene ID string or
 `t4scene.SceneMetadata`. Use the latter to store a recording ID and tags,

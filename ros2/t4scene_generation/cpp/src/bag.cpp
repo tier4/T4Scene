@@ -61,8 +61,20 @@ void stage_file_compressed_bag(const std::filesystem::path &bag,
   metadata_io.write_metadata(staging.string(), metadata);
 }
 
+template <class BagMessage>
+auto bag_receipt_time(const BagMessage &message, int)
+    -> decltype(message.recv_timestamp) {
+  return message.recv_timestamp;
+}
+template <class BagMessage>
+auto bag_receipt_time(const BagMessage &message, long)
+    -> decltype(message.time_stamp) {
+  return message.time_stamp;
+}
+
 template <class Msg>
 void ingest(SceneBuilder &b, const rosbag2_storage::SerializedBagMessage &m) {
+  const auto received_ns = bag_receipt_time(m, 0);
   Msg msg;
   try {
     // A CDR stream starts with four bytes of encapsulation metadata.
@@ -74,11 +86,11 @@ void ingest(SceneBuilder &b, const rosbag2_storage::SerializedBagMessage &m) {
   } catch (const std::runtime_error &error) {
     RCLCPP_WARN(rclcpp::get_logger("t4scene_generation"),
                 "Skipped unreadable message on %s received at %lld ns: %s",
-                m.topic_name.c_str(), static_cast<long long>(m.time_stamp),
+                m.topic_name.c_str(), static_cast<long long>(received_ns),
                 error.what());
     return;
   }
-  b.ingest(msg, m.time_stamp);
+  b.ingest(msg, received_ns);
 }
 } // namespace
 std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,

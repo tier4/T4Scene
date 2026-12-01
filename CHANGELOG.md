@@ -6,9 +6,18 @@ compatibility.
 ## Unreleased
 
 - `T4Scene.from_proto(message, rows=(start, stop))` decodes one window of a
-  stored Scene without decoding or validating its other rows. Decoding also
+  stored Scene without decoding or validating its other rows; `slice_model_data` cuts a
+  nonempty `model_data` payload to the window. Decoding also
   shares the arrays of a camera calibration that repeats across rows. See
   [reading a Scene back](t4scene/python/README.md#save-a-scene-and-read-it-back).
+- The ROS2 generator can build a recorded window with a receipt cutoff for
+  history and current inputs and the full recording for future labels.
+  Regenerating a dataset with `build_recorded_window()` can exclude late
+  observations that earlier exports used as inputs. C++ callers can also get
+  the original route selected for the current row.
+- `observation_timestamps_ns()` and `odometry_positions()` expose accepted
+  observations before resampling for checking source coverage and travel distance.
+
 - ROS2 generation presets select routes by receipt time, so a re-published
   route can become active again even when its header stamp is unchanged.
   For recordings with different receipt and odometry clocks, see

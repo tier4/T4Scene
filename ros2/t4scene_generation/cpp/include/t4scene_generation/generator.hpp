@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <autoware_perception_msgs/msg/tracked_objects.hpp>
 #include <autoware_perception_msgs/msg/traffic_light_group_array.hpp>
 #include <autoware_planning_msgs/msg/lanelet_route.hpp>
@@ -13,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <t4_scene/scene.hpp>
+#include <vector>
 
 namespace t4scene::ros2::generation {
 
@@ -62,6 +64,17 @@ public:
   WindowWithRoute build_window_with_route(
       int64_t anchor_ns, SceneMetadata metadata,
       std::optional<int64_t> received_through_ns = std::nullopt) const;
+  // Apply the receipt cutoff only to history and current rows, in addition
+  // to the profile's visibility rules. If omitted, use the receipt of the
+  // exact odometry anchor, choosing the latest receipt among accepted
+  // samples with that measurement time.
+  T4Scene build_recorded_window(
+      int64_t anchor_ns, SceneMetadata metadata,
+      std::optional<int64_t> received_through_ns = std::nullopt) const;
+  // Also return the original ROS route selected at the recorded current row.
+  WindowWithRoute build_recorded_window_with_route(
+      int64_t anchor_ns, SceneMetadata metadata,
+      std::optional<int64_t> received_through_ns = std::nullopt) const;
   T4Scene build_latest_window(SceneMetadata metadata) const;
   // An omitted bound uses the extent of the reference measurements.
   T4Scene build_range(SceneMetadata metadata,
@@ -76,6 +89,13 @@ public:
   // Match a regular sequence of requests to distinct preceding odometry stamps.
   std::vector<int64_t>
   window_anchors(std::optional<int64_t> interval_ns = {}) const;
+  // Sorted, unique timestamps of accepted observations before resampling.
+  // For a receipt-ordered route, this returns the receipt timestamps.
+  std::vector<int64_t>
+  observation_timestamps_ns(const std::string &component) const;
+  // XYZ positions in the configured scene frame, aligned with odometry
+  // timestamps.
+  std::vector<std::array<double, 3>> odometry_positions() const;
   // Returns an empty string for an unconfigured input. An unknown component
   // name throws std::invalid_argument.
   std::string topic(const std::string &component) const;
