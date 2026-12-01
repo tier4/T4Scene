@@ -23,7 +23,12 @@ import numpy as np
 from rclpy.serialization import serialize_message
 import rosbag2_py
 
-from t4scene_generation import SceneBuilder, _native
+from t4scene_generation import (
+    LEGACY_VEHICLE_BOX_EXPANSION,
+    SceneBuilder,
+    _native,
+    convert_tracked_objects,
+)
 
 
 CONFIGS = Path(get_package_share_directory("t4scene_generation")) / "configs"
@@ -335,6 +340,139 @@ class InstalledGenerationTest(unittest.TestCase):
         window.validate()
         replay = builder.build_window(36 * STEP, "live", received_through_ns=36 * STEP)
         self.assertIsNone(replay.current_frame.ego_status.tire_steering_angle)
+
+    def test_range_defaults_and_paired_inputs(self):
+        profile = {
+            "mode": "range",
+            "grid": {"interval_ns": STEP},
+            "frames": {"scene": "map", "body": "base_link"},
+            "inputs": {"odometry": "vehicle/odom"},
+            "observations": {"timestamp_order": "sorted"},
+            "resampling": {"odometry": {"method": "nearest"}},
+        }
+        self.assertEqual(SceneBuilder(profile).topic("odometry"), "vehicle/odom")
+        profile["grid"].update(first_row="first_reference_in_range", reference_input="odometry")
+        profile["observations"]["visibility"] = "all_observations"
+        self.assertTrue(SceneBuilder(profile).ingest(odometry(0), 0))
+        profile["grid"]["reference_input"] = "steering"
+        with self.assertRaisesRegex(ValueError, "range requires"):
+            SceneBuilder(profile)
+        del profile["grid"]["reference_input"]
+        profile["inputs"]["steering"] = "/steering"
+        with self.assertRaisesRegex(ValueError, r"inputs.steering and resampling.steering"):
+            SceneBuilder(profile)
+        del profile["inputs"]["steering"]
+        profile["inputs"]["odometry"] = "bad topic"
+        with self.assertRaisesRegex(ValueError, "bad topic"):
+            SceneBuilder(profile)
+
+    def test_vehicle_box_expansion_in_message_frame(self):
+        obj = TrackedObject()
+        obj.shape.dimensions.x, obj.shape.dimensions.y = 4.0, 2.0
+        obj.classification = [
+            ObjectClassification(label=ObjectClassification.TRUCK, probability=1.0)
+        ]
+        k = obj.kinematics
+        k.orientation_availability = k.SIGN_UNKNOWN
+        k.pose_with_covariance.pose.orientation.w = 1.0
+        k.twist_with_covariance.twist.linear.x = -1.0
+        msg = TrackedObjects(objects=[obj])
+        msg.header.frame_id = "map"
+        tf = np.array(
+            [
+                [0.0, 0.0, 1.0, 1.0],
+                [0.0, 1.0, 0.0, 2.0],
+                [-1.0, 0.0, 0.0, 3.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
+        )
+        boxes = convert_tracked_objects(
+            msg, scene_from_message=tf, box_expansion=LEGACY_VEHICLE_BOX_EXPANSION
+        ).boxes
+        np.testing.assert_allclose(boxes.dimensions[0], [2.4, 4.38, 0.0])
+        np.testing.assert_allclose(boxes.positions[0], [1.0, 2.0, 3.19])
+        np.testing.assert_allclose(boxes.velocities[0], [0.0, 0.0], atol=1e-14)
+        builder = SceneBuilder(CONFIGS / "online.yaml", box_expansion=LEGACY_VEHICLE_BOX_EXPANSION)
+        np.testing.assert_allclose(
+            builder.convert(msg).current_frame.annotations.boxes.positions[0], [-0.19, 0.0, 0.0]
+        )
+        self.assertTrue(builder.ingest(odometry(0), 0))
+        self.assertTrue(builder.ingest(msg, 0))
+        np.testing.assert_allclose(
+            builder.build_window(0, "expanded").current_frame.annotations.boxes.dimensions[0],
+            boxes.dimensions[0],
+        )
+        for invalid in (True, False):
+            obj.kinematics.orientation_availability = k.AVAILABLE if invalid else k.UNAVAILABLE
+            obj.kinematics.pose_with_covariance.pose.orientation.w = 0.0 if invalid else 1.0
+            msg.objects = [obj]
+            boxes = convert_tracked_objects(msg, box_expansion=LEGACY_VEHICLE_BOX_EXPANSION).boxes
+            np.testing.assert_allclose(boxes.dimensions[0], [2.4, 4.0, 0.0])
+            np.testing.assert_allclose(boxes.positions[0], [0.0, 0.0, 0.0])
+        np.testing.assert_allclose(
+            convert_tracked_objects(msg).boxes.dimensions[0], [2.0, 4.0, 0.0]
+        )
+        with self.assertRaisesRegex(ValueError, "box expansion"):
+            SceneBuilder(CONFIGS / "online.yaml", box_expansion={1: (-1.0, 0.0)})
+
+    def test_discrete_tolerance_preserves_age_and_decision_cutoff(self):
+        profile = {
+            "mode": "window",
+            "grid": {"interval_ns": STEP, "history_steps": 1, "future_steps": 1},
+            "frames": {"scene": "map", "body": "base_link"},
+            "inputs": {"odometry": "/odom", "indicator": "/indicator", "traffic_lights": "/lights"},
+            "observations": {"timestamp_order": "sorted", "visibility": "decision_snapshot"},
+            "resampling": {
+                "odometry": {"method": "nearest"},
+                "indicator": {"method": "previous", "max_age_ns": 1000},
+                "traffic_lights": {"method": "previous_per_group", "max_age_ns": 1000},
+            },
+        }
+        anchor = 40 * STEP
+        for tolerance, present in ((0, False), (1000, True)):
+            for key in ("traffic_lights", "indicator"):
+                profile["resampling"][key]["timestamp_tolerance_ns"] = tolerance
+            builder = SceneBuilder(profile)
+            self.assertTrue(builder.ingest(odometry(40), anchor))
+            for msg in (TrafficLightGroupArray(), TurnIndicatorsReport(report=2)):
+                msg.stamp.sec, msg.stamp.nanosec = divmod(anchor + 500, 10**9)
+                self.assertTrue(builder.ingest(msg, anchor + 500))
+            self.assertTrue(builder.ingest(odometry(41), anchor + STEP))
+            past = builder.build_window(anchor + STEP, "tolerance").frame_at(0)
+            self.assertEqual(past.traffic_lights is not None, present)
+            self.assertEqual(past.ego_status.turn_indicator is not None, present)
+            current = builder.build_recorded_window(anchor, "cutoff").current_frame
+            self.assertIsNone(current.traffic_lights)
+            self.assertIsNone(current.ego_status.turn_indicator)
+
+    def test_previous_keeps_exact_sample_when_newer_sample_exceeds_max_age(self):
+        profile = {
+            "mode": "range",
+            "grid": {"interval_ns": STEP},
+            "frames": {"scene": "map", "body": "base_link"},
+            "inputs": {"odometry": "/odom", "indicator": "/indicator"},
+            "observations": {"timestamp_order": "sorted"},
+            "resampling": {
+                "odometry": {"method": "nearest"},
+                "indicator": {
+                    "method": "previous",
+                    "max_age_ns": 1000,
+                    "timestamp_tolerance_ns": 2000,
+                },
+            },
+        }
+        builder = SceneBuilder(profile)
+        self.assertTrue(builder.ingest(odometry(0), 0))
+        self.assertTrue(builder.ingest(odometry(1), STEP))
+        for stamp, report in (
+            (0, TurnIndicatorsReport.ENABLE_LEFT),
+            (1500, TurnIndicatorsReport.ENABLE_RIGHT),
+        ):
+            msg = TurnIndicatorsReport(report=report)
+            msg.stamp.nanosec = stamp
+            self.assertTrue(builder.ingest(msg, stamp))
+        row = builder.build_range("turn").frame_at(0)
+        self.assertEqual(row.ego_status.turn_indicator_timestamp_ns, 0)
 
     def test_discrete_streams_and_acceleration(self):
         builder = SceneBuilder(CONFIGS / "range.yaml")

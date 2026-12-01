@@ -95,7 +95,12 @@ void ingest(SceneBuilder &b, const rosbag2_storage::SerializedBagMessage &m) {
 } // namespace
 std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
                                        const std::filesystem::path &config) {
-  auto builder = std::make_unique<SceneBuilder>(config);
+  return open_bag(bag, config, {});
+}
+std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
+                                       const std::filesystem::path &config,
+                                       BoxExpansion expansion) {
+  auto builder = std::make_unique<SceneBuilder>(config, std::move(expansion));
   auto uri = bag.string();
   rosbag2_storage::MetadataIo metadata_io;
   auto compression = rosbag2_compression::CompressionMode::NONE;

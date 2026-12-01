@@ -116,7 +116,7 @@ std::optional<Array<double>> checked_ring(std::vector<Eigen::Vector2d> ring,
 
 void append_footprint(const geometry_msgs::msg::Polygon &footprint,
                       const Eigen::Matrix3d &rotation,
-                      const geometry_msgs::msg::Point &position,
+                      const Eigen::Vector3d &position,
                       std::vector<double> &vertices) {
   const auto &points = footprint.points;
   if (points.size() < 3)
@@ -125,7 +125,7 @@ void append_footprint(const geometry_msgs::msg::Polygon &footprint,
     return {point.x, point.y, point.z};
   };
   const Eigen::Vector3d origin = xyz(points.front());
-  const Eigen::Vector2d translation(position.x, position.y);
+  const Eigen::Vector2d translation(position.x(), position.y());
   Eigen::Vector3d previous_offset = Eigen::Vector3d::Zero();
   bool spans_projected_area = false;
   constexpr double projection_roundoff =
@@ -167,7 +167,7 @@ void append_footprint(const geometry_msgs::msg::Polygon &footprint,
 template <class G>
 void group(
     const std::vector<const autoware_perception_msgs::msg::TrackedObject *> &os,
-    G *g) {
+    G *g, const BoxExpansion &expansion, const Eigen::Isometry3d *frame) {
   const uint64_t n = os.size();
   auto allocate = [](auto &column, std::vector<uint64_t> shape) {
     return column.emplace(std::move(shape)).mutable_data();
@@ -213,11 +213,39 @@ void group(
       mark_missing(unknown_orientation, 4 * n, 4 * i, 4);
     }
     const auto &dim = o->shape.dimensions;
-    positions[3 * i] = pose.position.x;
-    positions[3 * i + 1] = pose.position.y;
-    positions[3 * i + 2] = pose.position.z;
-    const auto unit =
-        has_rotation ? reported_rotation.normalized() : Eigen::Quaterniond::Identity();
+    Eigen::Vector3d position(pose.position.x, pose.position.y, pose.position.z);
+    uint8_t label = 0;
+    float best = -std::numeric_limits<float>::infinity();
+    for (const auto &c : o->classification)
+      if (std::isfinite(c.probability) && c.probability > best) {
+        best = c.probability;
+        label = c.label;
+      }
+    const auto local = has_rotation ? reported_rotation.normalized()
+                                    : Eigen::Quaterniond::Identity();
+    double added_width = 0, added_front = 0;
+    if constexpr (std::is_same_v<G, BoxAnnotations>) {
+      if (const auto it = expansion.find(label);
+          it != expansion.end() && std::isfinite(best)) {
+        added_width = it->second.first;
+        if (has_rotation && k.orientation_availability != k.UNAVAILABLE) {
+          added_front = it->second.second;
+          const double yaw = std::atan2(
+              2 * (local.w() * local.z() + local.x() * local.y()),
+              1 - 2 * (local.y() * local.y() + local.z() * local.z()));
+          const bool reverse = k.orientation_availability == k.SIGN_UNKNOWN &&
+                               k.twist_with_covariance.twist.linear.x < -0.5;
+          const double shift = (reverse ? -0.5 : 0.5) * added_front;
+          position.x() += shift * std::cos(yaw);
+          position.y() += shift * std::sin(yaw);
+        }
+      }
+    }
+    if (frame)
+      position = *frame * position;
+    Eigen::Map<Eigen::Vector3d>(positions + 3 * i) = position;
+    const Eigen::Quaterniond unit =
+        frame ? Eigen::Quaterniond(frame->linear()) * local : local;
     const auto rotation = unit.toRotationMatrix();
     orientations[4 * i] = unit.x();
     orientations[4 * i + 1] = unit.y();
@@ -242,23 +270,16 @@ void group(
                  unknown_velocity);
     write_motion(k.acceleration_with_covariance.accel.linear, accelerations,
                  unknown_acceleration);
-    uint8_t label = 0;
-    float best = -std::numeric_limits<float>::infinity();
-    for (const auto &c : o->classification)
-      if (std::isfinite(c.probability) && c.probability > best) {
-        best = c.probability;
-        label = c.label;
-      }
     labels[i] = public_label(label);
     track_ids.emplace_back(uuid(o->object_id.uuid));
     if constexpr (std::is_same_v<G, PolygonAnnotations>) {
       shape_values[i] = dim.z;
       if (has_rotation)
-        append_footprint(o->shape.footprint, rotation, pose.position, vertices);
+        append_footprint(o->shape.footprint, rotation, position, vertices);
       offsets.push_back(vertices.size() / 2);
     } else {
-      shape_values[3 * i] = dim.y;
-      shape_values[3 * i + 1] = dim.x;
+      shape_values[3 * i] = dim.y + added_width;
+      shape_values[3 * i + 1] = dim.x + added_front;
       shape_values[3 * i + 2] = dim.z;
       if constexpr (std::is_same_v<G, CylinderAnnotations>) {
         if (!std::isfinite(dim.y)) {
@@ -404,8 +425,11 @@ void check_observation(
         throw std::invalid_argument("invalid traffic light element");
 }
 
-Annotations read_annotations(
-    const autoware_perception_msgs::msg::TrackedObjects &msg) {
+namespace {
+Annotations
+annotations_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
+                     const BoxExpansion &expansion,
+                     const Eigen::Isometry3d *frame) {
   check_observation(msg);
   Annotations out;
   out.timestamp_ns = measurement_time(msg.header.stamp);
@@ -416,12 +440,46 @@ Annotations read_annotations(
     groups[object.shape.type].push_back(&object);
   auto emit = [&](size_t k, auto &field) {
     if (!groups[k].empty())
-      group(groups[k], &field.emplace());
+      group(groups[k], &field.emplace(), expansion, frame);
   };
   emit(0, out.boxes);
   emit(1, out.cylinders);
   emit(2, out.polygons);
   return out;
+}
+} // namespace
+
+void validate_box_expansion(const BoxExpansion &expansion) {
+  for (const auto &entry : expansion) {
+    const auto [width, front] = entry.second;
+    if (!std::isfinite(width) || width < 0 || !std::isfinite(front) ||
+        front < 0)
+      throw std::invalid_argument(
+          "box expansion must be finite and non-negative");
+  }
+}
+
+Annotations
+read_annotations(const autoware_perception_msgs::msg::TrackedObjects &msg,
+                 const BoxExpansion &expansion) {
+  return annotations_in_frame(msg, expansion, nullptr);
+}
+
+Annotations convert_tracked_objects(
+    const autoware_perception_msgs::msg::TrackedObjects &msg,
+    const BoxExpansion &expansion,
+    const std::optional<Transform3D> &transform) {
+  validate_box_expansion(expansion);
+  if (!transform)
+    return read_annotations(msg, expansion);
+  const Eigen::Map<const Eigen::Matrix<double, 4, 4, Eigen::RowMajor>> matrix(
+      transform->data());
+  Eigen::Isometry3d frame(matrix);
+  if (!matrix.allFinite() ||
+      !matrix.row(3).isApprox(Eigen::RowVector4d(0, 0, 0, 1)) ||
+      !frame.linear().isUnitary(1e-6) || frame.linear().determinant() < 0)
+    throw std::invalid_argument("scene_from_message must be a rigid transform");
+  return annotations_in_frame(msg, expansion, &frame);
 }
 
 void pack(T4Scene &scene, const std::vector<const Annotations *> &rows) {

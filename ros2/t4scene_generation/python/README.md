@@ -83,6 +83,28 @@ segment = recording.build_range("segment-01", start_ns=t0_ns, end_ns=t1_ns)
 Path("drive-01.pb").write_bytes(whole.to_proto().SerializeToString())
 ```
 
+## Read vehicle boxes from older recordings
+
+By default, the generator preserves the reported box dimensions. For a
+Perception recording whose vehicle boxes exclude mirrors, enable the legacy
+dimensions when opening the bag. Using the `bag` and `configs` paths above:
+
+```python
+from t4scene_generation import LEGACY_VEHICLE_BOX_EXPANSION, SceneBuilder
+
+builder = SceneBuilder.open_bag(
+    bag, configs / "window.yaml", box_expansion=LEGACY_VEHICLE_BOX_EXPANSION
+)
+```
+
+The preset widens car, truck and bus boxes. For trucks and buses it also
+extends the front and shifts the center by half the extension. A box with
+unavailable orientation or an unusable quaternion can only be widened. For a
+sign-unknown heading, longitudinal velocity below −0.5 m/s reverses the shift.
+For other dimensions, pass a mapping from ROS classification ID to
+`(total_width_added, front_extension)`, both finite, nonnegative distances in metres.
+The same keyword is available on `SceneBuilder` when ingesting messages directly.
+
 ## Build from messages you receive
 
 Keep one builder and call `builder.ingest(msg, received_ns)` in each ROS
@@ -91,7 +113,8 @@ callback. Supply the callback receipt time in nanoseconds. Use
 to look up topic names. An unconfigured input has an empty topic name and
 `ingest()` returns `False` for its messages. An unknown key raises `ValueError`.
 
-Initialize the builder with `online.yaml`. Record the latest odometry stamp
+Initialize the builder with `online.yaml` or pass a complete profile dictionary
+to `SceneBuilder`. Record the latest odometry stamp
 only when its `ingest()` returns `True`. At each decision, use that stamp as
 `anchor_ns` and the decision time as `decision_received_ns`. Read decision and
 callback receipt times from the same clock. For
@@ -114,15 +137,32 @@ With this cutoff, the current row can use a route received after the
 odometry anchor. `build_latest_window()` instead selects routes through
 the latest accepted odometry stamp.
 
-If you only need to convert an observation while keeping your own history,
-`builder.convert(tracked_objects_msg)` returns a one-row Scene at the message's
-measurement time and leaves the buffer untouched.
-
 With an ingestion buffer, use `discard_before(measurement_ns)` to release old
 observations while retaining support for the earliest history row. With the
 online preset, keep 3.6 s of history plus a 1 s tracked-object lookback. Use
 `reset()` to clear the buffer before switching recordings or restarting the
 clock.
+
+### Convert one observation
+
+If you only need to convert an observation while keeping your own history,
+`builder.convert(tracked_objects_msg)` returns a one-row Scene at the message's
+measurement time and leaves the buffer untouched.
+
+If your reader needs only the annotations, use `convert_tracked_objects()`.
+It returns one timestamped `Annotations` batch. For sensor-frame input, supply
+the 4×4 rigid transform from the message frame to the Scene frame at the
+message stamp. For input already in the Scene frame, omit the transform.
+
+```python
+from t4scene_generation import convert_tracked_objects
+
+annotations = convert_tracked_objects(tracked_objects_msg, scene_from_message=scene_from_message)
+```
+
+This function also accepts `box_expansion`. It shifts each affected center in
+the message's horizontal plane, applies the full 3D transform, and then
+projects footprints and motion into Scene XY.
 
 ## Replay an online decision
 

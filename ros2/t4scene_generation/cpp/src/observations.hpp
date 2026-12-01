@@ -2,8 +2,10 @@
 #include <t4scene_generation/generator.hpp>
 namespace t4scene::ros2::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &);
-Annotations read_annotations(
-    const autoware_perception_msgs::msg::TrackedObjects &);
+void validate_box_expansion(const BoxExpansion &);
+Annotations
+read_annotations(const autoware_perception_msgs::msg::TrackedObjects &,
+                 const BoxExpansion &);
 void check_observation(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &);
 

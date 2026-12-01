@@ -28,6 +28,7 @@ struct AccelerationOptions {
 struct Rule {
   Method method;
   std::optional<int64_t> limit_ns, gap_ns;
+  int64_t tolerance_ns = 0;
 };
 struct Input {
   std::string topic;
@@ -45,5 +46,6 @@ struct Config {
   std::optional<Input> steering;
   std::map<std::string, Input> additional;
 };
+Config parse_config(const std::string &yaml);
 Config load_config(const std::filesystem::path &);
 } // namespace t4scene::ros2::generation

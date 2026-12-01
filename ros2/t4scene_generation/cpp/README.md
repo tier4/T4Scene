@@ -167,5 +167,32 @@ message's measurement time. The conversion leaves the message buffer
 untouched. Use `ingest()` for observations that should participate in a
 later build.
 
+To build from YAML text, pass the profile contents to `SceneBuilder::from_yaml()`.
+An optional `BoxExpansion` maps ROS classification labels to a pair of distances
+in metres. The first adds to the total box width and the second extends the front.
+
+```cpp
+namespace gen = t4scene::ros2::generation;
+using autoware_perception_msgs::msg::ObjectClassification;
+
+gen::BoxExpansion expansion{{ObjectClassification::CAR, {0.2, 0.5}}};
+auto builder = gen::SceneBuilder::from_yaml(profile_yaml, expansion);
+```
+
+For a standalone tracked-object message in sensor coordinates, pass its
+message-to-Scene rigid transform to `convert_tracked_objects()`. The 4×4
+matrix is stored in row-major order. Here the axes are aligned and the sensor
+origin is at (2, 0, 1) metres in the Scene frame.
+
+```cpp
+t4scene::Transform3D scene_from_message{
+    1, 0, 0, 2,
+    0, 1, 0, 0,
+    0, 0, 1, 1,
+    0, 0, 0, 1};
+auto annotations = gen::convert_tracked_objects(
+    tracked_objects_msg, expansion, scene_from_message);
+```
+
 See the [public header](include/t4scene_generation/generator.hpp) and the
 [installed-package example](tests/generator_test.cpp) for more calls.

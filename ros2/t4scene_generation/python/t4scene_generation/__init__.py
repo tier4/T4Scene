@@ -1,6 +1,10 @@
 """Generate native Python Scenes through the installed ROS2 C++ generator."""
 
 from functools import lru_cache
+import json
+from types import MappingProxyType
+
+from autoware_perception_msgs.msg import ObjectClassification, TrackedObjects
 
 from t4scene import T4Scene
 from t4scene.protobuf import t4_scene_pb2
@@ -11,14 +15,50 @@ def _scene(payload):
     return T4Scene.from_proto(t4_scene_pb2.T4Scene.FromString(payload), validate=False)
 
 
+# Legacy Perception boxes omit mirrors. Width and front extension are in metres.
+LEGACY_VEHICLE_BOX_EXPANSION = MappingProxyType(
+    {
+        ObjectClassification.CAR: (0.36, 0.0),
+        ObjectClassification.TRUCK: (0.40, 0.38),
+        ObjectClassification.BUS: (0.43, 0.36),
+    }
+)
+
+
+def convert_tracked_objects(msg, *, scene_from_message=None, box_expansion=None):
+    """Convert one tracked-object batch, applying TF before projecting geometry into XY."""
+    import numpy as np
+    from rclpy.serialization import serialize_message
+    from t4scene.data.objects import Annotations
+    from t4scene.protobuf.blocks import read_block
+
+    if not isinstance(msg, TrackedObjects):
+        raise TypeError("expected TrackedObjects")
+    if scene_from_message is not None:
+        matrix = np.asarray(scene_from_message)
+        if matrix.shape != (4, 4):
+            raise ValueError("scene_from_message must have shape (4, 4)")
+        scene_from_message = matrix.ravel().tolist()
+    payload = _native.convert_tracked_objects(
+        serialize_message(msg), dict(box_expansion or {}), scene_from_message
+    )
+    return read_block(t4_scene_pb2.Annotations.FromString(payload), Annotations)
+
+
 class SceneBuilder:
-    def __init__(self, config):
-        self._builder = _native.Builder(config)
+    def __init__(self, config, *, box_expansion=None):
+        expansion = dict(box_expansion or {})
+        if isinstance(config, dict):
+            self._builder = _native.Builder.from_yaml(
+                json.dumps(config, allow_nan=False), expansion
+            )
+        else:
+            self._builder = _native.Builder(config, expansion)
 
     @classmethod
-    def open_bag(cls, bag, config):
+    def open_bag(cls, bag, config, *, box_expansion=None):
         builder = cls.__new__(cls)
-        builder._builder = _native.Builder.open_bag(bag, config)
+        builder._builder = _native.Builder.open_bag(bag, config, dict(box_expansion or {}))
         return builder
 
     def ingest(self, msg, received_ns):
