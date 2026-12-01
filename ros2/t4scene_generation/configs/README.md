@@ -134,9 +134,13 @@ receipt-time rule.
 | `at_anchor` | For history and current rows, both measurement and receipt times must be at or before the anchor. The two clocks must use comparable epochs. |
 | `all_observations` | Measurements on either side of each row. Required for ranges and available for offline windows. |
 
-Future rows can use measurements after the anchor. If you supply
-`received_through_ns`, only messages received at or before that value are
-visible in the entire window, including future rows.
+Future rows can use measurements after the anchor. The receipt cutoff
+(`received_through_ns`) depends on the method:
+
+| Method | Rows restricted by the cutoff | When omitted |
+| --- | --- | --- |
+| `build_window()`, C++ `build_window_with_route()` | All rows, including future rows | Only the profile's visibility rule applies |
+| `build_recorded_window()`, C++ `build_recorded_window_with_route()` | History and current rows; future rows can use the full recording | Use the receipt of the odometry at the anchor. Under `sorted`, select the latest receipt for that measurement stamp. |
 
 | `observations.timestamp_order` | Ingest behavior |
 | --- | --- |
@@ -234,12 +238,14 @@ header stamp. Live ingestion uses the supplied `received_ns`. `open_bag()`
 uses recorder time. If receipts tie, the last ingested route wins. The Scene
 keeps the message's original `header.stamp` in `RouteData.timestamp_ns`.
 
-Each row selects the route active at its grid time, excluding any arrivals
-after `received_through_ns`. With `decision_snapshot`, the current row instead
-uses an explicit `received_through_ns` as its selection time. With odometry at
-10.00 s and a decision at 10.05 s, a route received at 10.03 s appears in the
-current row when you pass the decision time. Without a cutoff, the current row
-selects through 10.00 s.
+Each row selects the route active at its grid time, subject to the receipt
+cutoff for that row. Under `decision_snapshot`, the current row uses the
+effective cutoff as its selection time. For example, odometry stamped 10.00 s
+arrives at 10.04 s and a route arrives at 10.03 s. With no explicit cutoff,
+`build_window()` selects the route active at 10.00 s, while
+`build_recorded_window()` selects the route active at the derived 10.04 s
+receipt. Passing the actual decision time overrides this value for either
+method. Future rows in a recorded window select routes by their own grid times.
 
 Use the same time base for route receipts and odometry stamps. If a recording
 uses system time for receipts and simulation time for message stamps, copy
