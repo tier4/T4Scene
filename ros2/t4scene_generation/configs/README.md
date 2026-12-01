@@ -47,8 +47,8 @@ Use `build_range()` with `mode: range` to sample a whole recording or pass
 The interval must contain odometry. With both bounds supplied, the start
 must precede the end.
 
-The [range preset](range.yaml) spells out three settings with fixed values.
-You can omit any of them in a custom range profile.
+The [range preset](range.yaml) uses the following defaults. You can omit
+any of these settings in a custom range profile.
 
 | Setting | Effect |
 | --- | --- |
