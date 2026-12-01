@@ -1,14 +1,16 @@
 """Convert the experimental public Scene without silently dropping fields."""
 
+from collections.abc import Callable
 from copy import copy
 from dataclasses import fields
+from operator import index
 
 import numpy as np
 
 from t4scene.data.tags import normalize_tags
 from t4scene.data.ego import EgoSequence
 from t4scene.data.objects import AnnotationSequence
-from t4scene.data.scene import SceneMetadata, T4Scene
+from t4scene.data.scene import ModelData, SceneMetadata, T4Scene
 
 from ._generated import t4_scene_pb2 as pb
 from .blocks import (
@@ -78,7 +80,8 @@ def _window_edges(offsets, start, stop, rows, size, name):
 
     ``slice_time`` uses them to index a column, where a negative or decreasing
     stored value would silently select other rows. Only the boundaries of the
-    window are checked.
+    window are checked; one at either end of the column must be that end, or
+    the window would silently drop packed values.
     """
     if offsets is None:
         raise ValueError(f"{name} are required")
@@ -90,14 +93,22 @@ def _window_edges(offsets, start, stop, rows, size, name):
         part[0] < 0 or part[-1] > size or np.any(part[1:] < part[:-1])
     ):
         raise ValueError(f"{name} must be increasing boundaries inside their column")
+    if (start == 0 and part[0] != 0) or (stop == rows and part[-1] != size):
+        raise ValueError(f"{name} must start at zero and end at their column's length")
     return int(part[0]), int(part[-1])
+
+
+def _window_rows(rows):
+    """Return the window bounds as Python integers, so NumPy scalars cannot overflow."""
+    start, stop = rows
+    if isinstance(start, (bool, np.bool_)) or isinstance(stop, (bool, np.bool_)):
+        raise TypeError("window rows must be integers")
+    return index(start), index(stop)
 
 
 def _check_window_offsets(scene, start, stop):
     """Check every packed offset that cutting rows ``[start, stop)`` will index with."""
     count = len(scene.timestamps_ns)
-    if isinstance(start, (bool, np.bool_)) or isinstance(stop, (bool, np.bool_)):
-        raise TypeError("window rows must be integers")
     if not 0 <= start < stop <= count:
         raise ValueError("window rows must be in bounds")
     annotations = scene.annotations
@@ -148,6 +159,7 @@ def from_proto(
     validate: bool = True,
     rows: tuple[int, int] | None = None,
     current_index: int | None = None,
+    slice_model_data: Callable[[ModelData, int, int], ModelData | None] | None = None,
 ) -> T4Scene:
     """Decode and validate the public Scene.
 
@@ -160,8 +172,10 @@ def from_proto(
     stored offset cannot return another row's observations.
     ``current_index`` then replaces the message's current row, as an index into
     the stored rows, before the window is cut; the window must contain it. A
-    message with ``model_data`` cannot be windowed here: decode it whole and
-    pass a callback to ``slice_time``.
+    message with nonempty ``model_data`` needs ``slice_model_data(payload, start,
+    stop)``, which receives the decoded payload and the window's bounds in the
+    stored rows, as in ``slice_time``; its result becomes the window's payload
+    and None discards it.
 
     Unknown protobuf fields are not retained by the NumPy representation; this
     converter is not a forward-compatible relay for newer schema versions.
@@ -169,10 +183,8 @@ def from_proto(
     for name in ("scene_metadata", "timestamps_ns"):
         if not message.HasField(name):
             raise ValueError(f"missing required Scene field: {name}")
-    if rows is None and current_index is not None:
-        raise ValueError("current_index requires rows")
-    if rows is not None and message.HasField("model_data") and message.model_data.entries:
-        raise ValueError("a Scene with model_data cannot be decoded as a window")
+    if rows is None and (current_index is not None or slice_model_data is not None):
+        raise ValueError("current_index and slice_model_data require rows")
     window = rows is not None
     metadata = message.scene_metadata
     columns = read_fields(
@@ -215,9 +227,9 @@ def from_proto(
         **columns,
     )
     if window:
-        start, stop = rows
+        start, stop = _window_rows(rows)
         _check_window_offsets(scene, start, stop)
-        scene = scene.slice_time(start, stop)
+        scene = scene.slice_time(start, stop, slice_model_data=slice_model_data)
         for name, values in read_sensors(message, start, stop).items():
             setattr(scene, name, values)
     if validate:

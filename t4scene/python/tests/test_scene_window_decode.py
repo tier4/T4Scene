@@ -97,13 +97,34 @@ def test_window_must_contain_the_current_row(rows, current, packed_scene):
         T4Scene.from_proto(stored(packed_scene), rows=rows, current_index=current)
 
 
-def test_current_index_needs_a_window_and_model_data_needs_a_whole_decode(packed_scene):
+def test_current_index_and_model_data_callback_need_a_window(packed_scene):
     message = stored(packed_scene)
-    with pytest.raises(ValueError, match="current_index requires rows"):
+    with pytest.raises(ValueError, match="require rows"):
         T4Scene.from_proto(message, current_index=1)
-    message.model_data.entries["key"].text = "value"
-    with pytest.raises(ValueError, match="model_data"):
+    with pytest.raises(ValueError, match="require rows"):
+        T4Scene.from_proto(message, slice_model_data=lambda *args: None)
+
+
+def test_model_data_callback_cuts_the_payload_to_the_window(packed_scene):
+    packed_scene.model_data = {"rows": np.arange(5), "anchor": np.array([3])}
+    message = stored(packed_scene)
+    with pytest.raises(ValueError, match="slice_model_data"):
         T4Scene.from_proto(message, rows=(0, 5))
+    calls = []
+
+    def cut(data, start, stop):
+        calls.append((start, stop))
+        return {"rows": data["rows"][start:stop], "anchor": data["anchor"] - start}
+
+    window = T4Scene.from_proto(message, rows=(1, 4), current_index=3, slice_model_data=cut)
+    assert calls == [(1, 4)]
+    assert window.current_index == 2
+    whole = T4Scene.from_proto(message)
+    whole.current_index = 3
+    assert wire(window) == wire(whole.slice_time(1, 4, slice_model_data=cut))
+    np.testing.assert_array_equal(window.model_data["rows"], [1, 2, 3])
+    dropped = T4Scene.from_proto(message, rows=(1, 4), slice_model_data=lambda *args: None)
+    assert dropped.model_data is None
 
 
 def test_window_validation_covers_the_window_only(packed_scene):
@@ -156,6 +177,35 @@ def test_window_rejects_offsets_of_the_wrong_length(packed_scene):
     message.annotations.box_offsets.shape[:] = [5]
     with pytest.raises(ValueError, match="one integer boundary per row"):
         T4Scene.from_proto(message, rows=(0, 2), current_index=1, validate=False)
+
+
+@pytest.mark.parametrize("column", ["box_offsets", "polygon_offsets"])
+@pytest.mark.parametrize("end", [0, -1])
+@pytest.mark.parametrize("validate", [True, False])
+def test_window_at_an_end_of_the_scene_checks_that_end_of_the_column(
+    column, end, validate, packed_scene
+):
+    message = pb.T4Scene.FromString(packed_scene.to_proto().SerializeToString())
+    offsets = getattr(message.annotations, column)
+    values = np.frombuffer(offsets.data, dtype="<i8").copy()
+    values[end] += 1 if end == 0 else -1
+    set_offsets(offsets, values)
+    with pytest.raises(ValueError):
+        T4Scene.from_proto(message)
+    with pytest.raises(ValueError, match="offsets"):
+        T4Scene.from_proto(message, rows=(0, 5), validate=validate)
+    # A window away from that end does not read the bad boundary.
+    rows = (2, 5) if end == 0 else (0, 3)
+    T4Scene.from_proto(message, rows=rows, current_index=2, validate=validate)
+
+
+def test_window_rows_may_be_small_numpy_integers(packed_scene):
+    message = stored(packed_scene)
+    rows = (np.int8(3), np.int8(5))
+    window = T4Scene.from_proto(message, rows=rows, current_index=np.int8(4))
+    whole = T4Scene.from_proto(message)
+    whole.current_index = 4
+    assert wire(window) == wire(whole.slice_time(*rows))
 
 
 def test_window_rows_must_be_integers_in_bounds(packed_scene):

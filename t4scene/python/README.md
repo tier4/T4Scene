@@ -140,7 +140,9 @@ The result equals decoding the whole Scene, setting `current_index` and calling
 `slice_time(120, 231)`. Camera, LiDAR and track-ID rows outside the window are
 not decoded, and only the window is validated, so the cost follows the window
 instead of the file. `current_index` is an index into the stored rows and
-defaults to the stored one. A Scene with `model_data` must be decoded whole.
+defaults to the stored one. A Scene with nonempty `model_data` needs a
+`slice_model_data(payload, start, stop)` callback, as `slice_time` does; it gets
+the window's bounds in the stored rows.
 See the [window examples](tests/test_scene_window_decode.py).
 
 Serialization takes a CPU snapshot of tensor data. If your Scene has loaded
