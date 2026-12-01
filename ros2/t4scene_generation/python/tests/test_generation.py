@@ -429,15 +429,39 @@ class InstalledGenerationTest(unittest.TestCase):
                 for msg in messages:
                     self.assertTrue(builder.ingest(msg, 0))
                 scenes[method] = builder.build_range("sample")
+            # Two publishers can stamp their messages alike: disjoint groups all stay,
+            # and a repeated group comes from the later arrival.
+            config.write_text(template)
+            builder = SceneBuilder(config)
+            for i in range(25):
+                self.assertTrue(builder.ingest(odometry(i), i * STEP))
+            for msg in (
+                lights(10 * STEP, (1, 3), (2, 1)),
+                lights(10 * STEP, (3, 2), (1, 0)),
+            ):
+                self.assertTrue(builder.ingest(msg, 0))
+            same_stamp = builder.build_range("sample")
             for invalid in (
+                *(
+                    template.replace(
+                        f"{key}: {{method: {method},", f"{key}: {{method: previous_per_group,"
+                    )
+                    for key, method in (
+                        ("indicator", "previous"),
+                        ("odometry", "interpolate_or_hold_previous"),
+                        ("steering", "interpolate_or_hold_previous"),
+                    )
+                ),
                 template.replace(
-                    "indicator: {method: previous,", "indicator: {method: previous_per_group,"
+                    "    method: interpolate_or_hold_previous\n",
+                    "    method: previous_per_group\n",
                 ),
                 template.replace(
                     per_group,
                     "traffic_lights: {method: previous_per_group, max_delta_ns: 200000000}",
                 ),
             ):
+                self.assertNotEqual(invalid, template)
                 config.write_text(invalid)
                 with self.assertRaises(ValueError):
                     SceneBuilder(config)
@@ -466,6 +490,8 @@ class InstalledGenerationTest(unittest.TestCase):
         empty = scene.frame_at(20).traffic_lights
         self.assertEqual((empty.timestamp_ns, len(empty.group_ids)), (20 * STEP, 0))
         scene.validate()
+        self.assertEqual(row(same_stamp, 10), (10 * STEP, [3, 1, 2], [2, 0, 1], [10 * STEP] * 3))
+        same_stamp.validate()
         # previous keeps one message, so group 2 is lost at row 10.
         self.assertEqual(row(scenes["previous"], 10), (10 * STEP, [1], [0], [10 * STEP]))
 

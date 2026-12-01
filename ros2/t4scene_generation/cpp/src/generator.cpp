@@ -50,7 +50,8 @@ uint64_t distance(int64_t a, int64_t b) {
 template <class T> using View = std::vector<const Sample<T> *>;
 template <class T>
 View<T> eligible(const Samples<T> &rows, bool monotonic, Visibility visibility,
-                 int64_t anchor, std::optional<int64_t> received_through) {
+                 int64_t anchor, std::optional<int64_t> received_through,
+                 bool one_per_stamp = true) {
   View<T> selected;
   selected.reserve(rows.size());
   for (const auto &r : rows)
@@ -65,6 +66,8 @@ View<T> eligible(const Samples<T> &rows, bool monotonic, Visibility visibility,
                        return std::tie(a->measured, a->received) <
                               std::tie(b->measured, b->received);
                      });
+    if (!one_per_stamp)
+      return selected;
     // Keep the last eligible arrival at each duplicate stamp.
     auto end = std::unique(selected.rbegin(), selected.rend(),
                            [](const auto &a, const auto &b) {
@@ -254,6 +257,7 @@ using Lights = autoware_perception_msgs::msg::TrafficLightGroupArray;
 // A message is a partial update: several recognizers can publish the topic,
 // each with its own groups. previous_per_group therefore hands every message
 // within the limit to pack(), newest first, which keeps each group's latest.
+// Messages with one stamp all stay, the later arrival first.
 void pack_lights(T4Scene &scene,
                  const Samples<std::shared_ptr<const Lights>> &rows,
                  const Input &input, const Config &config, int64_t anchor,
@@ -262,12 +266,13 @@ void pack_lights(T4Scene &scene,
     pack_selected(scene, rows, input, config, anchor, through, false);
     return;
   }
-  const auto past = eligible(rows, false, config.visibility, anchor, through);
+  const auto past =
+      eligible(rows, false, config.visibility, anchor, through, false);
   const bool split = config.visibility != Visibility::All &&
                      scene.current_index + 1 < scene.size();
-  const auto future = split
-                          ? eligible(rows, false, Visibility::All, anchor, through)
-                          : View<std::shared_ptr<const Lights>>{};
+  const auto future =
+      split ? eligible(rows, false, Visibility::All, anchor, through, false)
+            : View<std::shared_ptr<const Lights>>{};
   std::vector<std::vector<const Lights *>> selected(scene.size());
   for (size_t i = 0; i < scene.size(); ++i) {
     const auto &view = split && i > scene.current_index ? future : past;

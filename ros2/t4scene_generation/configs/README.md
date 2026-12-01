@@ -211,7 +211,9 @@ observed at or before it within `max_age_ns`, and each group comes from the
 latest message that lists it. Elements are copied unchanged, including unknown
 colors, so a consumer decides how to treat them. Each element keeps its own
 message's stamp in `element_timestamps_ns`, and a consumer with a shorter
-expiry filters on it. The row's timestamp is the latest message's stamp.
+expiry filters on it. The row's timestamp is the latest message's stamp. Messages
+with the same stamp all count; a group listed in several of them comes from
+the one that arrived last.
 
 For example, with a 200 ms limit and a row at 10.0 s:
 
