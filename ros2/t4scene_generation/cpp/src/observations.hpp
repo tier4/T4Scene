@@ -22,6 +22,10 @@ void pack(T4Scene &, Annotations);
 void pack(T4Scene &,
           const std::vector<
               const autoware_perception_msgs::msg::TrafficLightGroupArray *> &);
+// Per row, messages newest first. Each group comes from its newest message.
+void pack(T4Scene &,
+          const std::vector<std::vector<
+              const autoware_perception_msgs::msg::TrafficLightGroupArray *>> &);
 void pack(
     T4Scene &,
     const std::vector<const RouteObservation *> &);
