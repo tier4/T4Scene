@@ -359,6 +359,39 @@ class InstalledGenerationTest(unittest.TestCase):
             self.assertAlmostEqual(float(scene.ego.accelerations_3d[row, 1]), 2.0)
         self.assertTrue(scene.ego.accelerations_3d.mask[3:].all())
 
+    def test_interleaved_traffic_light_stamps_are_kept_in_every_preset(self):
+        def lights(group, stamp_ns):
+            element = TrafficLightElement(color=3, shape=1, status=2, confidence=0.75)
+            msg = TrafficLightGroupArray(
+                traffic_light_groups=[
+                    TrafficLightGroup(traffic_light_group_id=group, elements=[element])
+                ]
+            )
+            msg.stamp.sec, msg.stamp.nanosec = divmod(stamp_ns, 10**9)
+            return msg
+
+        anchor = 40 * STEP
+        for preset in ("online.yaml", "window.yaml", "range.yaml"):
+            with self.subTest(preset=preset):
+                builder = SceneBuilder(CONFIGS / preset)
+                for i in range(125):
+                    self.assertTrue(builder.ingest(odometry(i), i * STEP))
+                # Two publishers: the later arrivals carry older stamps.
+                self.assertTrue(builder.ingest(lights(1, anchor), anchor))
+                self.assertTrue(builder.ingest(lights(2, anchor - STEP // 2), anchor + 1))
+                self.assertTrue(builder.ingest(lights(3, anchor - STEP), anchor + 2))
+                scene = (
+                    builder.build_range("sample")
+                    if preset == "range.yaml"
+                    else builder.build_window(anchor, "sample")
+                )
+                times = scene.timestamps_ns.tolist()
+                groups = [
+                    scene.frame_at(times.index(row)).traffic_lights.group_ids.tolist()
+                    for row in (anchor - STEP, anchor)
+                ]
+                self.assertEqual(groups, [[3], [1]])
+
     def test_tracking_freshness_is_one_second_in_every_preset(self):
         for preset in ("online.yaml", "window.yaml", "range.yaml"):
             with self.subTest(preset=preset):

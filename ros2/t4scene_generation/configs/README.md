@@ -140,7 +140,7 @@ visible in the entire window, including future rows.
 
 | `observations.timestamp_order` | Ingest behavior |
 | --- | --- |
-| `received_monotonic` | Accept strictly increasing measurement stamps per input. An older or duplicate stamp makes `ingest()` return false. |
+| `received_monotonic` | Accept strictly increasing measurement stamps per input, except traffic lights. An older or duplicate stamp makes `ingest()` return false. |
 | `sorted` | Keep out-of-order measurements. For duplicate measurement stamps, use the last eligible receipt time. If receipt times match, the last ingested measurement wins. |
 
 For example, with steering measurements at 9.9 s and 10.1 s, both window
@@ -148,9 +148,13 @@ presets select 9.9 s at a 10.0 s anchor. The training preset can still use the
 10.1 s measurement in future rows. `sorted` also lets training retain late
 observations measured at or before the anchor.
 
-Use `sorted` if interleaved publishers can deliver older stamps that you need
-to retain, for example on a traffic-light topic. It can select different
-measurements from `received_monotonic` even on the same grid.
+Traffic-light messages are kept in both orders, as `sorted` keeps them. Several
+recognizers can publish the topic with interleaved stamps, and each message
+may carry a different set of groups.
+
+Use `sorted` if interleaved publishers on another input can deliver older
+stamps that you need to retain. It can select different measurements from
+`received_monotonic` even on the same grid.
 
 ## Resample each input
 

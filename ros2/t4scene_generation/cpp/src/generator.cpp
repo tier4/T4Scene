@@ -220,11 +220,12 @@ template <class Msg>
 const Msg *pack_selected(T4Scene &scene,
                          const Samples<std::shared_ptr<const Msg>> &rows,
                          const Input &input, const Config &config,
-                         int64_t anchor, std::optional<int64_t> through) {
+                         int64_t anchor, std::optional<int64_t> through,
+                         bool measurement_order = true) {
   // Receipt-ordered route samples use their receipt time as the selection key.
   const bool by_receipt = input.rule.method == Method::LatestReceived;
   const auto visibility = by_receipt ? Visibility::All : config.visibility;
-  const bool monotonic = !by_receipt && config.monotonic;
+  const bool monotonic = measurement_order && !by_receipt && config.monotonic;
   const auto past = eligible(rows, monotonic, visibility, anchor, through);
   const bool split =
       visibility != Visibility::All && scene.current_index + 1 < scene.size();
@@ -425,7 +426,7 @@ struct SceneBuilder::Impl {
     if (auto it = config.additional.find("traffic_lights");
         it != config.additional.end())
       pack_selected(scene, traffic_lights, it->second, config, anchor,
-                    received_through);
+                    received_through, false);
     if (auto it = config.additional.find("route");
         it != config.additional.end()) {
       const auto *selected = pack_selected(scene, route, it->second, config,
@@ -538,15 +539,19 @@ T4Scene SceneBuilder::convert(
 bool SceneBuilder::ingest(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &msg,
     int64_t received) {
+  // Several recognizers can publish this topic, so stamps interleave. Keep
+  // every message in every timestamp order and sort at selection.
   return impl_->admit(
-      impl_->traffic_lights, topic("traffic_lights"), received, [&] {
+      impl_->traffic_lights, topic("traffic_lights"), received,
+      [&] {
         check_observation(msg);
         return std::pair{
             measurement_time(msg.stamp),
             std::make_shared<
                 const autoware_perception_msgs::msg::TrafficLightGroupArray>(
                 msg)};
-      });
+      },
+      false, false);
 }
 T4Scene SceneBuilder::convert(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &msg) const {
