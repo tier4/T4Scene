@@ -22,7 +22,6 @@ from nav_msgs.msg import Odometry
 import numpy as np
 from rclpy.serialization import serialize_message
 import rosbag2_py
-import yaml
 
 from t4scene_generation import (
     LEGACY_VEHICLE_BOX_EXPANSION,
@@ -392,7 +391,18 @@ class InstalledGenerationTest(unittest.TestCase):
             SceneBuilder(CONFIGS / "online.yaml", box_expansion={1: (-1.0, 0.0)})
 
     def test_discrete_tolerance_preserves_age_and_decision_cutoff(self):
-        profile = yaml.safe_load((CONFIGS / "window.yaml").read_text())
+        profile = {
+            "mode": "window",
+            "grid": {"interval_ns": STEP, "history_steps": 1, "future_steps": 1},
+            "frames": {"scene": "map", "body": "base_link"},
+            "inputs": {"odometry": "/odom", "indicator": "/indicator", "traffic_lights": "/lights"},
+            "observations": {"timestamp_order": "sorted", "visibility": "decision_snapshot"},
+            "resampling": {
+                "odometry": {"method": "nearest"},
+                "indicator": {"method": "previous", "max_age_ns": 1000},
+                "traffic_lights": {"method": "previous_per_group", "max_age_ns": 1000},
+            },
+        }
         anchor = 40 * STEP
         for tolerance, present in ((0, False), (1000, True)):
             for key in ("traffic_lights", "indicator"):
@@ -403,7 +413,7 @@ class InstalledGenerationTest(unittest.TestCase):
                 msg.stamp.sec, msg.stamp.nanosec = divmod(anchor + 500, 10**9)
                 self.assertTrue(builder.ingest(msg, anchor + 500))
             self.assertTrue(builder.ingest(odometry(41), anchor + STEP))
-            past = builder.build_window(anchor + STEP, "tolerance").frame_at(35)
+            past = builder.build_window(anchor + STEP, "tolerance").frame_at(0)
             self.assertEqual(past.traffic_lights is not None, present)
             self.assertEqual(past.ego_status.turn_indicator is not None, present)
             current = builder.build_recorded_window(anchor, "cutoff").current_frame

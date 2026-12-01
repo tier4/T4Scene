@@ -1,6 +1,7 @@
 """Generate native Python Scenes through the installed ROS2 C++ generator."""
 
 from functools import lru_cache
+import json
 from types import MappingProxyType
 
 from autoware_perception_msgs.msg import ObjectClassification, TrackedObjects
@@ -48,9 +49,9 @@ class SceneBuilder:
     def __init__(self, config, *, box_expansion=None):
         expansion = dict(box_expansion or {})
         if isinstance(config, dict):
-            import yaml
-
-            self._builder = _native.Builder.from_yaml(yaml.safe_dump(config), expansion)
+            self._builder = _native.Builder.from_yaml(
+                json.dumps(config, allow_nan=False), expansion
+            )
         else:
             self._builder = _native.Builder(config, expansion)
 
