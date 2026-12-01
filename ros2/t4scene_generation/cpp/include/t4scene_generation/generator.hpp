@@ -71,6 +71,10 @@ public:
   T4Scene build_recorded_window(
       int64_t anchor_ns, SceneMetadata metadata,
       std::optional<int64_t> received_through_ns = std::nullopt) const;
+  // Also return the original ROS route selected at the recorded current row.
+  WindowWithRoute build_recorded_window_with_route(
+      int64_t anchor_ns, SceneMetadata metadata,
+      std::optional<int64_t> received_through_ns = std::nullopt) const;
   T4Scene build_latest_window(SceneMetadata metadata) const;
   // An omitted bound uses the extent of the reference measurements.
   T4Scene build_range(SceneMetadata metadata,

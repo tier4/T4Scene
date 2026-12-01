@@ -224,20 +224,41 @@ void check_window_retention(const fs::path &configs, const fs::path &work) {
             std::vector<std::array<double, 3>>{
                 {36, 0, 0}, {37.5, 0, 0}, {38, 0, 0}, {40, 0, 0}},
         "positions must match sorted unique timestamps and receipts");
-  const auto replay = recorded.build_recorded_window(37 * step, {"recorded"});
+  const auto cutoff = 37 * step + 8;
+  check(recorded.ingest(route(34 * step, 11), cutoff - 1), "route rejected");
+  check(recorded.ingest(route(35 * step, 22), cutoff), "route rejected");
+  check(recorded.ingest(route(36 * step, 33), 38 * step + 5),
+        "future route rejected");
+  const auto default_window =
+      recorded.build_recorded_window_with_route(37 * step, {"recorded"});
+  const auto &replay = default_window.scene;
   check(replay.ego->tire_steering_angles->at(replay.current_index) == 0.25,
         "late steer leaked into a recorded decision");
   check(replay.ego->poses_3d->at(16 * (replay.current_index + 1) + 3) == 38,
         "future odometry must remain visible to recorded target rows");
-  const auto cutoff = 37 * step + 8;
-  const auto explicit_replay =
-      recorded.build_recorded_window(37 * step, {"recorded-tick"}, cutoff);
+  check(default_window.active_route &&
+            default_window.active_route->goal_pose.position.x == 11,
+        "default recorded cutoff must select the route at odometry receipt");
+  const auto explicit_window =
+      recorded.build_recorded_window_with_route(37 * step, {"recorded-tick"},
+                                                cutoff);
+  const auto &explicit_replay = explicit_window.scene;
   check(explicit_replay.ego->tire_steering_angles->at(
             explicit_replay.current_index) == 0.5,
         "an explicit cutoff must include what the decision received");
   check(explicit_replay.ego->odometry_timestamps_ns->get(
             explicit_replay.current_index + 3) == 40 * step,
         "the input cutoff must not hide recorded future odometry");
+  check(explicit_window.active_route &&
+            rclcpp::Time(explicit_window.active_route->header.stamp)
+                    .nanoseconds() == 35 * step &&
+            explicit_window.active_route->goal_pose.position.x == 22 &&
+            explicit_replay.goal_poses_3d->at(
+                explicit_replay.current_index * 16 + 3) == 22,
+        "the source route must match the recorded current row");
+  check(explicit_replay.goal_poses_3d->at(
+            (explicit_replay.current_index + 3) * 16 + 3) == 33,
+        "a future route must not replace the source route at the cutoff");
   const auto bounded = recorded.build_window(37 * step, {"bounded"}, cutoff);
   check(!bounded.ego->odometry_timestamps_ns->get(bounded.current_index + 3),
         "build_window must still apply its cutoff to future rows");

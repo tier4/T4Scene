@@ -145,6 +145,10 @@ odometry receipt rather than the first decision at that anchor. Future rows
 are sampled from the full recording. Regenerating a dataset with this cutoff
 can change inputs that previously included late arrivals.
 
+Use `build_recorded_window_with_route()` to also get the original ROS
+`active_route` for the current row. It uses the same input cutoff and still
+resamples future rows from the full recording.
+
 ### Inspect recording coverage before sampling
 
 `observation_timestamps_ns(component)` returns the sorted, unique times of

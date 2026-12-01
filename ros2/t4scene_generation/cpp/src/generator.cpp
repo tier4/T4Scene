@@ -714,6 +714,13 @@ WindowWithRoute SceneBuilder::build_window_with_route(
 T4Scene SceneBuilder::build_recorded_window(
     int64_t anchor, SceneMetadata meta,
     std::optional<int64_t> received_through) const {
+  return build_recorded_window_with_route(anchor, std::move(meta),
+                                          received_through)
+      .scene;
+}
+WindowWithRoute SceneBuilder::build_recorded_window_with_route(
+    int64_t anchor, SceneMetadata meta,
+    std::optional<int64_t> received_through) const {
   std::lock_guard lock(impl_->mutex);
   const auto grid = window_grid(impl_->config, anchor);
   if (!received_through) {
@@ -733,7 +740,10 @@ T4Scene SceneBuilder::build_recorded_window(
     if (!received_through)
       throw std::invalid_argument("recorded window requires an odometry anchor");
   }
-  return impl_->build(grid, std::move(meta), received_through, nullptr, true);
+  WindowWithRoute window;
+  window.scene = impl_->build(grid, std::move(meta), received_through,
+                             &window.active_route, true);
+  return window;
 }
 T4Scene SceneBuilder::build_latest_window(SceneMetadata meta) const {
   std::lock_guard lock(impl_->mutex);
