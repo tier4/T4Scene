@@ -86,7 +86,7 @@ def check_recording(bag):
     recording.validate()
     train = SceneBuilder.open_bag(bag, configs / "window.yaml")
     anchors = train.window_anchors()
-    window = train.build_window(anchors[len(anchors) // 2], "train")
+    window = train.build_recorded_window(anchors[len(anchors) // 2], "train")
     window.validate()
     print(
         f"{sum(counts.values())} accepted messages, {rejected} discarded, "

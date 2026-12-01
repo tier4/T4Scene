@@ -5,6 +5,14 @@ compatibility.
 
 ## Unreleased
 
+- The ROS2 generator can build a recorded window with a receipt cutoff for
+  history and current inputs and the full recording for future labels.
+  Regenerating a dataset with `build_recorded_window()` can exclude late
+  observations that earlier exports used as inputs. C++ callers can also get
+  the original route selected for the current row.
+- `observation_timestamps_ns()` and `odometry_positions()` expose accepted
+  observations before resampling for checking source coverage and travel distance.
+
 - ROS2 generation presets select routes by receipt time, so a re-published
   route can become active again even when its header stamp is unchanged.
   For recordings with different receipt and odometry clocks, see
