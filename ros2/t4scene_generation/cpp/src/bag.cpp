@@ -61,13 +61,20 @@ void stage_file_compressed_bag(const std::filesystem::path &bag,
   metadata_io.write_metadata(staging.string(), metadata);
 }
 
+template <class BagMessage>
+auto bag_receipt_time(const BagMessage &message, int)
+    -> decltype(message.recv_timestamp) {
+  return message.recv_timestamp;
+}
+template <class BagMessage>
+auto bag_receipt_time(const BagMessage &message, long)
+    -> decltype(message.time_stamp) {
+  return message.time_stamp;
+}
+
 template <class Msg>
 void ingest(SceneBuilder &b, const rosbag2_storage::SerializedBagMessage &m) {
-#ifdef T4SCENE_ROSBAG2_HAS_RECV_TIMESTAMP
-  const auto received_ns = m.recv_timestamp;
-#else
-  const auto received_ns = m.time_stamp;
-#endif
+  const auto received_ns = bag_receipt_time(m, 0);
   Msg msg;
   try {
     // A CDR stream starts with four bytes of encapsulation metadata.

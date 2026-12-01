@@ -21,9 +21,6 @@ set_target_properties(t4scene_generation PROPERTIES
   OUTPUT_NAME t4scene_ros2_generation
   EXPORT_NAME generation)
 target_compile_features(t4scene_generation PUBLIC cxx_std_17)
-if(rosbag2_storage_VERSION VERSION_GREATER_EQUAL "0.26.0")
-  target_compile_definitions(t4scene_generation PRIVATE T4SCENE_ROSBAG2_HAS_RECV_TIMESTAMP)
-endif()
 target_include_directories(t4scene_generation PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/cpp/include>
   $<INSTALL_INTERFACE:include>)
