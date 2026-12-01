@@ -1,6 +1,9 @@
 """Convert the experimental public Scene without silently dropping fields."""
 
 from copy import copy
+from dataclasses import fields
+
+import numpy as np
 
 from t4scene.data.tags import normalize_tags
 from t4scene.data.ego import EgoSequence
@@ -70,6 +73,74 @@ def to_proto(
     return result
 
 
+def _window_edges(offsets, start, stop, rows, size, name):
+    """Return the packed boundaries of rows ``[start, stop)`` as indices.
+
+    ``slice_time`` uses them to index a column, where a negative or decreasing
+    stored value would silently select other rows. Only the boundaries of the
+    window are checked.
+    """
+    if offsets is None:
+        raise ValueError(f"{name} are required")
+    edges = np.asarray(offsets)
+    if edges.ndim != 1 or len(edges) != rows + 1 or edges.dtype.kind not in "iu":
+        raise ValueError(f"{name} must hold one integer boundary per row and a final one")
+    part = edges[start : stop + 1]
+    if np.ma.getmaskarray(offsets[start : stop + 1]).any() or (
+        part[0] < 0 or part[-1] > size or np.any(part[1:] < part[:-1])
+    ):
+        raise ValueError(f"{name} must be increasing boundaries inside their column")
+    return int(part[0]), int(part[-1])
+
+
+def _check_window_offsets(scene, start, stop):
+    """Check every packed offset that cutting rows ``[start, stop)`` will index with."""
+    count = len(scene.timestamps_ns)
+    if isinstance(start, (bool, np.bool_)) or isinstance(stop, (bool, np.bool_)):
+        raise TypeError("window rows must be integers")
+    if not 0 <= start < stop <= count:
+        raise ValueError("window rows must be in bounds")
+    annotations = scene.annotations
+    if annotations is not None:
+        for kind, group in annotations.values.iter_groups():
+            name = {"boxes": "box", "cylinders": "cylinder", "polygons": "polygon"}[kind]
+            lo, hi = _window_edges(
+                getattr(annotations, name + "_offsets"),
+                start,
+                stop,
+                count,
+                len(group),
+                f"annotation {name} offsets",
+            )
+            if kind == "polygons" and group.vertices is not None:
+                _window_edges(
+                    group.offsets, lo, hi, len(group), len(group.vertices), "polygon vertex offsets"
+                )
+    signals = scene.traffic_lights
+    if signals is not None:
+        values = signals.values
+        groups = 0 if values.group_ids is None else len(values.group_ids)
+        lo, hi = _window_edges(
+            signals.group_offsets, start, stop, count, groups, "traffic light group offsets"
+        )
+        if values.group_ids is not None:
+            elements = [
+                len(getattr(values, field.name))
+                for field in fields(values)
+                if field.name.startswith("element_")
+                and field.name != "element_offsets"
+                and getattr(values, field.name) is not None
+            ]
+            _window_edges(
+                values.element_offsets,
+                lo,
+                hi,
+                groups,
+                min(elements, default=0),
+                "traffic light element offsets",
+            )
+
+
 def from_proto(
     message: pb.T4Scene,
     *,
@@ -85,6 +156,8 @@ def from_proto(
     ``rows=(start, stop)`` decodes only that window. The result equals
     ``from_proto(message).slice_time(start, stop)``, but camera, LiDAR and string
     rows outside the window are never decoded, and only the window is validated.
+    The packed offsets that select the window are always checked, so a malformed
+    stored offset cannot return another row's observations.
     ``current_index`` then replaces the message's current row, as an index into
     the stored rows, before the window is cut; the window must contain it. A
     message with ``model_data`` cannot be windowed here: decode it whole and
@@ -143,6 +216,7 @@ def from_proto(
     )
     if window:
         start, stop = rows
+        _check_window_offsets(scene, start, stop)
         scene = scene.slice_time(start, stop)
         for name, values in read_sensors(message, start, stop).items():
             setattr(scene, name, values)

@@ -115,3 +115,52 @@ def test_window_validation_covers_the_window_only(packed_scene):
     with pytest.raises(ValueError):
         T4Scene.from_proto(message, rows=(0, 5))
     T4Scene.from_proto(message, rows=(0, 5), validate=False)
+
+
+def set_offsets(array, values):
+    array.data = np.array(values, dtype="<i8").tobytes()
+
+
+@pytest.mark.parametrize(
+    ("column", "stored", "malformed"),
+    [
+        # Python would read [-5:-1] from the end of the column and return other rows' boxes.
+        (lambda m: m.annotations.box_offsets, [0, 1, 3, 3, 7, 12], [0, 1, 3, -5, -1, 12]),
+        (lambda m: m.annotations.box_offsets, [0, 1, 3, 3, 7, 12], [0, 1, 3, 3, 13, 12]),
+        (lambda m: m.annotations.box_offsets, [0, 1, 3, 3, 7, 12], [0, 1, 3, 8, 7, 12]),
+        (lambda m: m.annotations.polygon_offsets, [0, 1, 2, 2, 3, 4], [0, 1, 2, -2, -1, 4]),
+        (lambda m: m.annotations.values.polygons.offsets, [0, 3, 6, 9, 12], [0, 3, -6, -3, 12]),
+        (lambda m: m.traffic_lights.group_offsets, [0, 1, 2, 2, 3, 4], [0, 1, 2, -2, -1, 4]),
+        (lambda m: m.traffic_lights.values.element_offsets, [0, 2, 4, 6, 8], [0, 2, -4, -2, 8]),
+        (lambda m: m.traffic_lights.values.element_offsets, [0, 2, 4, 6, 8], [0, 2, 4, 9, 8]),
+    ],
+)
+@pytest.mark.parametrize("validate", [True, False])
+def test_window_rejects_malformed_offsets_it_would_index_with(
+    column, stored, malformed, validate, packed_scene
+):
+    message = pb.T4Scene.FromString(packed_scene.to_proto().SerializeToString())
+    assert np.frombuffer(column(message).data, dtype="<i8").tolist() == stored
+    set_offsets(column(message), malformed)
+    with pytest.raises(ValueError):
+        T4Scene.from_proto(message)
+    with pytest.raises(ValueError, match="offsets"):
+        T4Scene.from_proto(message, rows=(3, 4), current_index=3, validate=validate)
+    # The check is local to the window: rows that do not use the bad boundaries still decode.
+    T4Scene.from_proto(message, rows=(0, 1), current_index=0, validate=validate)
+
+
+def test_window_rejects_offsets_of_the_wrong_length(packed_scene):
+    message = pb.T4Scene.FromString(packed_scene.to_proto().SerializeToString())
+    set_offsets(message.annotations.box_offsets, [0, 1, 3, 3, 7])
+    message.annotations.box_offsets.shape[:] = [5]
+    with pytest.raises(ValueError, match="one integer boundary per row"):
+        T4Scene.from_proto(message, rows=(0, 2), current_index=1, validate=False)
+
+
+def test_window_rows_must_be_integers_in_bounds(packed_scene):
+    message = pb.T4Scene.FromString(packed_scene.to_proto().SerializeToString())
+    with pytest.raises(TypeError):
+        T4Scene.from_proto(message, rows=(False, True), current_index=0)
+    with pytest.raises(ValueError):
+        T4Scene.from_proto(message, rows=(-2, 4), current_index=3)
