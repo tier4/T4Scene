@@ -13,7 +13,6 @@ inline std::string_view frame_name(std::string_view name) {
 }
 enum class Method {
   Previous,
-  PreviousPerGroup,
   Nearest,
   Interpolate,
   InterpolateOrHold,
