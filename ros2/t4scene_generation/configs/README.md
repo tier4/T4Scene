@@ -1,10 +1,11 @@
 # Configure ROS2 Scene generation
 
-Pass one YAML file to `SceneBuilder` or `open_bag()` in [C++](../cpp/README.md)
-or [Python](../python/README.md). A file specifies the output time grid, ROS
-inputs, coordinate frames, and rules for selecting observations. To adapt a
-preset, copy its file and edit the fields you need. The builder loads the file
-as a complete configuration and rejects unknown or duplicate keys.
+A generation profile specifies the output time grid, ROS topics, coordinate
+frames, and how to select observations for each row. To adapt a preset, copy
+its YAML file, edit the fields you need, and pass the path to `SceneBuilder`
+or `open_bag()`. Sources that supply their own messages can also construct
+a [Python builder](../python/README.md) from a complete profile dictionary
+or a [C++ builder](../cpp/README.md) from YAML text with `SceneBuilder::from_yaml()`.
 
 ## Choose a preset
 
@@ -41,18 +42,22 @@ ends early, or has gaps. Fields without eligible observations are masked.
 
 ### Range
 
-Set `mode: range`. This mode uses the first odometry in the range and all
-observations. You may omit `grid.first_row`, `grid.reference_input`, and
-`observations.visibility`; explicit values must be `first_reference_in_range`,
-`odometry`, and `all_observations` respectively. Pass optional `start_ns` and `end_ns` to `build_range()` in the measurement
-clock. The start is inclusive, the end is exclusive, and the interval must
-contain an odometry measurement. If both bounds are supplied, `start_ns` must
-be less than `end_ns`.
+Use `build_range()` with `mode: range` to sample a whole recording or pass
+`start_ns` (inclusive) and `end_ns` (exclusive) on the measurement clock.
+The interval must contain odometry. With both bounds supplied, the start
+must precede the end.
 
-The grid starts at the first odometry measurement in the interval and has
-`current_index = 0`. It stops before the end bound when one is given. Otherwise
-it stops at or before the last odometry measurement on that grid. Measurements
-outside the interval can still support resampling near its edges.
+The [range preset](range.yaml) spells out three settings with fixed values.
+You can omit any of them in a custom range profile.
+
+| Setting | Effect |
+| --- | --- |
+| `grid.reference_input: odometry` | Odometry supplies the reference timestamps. It is the only supported range reference input. |
+| `grid.first_row: first_reference_in_range` | Row zero starts at the first odometry stamp inside the interval, which can be later than `start_ns`. Its `current_index` is 0. |
+| `observations.visibility: all_observations` | Measurements on either side of a row can support resampling, including measurements outside the requested interval. Each input still follows its own selection rule. |
+
+With an end bound, the last grid row falls strictly before it. Without one,
+the grid ends at or before the final odometry stamp.
 
 ## ROS2 inputs
 
@@ -168,10 +173,22 @@ steering, and acceleration can use the five measurement-time methods.
 Indicators, tracked objects, traffic lights, and routes use `previous` or
 `nearest`. The route also supports [`latest_received`](#select-the-active-route).
 
-`previous` takes the latest measurement at or before the row within
-`max_age_ns`. Traffic lights also support
-[`previous_per_group`](#select-traffic-lights-per-group). `nearest` takes the closest measurement within `max_delta_ns`
-and chooses the earlier one in a tie.
+By default, `previous` takes the latest measurement at or before the row
+within `max_age_ns`. Traffic lights also support
+[`previous_per_group`](#select-traffic-lights-per-group). `nearest` takes
+the closest measurement within `max_delta_ns` and chooses the earlier one in a tie.
+
+When a source rounds timestamps, `previous` and `previous_per_group` can
+accept a measurement slightly after the row. For example, to allow up to
+1 µs for tracked objects, replace the `annotations` entry under `resampling`:
+
+```yaml
+annotations: {method: previous, max_age_ns: 1000000000, timestamp_tolerance_ns: 1000}
+```
+
+A batch stamped 500 ns after a row can then supply that row if the visibility
+and receipt cutoffs admit it. The default tolerance is zero. The age limit
+still applies to the distance between the selected stamp and the row.
 
 The interpolation methods behave as follows for a target row at 10.0 s. The
 measurements shown are eligible and within the configured time limits.
@@ -230,11 +247,6 @@ For example, with a 200 ms limit and a row at 10.0 s:
 
 A row with messages in the limit but no groups is an observed empty set. A row
 without such messages is missing.
-
-The optional `timestamp_tolerance_ns` on `previous` and `previous_per_group`
-admits stamps slightly later than the grid row. Its default is zero. Age
-limits still apply to the distance from the row, and decision-time receipt and
-measurement cutoffs still apply before selection.
 
 ### Select the active route
 

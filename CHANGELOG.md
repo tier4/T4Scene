@@ -10,6 +10,12 @@ compatibility.
   nonempty `model_data` payload to the window. Decoding also
   shares the arrays of a camera calibration that repeats across rows. See
   [reading a Scene back](t4scene/python/README.md#save-a-scene-and-read-it-back).
+- ROS2 readers can opt into legacy vehicle box dimensions per recording.
+  `convert_tracked_objects()` also accepts a transform for sensor-frame messages.
+- ROS2 generation profiles can be supplied as a dictionary to the Python
+  builder. The `previous` and `previous_per_group` rules accept a forward
+  timestamp tolerance in nanoseconds, with a default of zero. Range profiles
+  can omit the fixed first-row, reference-input, and visibility settings.
 - The ROS2 generator can build a recorded window with a receipt cutoff for
   history and current inputs and the full recording for future labels.
   Regenerating a dataset with `build_recorded_window()` can exclude late
@@ -17,11 +23,6 @@ compatibility.
   the original route selected for the current row.
 - `observation_timestamps_ns()` and `odometry_positions()` expose accepted
   observations before resampling for checking source coverage and travel distance.
-- ROS recording readers can expand legacy vehicle boxes during conversion,
-  transform tracked objects from a sensor frame, and build a generator from a
-  Python profile dictionary. Discrete previous-sample rules support a timestamp
-  tolerance. Range profiles can omit their fixed origin, reference input, and
-  visibility settings.
 
 - ROS2 generation presets select routes by receipt time, so a re-published
   route can become active again even when its header stamp is unchanged.
