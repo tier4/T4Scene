@@ -19,6 +19,7 @@ from autoware_perception_msgs.msg import (
 from autoware_planning_msgs.msg import LaneletRoute, LaneletSegment, LaneletPrimitive
 from geometry_msgs.msg import AccelWithCovarianceStamped
 from nav_msgs.msg import Odometry
+import yaml
 import numpy as np
 from rclpy.serialization import serialize_message
 import rosbag2_py
@@ -444,6 +445,26 @@ class InstalledGenerationTest(unittest.TestCase):
             current = builder.build_recorded_window(anchor, "cutoff").current_frame
             self.assertIsNone(current.traffic_lights)
             self.assertIsNone(current.ego_status.turn_indicator)
+
+    def test_previous_keeps_exact_sample_when_newer_sample_exceeds_max_age(self):
+        profile = yaml.safe_load((CONFIGS / "range.yaml").read_text())
+        profile["resampling"]["indicator"] = {
+            "method": "previous",
+            "max_age_ns": 1000,
+            "timestamp_tolerance_ns": 2000,
+        }
+        builder = SceneBuilder(profile)
+        self.assertTrue(builder.ingest(odometry(0), 0))
+        self.assertTrue(builder.ingest(odometry(1), STEP))
+        for stamp, report in (
+            (0, TurnIndicatorsReport.ENABLE_LEFT),
+            (1500, TurnIndicatorsReport.ENABLE_RIGHT),
+        ):
+            msg = TurnIndicatorsReport(report=report)
+            msg.stamp.nanosec = stamp
+            self.assertTrue(builder.ingest(msg, stamp))
+        row = builder.build_range("turn").frame_at(0)
+        self.assertEqual(row.ego_status.turn_indicator_timestamp_ns, 0)
 
     def test_discrete_streams_and_acceleration(self):
         builder = SceneBuilder(CONFIGS / "range.yaml")

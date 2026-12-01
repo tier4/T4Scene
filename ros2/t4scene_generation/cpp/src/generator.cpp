@@ -77,7 +77,9 @@ View<T> eligible(const Samples<T> &rows, bool monotonic, Visibility visibility,
   }
   return selected;
 }
-int64_t latest_tolerated_stamp(int64_t time, int64_t tolerance) {
+int64_t latest_tolerated_stamp(int64_t time, const Rule &rule) {
+  const auto tolerance =
+      std::min(rule.tolerance_ns, rule.limit_ns.value_or(rule.tolerance_ns));
   return std::min(time, std::numeric_limits<int64_t>::max() - tolerance) +
          tolerance;
 }
@@ -86,8 +88,7 @@ std::optional<Sample<T>> select(const View<T> &rows, int64_t time,
                                 const Rule &rule) {
   if (rule.method == Method::Previous && rule.tolerance_ns) {
     auto end = std::upper_bound(
-        rows.begin(), rows.end(),
-        latest_tolerated_stamp(time, rule.tolerance_ns),
+        rows.begin(), rows.end(), latest_tolerated_stamp(time, rule),
         [](int64_t t, const auto &s) { return t < s->measured; });
     if (end == rows.begin())
       return {};
@@ -303,10 +304,7 @@ void pack_lights(T4Scene &scene,
   for (size_t i = 0; i < scene.size(); ++i) {
     const auto &view = split && i > scene.current_index ? future : past;
     const auto time = scene.timestamps_ns.at(i);
-    const int64_t tolerance =
-        std::min(input.rule.tolerance_ns,
-                 input.rule.limit_ns.value_or(input.rule.tolerance_ns));
-    const int64_t last = latest_tolerated_stamp(time, tolerance);
+    const int64_t last = latest_tolerated_stamp(time, input.rule);
     auto it = std::upper_bound(
         view.begin(), view.end(), last,
         [](int64_t t, const auto &s) { return t < s->measured; });
