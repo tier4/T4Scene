@@ -455,16 +455,39 @@ void pack(
     T4Scene &scene,
     const std::vector<
         const autoware_perception_msgs::msg::TrafficLightGroupArray *> &rows) {
+  std::vector<std::vector<
+      const autoware_perception_msgs::msg::TrafficLightGroupArray *>>
+      lists(rows.size());
+  for (size_t i = 0; i < rows.size(); ++i)
+    if (rows[i])
+      lists[i].push_back(rows[i]);
+  pack(scene, lists);
+}
+void pack(
+    T4Scene &scene,
+    const std::vector<std::vector<
+        const autoware_perception_msgs::msg::TrafficLightGroupArray *>> &rows) {
+  // The newest message gives the row its batch time.
+  std::vector<const autoware_perception_msgs::msg::TrafficLightGroupArray *>
+      newest;
+  for (const auto &row : rows)
+    newest.push_back(row.empty() ? nullptr : row.front());
   auto &batch = scene.traffic_lights.emplace();
-  batch.available = availability(rows);
-  batch.timestamps_ns =
-      timestamps(rows, [](const auto &m) { return measurement_time(m.stamp); });
+  batch.available = availability(newest);
+  batch.timestamps_ns = timestamps(
+      newest, [](const auto &m) { return measurement_time(m.stamp); });
   std::vector<int64_t> groups{0}, ids, offsets{0}, colors, shapes, statuses,
       times;
   std::vector<double> confidences;
-  for (const auto *m : rows) {
-    if (m)
+  for (const auto &row : rows) {
+    const size_t first = ids.size();
+    for (const auto *m : row) {
+      // Skip a group that a newer message of this row already gave.
+      const size_t newer = ids.size();
       for (const auto &g : m->traffic_light_groups) {
+        if (std::find(ids.begin() + first, ids.begin() + newer,
+                      g.traffic_light_group_id) != ids.begin() + newer)
+          continue;
         ids.push_back(g.traffic_light_group_id);
         for (const auto &e : g.elements) {
           colors.push_back(e.color);
@@ -475,6 +498,7 @@ void pack(
         }
         offsets.push_back(colors.size());
       }
+    }
     groups.push_back(ids.size());
   }
   auto column = [](auto &v) {

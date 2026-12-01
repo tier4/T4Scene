@@ -164,7 +164,8 @@ Indicators, tracked objects, traffic lights, and routes use `previous` or
 `nearest`. The route also supports [`latest_received`](#select-the-active-route).
 
 `previous` takes the latest measurement at or before the row within
-`max_age_ns`. `nearest` takes the closest measurement within `max_delta_ns`
+`max_age_ns`. Traffic lights also support
+[`previous_per_group`](#select-traffic-lights-per-group). `nearest` takes the closest measurement within `max_delta_ns`
 and chooses the earlier one in a tie.
 
 The interpolation methods behave as follows for a target row at 10.0 s. The
@@ -194,9 +195,36 @@ measurement timestamp. Missing rows mask both the value and its timestamp.
 All three presets hold tracked-object batches for up to 1 s with `previous`.
 A recent batch with zero objects is still an observation. If there is no
 eligible batch within 1 s, the row's tracked-object data is missing. Indicators
-and traffic lights use `previous` with a 200 ms limit. Odometry and steering
+use `previous` with a 200 ms limit, and traffic lights use
+`previous_per_group` with the same limit. Odometry and steering
 use `interpolate_or_hold_previous` with a 200 ms limit, as does acceleration
 in the offline presets.
+
+### Select traffic lights per group
+
+A traffic-light message is a partial update. Several recognizers can publish
+the topic, and each message lists only its publisher's groups. `previous`
+keeps one message, so a row loses the groups of every other publisher.
+
+`previous_per_group` applies `previous` to each group. A row holds every group
+observed at or before it within `max_age_ns`, and each group comes from the
+latest message that lists it. Elements are copied unchanged, including unknown
+colors, so a consumer decides how to treat them. Each element keeps its own
+message's stamp in `element_timestamps_ns`, and a consumer with a shorter
+expiry filters on it. The row's timestamp is the latest message's stamp. Messages
+with the same stamp all count; a group listed in several of them comes from
+the one that arrived last.
+
+For example, with a 200 ms limit and a row at 10.0 s:
+
+| Message stamp | Groups | In the row |
+| --- | --- | --- |
+| 9.75 s | 1 | no, older than the limit |
+| 9.85 s | 1, 2 | group 2 |
+| 9.95 s | 1 | group 1 |
+
+A row with messages in the limit but no groups is an observed empty set. A row
+without such messages is missing.
 
 ### Select the active route
 

@@ -48,10 +48,15 @@ Input input(const YAML::Node &root, const char *key,
   }
   if (const auto options = rule["options"])
     keys(options, option_keys);
-  if (method == "previous") {
+  if (method == "previous_per_group" &&
+      std::string_view(key) != "traffic_lights")
+    throw std::invalid_argument(std::string("unsupported selection method for ") +
+                                key + ": " + method);
+  if (method == "previous" || method == "previous_per_group") {
     keys(rule, {"method", "max_age_ns", "options"});
     return {text(root["inputs"], key),
-            {Method::Previous, limit(rule, "max_age_ns"), {}}};
+            {method == "previous" ? Method::Previous : Method::PreviousPerGroup,
+             limit(rule, "max_age_ns"), {}}};
   }
   Method selection;
   if (method == "nearest") {
@@ -115,7 +120,8 @@ Config load_config(const std::filesystem::path &path) {
       throw std::invalid_argument("topics must be distinct");
     if (binding.rule.method != Method::Previous &&
         binding.rule.method != Method::Nearest &&
-        binding.rule.method != Method::LatestReceived)
+        binding.rule.method != Method::LatestReceived &&
+        binding.rule.method != Method::PreviousPerGroup)
       throw std::invalid_argument("unsupported discrete selection method for " +
                                   key);
     c.additional.emplace(key, std::move(binding));
