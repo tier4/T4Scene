@@ -341,6 +341,31 @@ class InstalledGenerationTest(unittest.TestCase):
         replay = builder.build_window(36 * STEP, "live", received_through_ns=36 * STEP)
         self.assertIsNone(replay.current_frame.ego_status.tire_steering_angle)
 
+    def test_range_defaults_and_paired_inputs(self):
+        profile = {
+            "mode": "range",
+            "grid": {"interval_ns": STEP},
+            "frames": {"scene": "map", "body": "base_link"},
+            "inputs": {"odometry": "vehicle/odom"},
+            "observations": {"timestamp_order": "sorted"},
+            "resampling": {"odometry": {"method": "nearest"}},
+        }
+        self.assertEqual(SceneBuilder(profile).topic("odometry"), "vehicle/odom")
+        profile["grid"].update(first_row="first_reference_in_range", reference_input="odometry")
+        profile["observations"]["visibility"] = "all_observations"
+        self.assertTrue(SceneBuilder(profile).ingest(odometry(0), 0))
+        profile["grid"]["reference_input"] = "steering"
+        with self.assertRaisesRegex(ValueError, "range requires"):
+            SceneBuilder(profile)
+        del profile["grid"]["reference_input"]
+        profile["inputs"]["steering"] = "/steering"
+        with self.assertRaisesRegex(ValueError, r"inputs.steering and resampling.steering"):
+            SceneBuilder(profile)
+        del profile["inputs"]["steering"]
+        profile["inputs"]["odometry"] = "bad topic"
+        with self.assertRaisesRegex(ValueError, "bad topic"):
+            SceneBuilder(profile)
+
     def test_vehicle_box_expansion_in_message_frame(self):
         obj = TrackedObject()
         obj.shape.dimensions.x, obj.shape.dimensions.y = 4.0, 2.0

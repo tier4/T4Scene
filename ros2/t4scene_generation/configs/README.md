@@ -41,9 +41,10 @@ ends early, or has gaps. Fields without eligible observations are masked.
 
 ### Range
 
-Set `mode: range`, `grid.first_row: first_reference_in_range`,
-`grid.reference_input: odometry`, and `observations.visibility: all_observations`.
-Pass optional `start_ns` and `end_ns` to `build_range()` in the measurement
+Set `mode: range`. This mode uses the first odometry in the range and all
+observations. You may omit `grid.first_row`, `grid.reference_input`, and
+`observations.visibility`; explicit values must be `first_reference_in_range`,
+`odometry`, and `all_observations` respectively. Pass optional `start_ns` and `end_ns` to `build_range()` in the measurement
 clock. The start is inclusive, the end is exclusive, and the interval must
 contain an odometry measurement. If both bounds are supplied, `start_ns` must
 be less than `end_ns`.

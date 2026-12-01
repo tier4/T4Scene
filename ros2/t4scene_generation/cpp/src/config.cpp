@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <charconv>
 #include <limits>
+#include <rclcpp/expand_topic_or_service_name.hpp>
 #include <set>
 #include <yaml-cpp/yaml.h>
 
@@ -40,11 +41,18 @@ std::optional<int64_t> limit(const YAML::Node &map, const char *key) {
 }
 Input input(const YAML::Node &root, const char *key,
             std::initializer_list<std::string_view> option_keys = {}) {
+  if (!root["inputs"][key] || !root["resampling"][key])
+    throw std::invalid_argument(std::string("configure both inputs.") + key +
+                                " and resampling." + key);
+  const auto topic = text(root["inputs"], key);
+  // Validate ROS spelling while preserving relative names for live node
+  // namespaces.
+  rclcpp::expand_topic_or_service_name(topic, "t4scene_generation", "/");
   const auto rule = root["resampling"][key];
   const auto method = text(rule, "method");
   if (method == "latest_received" && std::string_view(key) == "route") {
     keys(rule, {"method"});
-    return {text(root["inputs"], key), {Method::LatestReceived, {}, {}}};
+    return {topic, {Method::LatestReceived, {}, {}}};
   }
   if (const auto options = rule["options"])
     keys(options, option_keys);
@@ -54,7 +62,7 @@ Input input(const YAML::Node &root, const char *key,
                                 key + ": " + method);
   if (method == "previous" || method == "previous_per_group") {
     keys(rule, {"method", "max_age_ns", "timestamp_tolerance_ns", "options"});
-    return {text(root["inputs"], key),
+    return {topic,
             {method == "previous" ? Method::Previous : Method::PreviousPerGroup,
              limit(rule, "max_age_ns"),
              {},
@@ -75,7 +83,7 @@ Input input(const YAML::Node &root, const char *key,
       throw std::invalid_argument("unsupported selection method: " + method);
     keys(rule, {"method", "max_delta_ns", "max_interpolation_gap_ns", "options"});
   }
-  return {text(root["inputs"], key),
+  return {topic,
           {selection, limit(rule, "max_delta_ns"),
            limit(rule, "max_interpolation_gap_ns")}};
 }
@@ -144,7 +152,9 @@ Config parse_documents(const std::vector<YAML::Node> &docs) {
     }
   }
   keys(root["observations"], {"visibility", "timestamp_order"});
-  const auto visibility = text(root["observations"], "visibility");
+  const auto visibility = !c.window && !root["observations"]["visibility"]
+                              ? "all_observations"
+                              : text(root["observations"], "visibility");
   if (visibility == "all_observations")
     c.visibility = Visibility::All;
   else if (visibility == "decision_snapshot")
@@ -171,8 +181,10 @@ Config parse_documents(const std::vector<YAML::Node> &docs) {
   } else {
     keys(grid, {"interval_ns", "first_row", "reference_input"});
     if (c.visibility != Visibility::All ||
-        text(grid, "first_row") != "first_reference_in_range" ||
-        text(grid, "reference_input") != "odometry")
+        (grid["first_row"] &&
+         text(grid, "first_row") != "first_reference_in_range") ||
+        (grid["reference_input"] &&
+         text(grid, "reference_input") != "odometry"))
       throw std::invalid_argument(
           "range requires all_observations and first reference odometry");
   }
