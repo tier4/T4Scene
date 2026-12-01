@@ -219,29 +219,36 @@ Samples<Vec> rotate_accelerations(const View<Accel> &input,
   }
   return output;
 }
+struct ReceiptCutoffs {
+  std::optional<int64_t> inputs, future;
+
+  bool separate_future(Visibility visibility, size_t current,
+                       size_t count) const {
+    return current + 1 < count &&
+           (visibility != Visibility::All || inputs != future);
+  }
+};
 template <class Msg>
-const Msg *pack_selected(T4Scene &scene,
-                         const Samples<std::shared_ptr<const Msg>> &rows,
-                         const Input &input, const Config &config,
-                         int64_t anchor, std::optional<int64_t> through,
-                         bool unrestricted_future,
-                         bool measurement_order = true) {
+const Msg *
+pack_selected(T4Scene &scene, const Samples<std::shared_ptr<const Msg>> &rows,
+              const Input &input, const Config &config, int64_t anchor,
+              const ReceiptCutoffs &cutoffs, bool measurement_order = true) {
   // Receipt-ordered route samples use their receipt time as the selection key.
   const bool by_receipt = input.rule.method == Method::LatestReceived;
   const auto visibility = by_receipt ? Visibility::All : config.visibility;
   const bool monotonic = measurement_order && !by_receipt && config.monotonic;
-  const bool split = (visibility != Visibility::All || unrestricted_future) &&
-                     scene.current_index + 1 < scene.size();
-  const auto past = eligible(rows, monotonic, visibility, anchor, through);
+  const bool split =
+      cutoffs.separate_future(visibility, scene.current_index, scene.size());
+  const auto past =
+      eligible(rows, monotonic, visibility, anchor, cutoffs.inputs);
   const auto future =
-      split ? eligible(rows, monotonic, Visibility::All, anchor,
-                       unrestricted_future ? std::nullopt : through)
+      split ? eligible(rows, monotonic, Visibility::All, anchor, cutoffs.future)
             : View<std::shared_ptr<const Msg>>{};
   const auto rule = by_receipt ? Rule{Method::Previous, {}, {}} : input.rule;
   std::optional<int64_t> current_receipt_cutoff;
   if (by_receipt && config.window &&
       config.visibility == Visibility::DecisionSnapshot)
-    current_receipt_cutoff = through;
+    current_receipt_cutoff = cutoffs.inputs;
   std::vector<const Msg *> selected;
   selected.reserve(scene.size());
   for (size_t i = 0; i < scene.size(); ++i) {
@@ -263,21 +270,18 @@ using Lights = autoware_perception_msgs::msg::TrafficLightGroupArray;
 void pack_lights(T4Scene &scene,
                  const Samples<std::shared_ptr<const Lights>> &rows,
                  const Input &input, const Config &config, int64_t anchor,
-                 std::optional<int64_t> through, bool unrestricted_future) {
+                 const ReceiptCutoffs &cutoffs) {
   if (input.rule.method != Method::PreviousPerGroup) {
-    pack_selected(scene, rows, input, config, anchor, through,
-                  unrestricted_future, false);
+    pack_selected(scene, rows, input, config, anchor, cutoffs, false);
     return;
   }
   const auto past =
-      eligible(rows, false, config.visibility, anchor, through, false);
-  const bool split =
-      (config.visibility != Visibility::All || unrestricted_future) &&
-      scene.current_index + 1 < scene.size();
-  const auto future =
-      split ? eligible(rows, false, Visibility::All, anchor,
-                       unrestricted_future ? std::nullopt : through, false)
-            : View<std::shared_ptr<const Lights>>{};
+      eligible(rows, false, config.visibility, anchor, cutoffs.inputs, false);
+  const bool split = cutoffs.separate_future(config.visibility,
+                                             scene.current_index, scene.size());
+  const auto future = split ? eligible(rows, false, Visibility::All, anchor,
+                                       cutoffs.future, false)
+                            : View<std::shared_ptr<const Lights>>{};
   std::vector<std::vector<const Lights *>> selected(scene.size());
   for (size_t i = 0; i < scene.size(); ++i) {
     const auto &view = split && i > scene.current_index ? future : past;
@@ -394,30 +398,25 @@ struct SceneBuilder::Impl {
       throw std::length_error("range too large");
     return build({*first, step, size_t(steps + 1), 0}, std::move(meta));
   }
-  T4Scene build(Grid grid, SceneMetadata metadata,
-                std::optional<int64_t> received_through = {},
+  T4Scene build(Grid grid, SceneMetadata metadata, ReceiptCutoffs cutoffs = {},
                 autoware_planning_msgs::msg::LaneletRoute::ConstSharedPtr
-                    *active_route = nullptr,
-                bool unrestricted_future = false) const {
+                    *active_route = nullptr) const {
     const auto n = grid.count;
     const auto anchor = grid_time(grid.first, grid.current, grid.step);
     const auto visibility = config.visibility;
-    const auto past_motion = eligible(motion, config.monotonic, visibility,
-                                      anchor, received_through);
+    const auto past_motion =
+        eligible(motion, config.monotonic, visibility, anchor, cutoffs.inputs);
     const auto past_steer = eligible(steering, config.monotonic, visibility,
-                                     anchor, received_through);
+                                     anchor, cutoffs.inputs);
     const bool separate_future =
-        (visibility != Visibility::All || unrestricted_future) &&
-        n > grid.current + 1;
-    const auto future_through =
-        unrestricted_future ? std::nullopt : received_through;
+        cutoffs.separate_future(visibility, grid.current, n);
     const auto future_motion =
         separate_future ? eligible(motion, config.monotonic, Visibility::All,
-                                   anchor, future_through)
+                                   anchor, cutoffs.future)
                         : View<Motion>{};
     const auto future_steer =
         separate_future ? eligible(steering, config.monotonic, Visibility::All,
-                                   anchor, future_through)
+                                   anchor, cutoffs.future)
                         : View<double>{};
     T4Scene scene;
     scene.scene_metadata = std::move(metadata);
@@ -466,21 +465,17 @@ struct SceneBuilder::Impl {
     }
     if (auto it = config.additional.find("indicator");
         it != config.additional.end())
-      pack_selected(scene, indicator, it->second, config, anchor,
-                    received_through, unrestricted_future);
+      pack_selected(scene, indicator, it->second, config, anchor, cutoffs);
     if (auto it = config.additional.find("annotations");
         it != config.additional.end())
-      pack_selected(scene, annotations, it->second, config, anchor,
-                    received_through, unrestricted_future);
+      pack_selected(scene, annotations, it->second, config, anchor, cutoffs);
     if (auto it = config.additional.find("traffic_lights");
         it != config.additional.end())
-      pack_lights(scene, traffic_lights, it->second, config, anchor,
-                  received_through, unrestricted_future);
+      pack_lights(scene, traffic_lights, it->second, config, anchor, cutoffs);
     if (auto it = config.additional.find("route");
         it != config.additional.end()) {
-      const auto *selected = pack_selected(scene, route, it->second, config,
-                                           anchor, received_through,
-                                           unrestricted_future);
+      const auto *selected =
+          pack_selected(scene, route, it->second, config, anchor, cutoffs);
       if (active_route && selected)
         *active_route = selected->source;
     }
@@ -492,8 +487,9 @@ struct SceneBuilder::Impl {
                                 anchor, through);
         return rotate_accelerations(samples, odometry, config.odometry.rule);
       };
-      auto past = aligned(visibility, past_motion, received_through);
-      auto future = separate_future ? aligned(Visibility::All, future_motion, future_through)
+      auto past = aligned(visibility, past_motion, cutoffs.inputs);
+      auto future = separate_future ? aligned(Visibility::All, future_motion,
+                                              cutoffs.future)
                                     : Samples<Vec>{};
       auto past_view = eligible(past, true, Visibility::All, anchor, {});
       auto future_view = eligible(future, true, Visibility::All, anchor, {});
@@ -699,7 +695,7 @@ SceneBuilder::build_window(int64_t anchor, SceneMetadata meta,
                            std::optional<int64_t> received_through) const {
   std::lock_guard lock(impl_->mutex);
   return impl_->build(window_grid(impl_->config, anchor), std::move(meta),
-                      received_through);
+                      {received_through, received_through});
 }
 WindowWithRoute SceneBuilder::build_window_with_route(
     int64_t anchor, SceneMetadata meta,
@@ -708,7 +704,7 @@ WindowWithRoute SceneBuilder::build_window_with_route(
   WindowWithRoute window;
   window.scene =
       impl_->build(window_grid(impl_->config, anchor), std::move(meta),
-                   received_through, &window.active_route);
+                   {received_through, received_through}, &window.active_route);
   return window;
 }
 T4Scene SceneBuilder::build_recorded_window(
@@ -741,8 +737,9 @@ WindowWithRoute SceneBuilder::build_recorded_window_with_route(
       throw std::invalid_argument("recorded window requires an odometry anchor");
   }
   WindowWithRoute window;
-  window.scene = impl_->build(grid, std::move(meta), received_through,
-                             &window.active_route, true);
+  window.scene =
+      impl_->build(grid, std::move(meta), {received_through, std::nullopt},
+                   &window.active_route);
   return window;
 }
 T4Scene SceneBuilder::build_latest_window(SceneMetadata meta) const {
