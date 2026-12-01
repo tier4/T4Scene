@@ -116,8 +116,17 @@ class T4Scene:
         *,
         map_resources: MapResourceStore | None = None,
         validate: bool = True,
+        rows: tuple[int, int] | None = None,
+        current_index: int | None = None,
+        slice_model_data: Callable[[ModelData, int, int], ModelData | None] | None = None,
     ) -> T4Scene:
         """Decode a Protobuf message into a NumPy-backed T4Scene.
+
+        ``rows=(start, stop)`` decodes only that window, with ``current_index``
+        (an index into the stored rows) as its current row when given. The result
+        equals decoding everything and calling ``slice_time(start, stop)``, without
+        decoding or validating the other rows. Nonempty model_data needs the
+        ``slice_model_data(payload, start, stop)`` callback of ``slice_time``.
 
         The codec decodes and validates data, resolving map references when a store
         is supplied and retaining an explicit MapReference otherwise. The result
@@ -127,7 +136,14 @@ class T4Scene:
         """
         from t4scene.protobuf import from_proto
 
-        return from_proto(message, map_resources=map_resources, validate=validate)
+        return from_proto(
+            message,
+            map_resources=map_resources,
+            validate=validate,
+            rows=rows,
+            current_index=current_index,
+            slice_model_data=slice_model_data,
+        )
 
     def reanchor(
         self,

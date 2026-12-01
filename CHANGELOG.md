@@ -5,6 +5,11 @@ compatibility.
 
 ## Unreleased
 
+- `T4Scene.from_proto(message, rows=(start, stop))` decodes one window of a
+  stored Scene without decoding or validating its other rows; `slice_model_data` cuts a
+  nonempty `model_data` payload to the window. Decoding also
+  shares the arrays of a camera calibration that repeats across rows. See
+  [reading a Scene back](t4scene/python/README.md#save-a-scene-and-read-it-back).
 - The ROS2 generator can build a recorded window with a receipt cutoff for
   history and current inputs and the full recording for future labels.
   Regenerating a dataset with `build_recorded_window()` can exclude late
