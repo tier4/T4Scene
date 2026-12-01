@@ -65,9 +65,30 @@ PYBIND11_MODULE(_native, m) {
   bind_message<autoware_planning_msgs::msg::LaneletRoute>(api, "route");
   bind_message<geometry_msgs::msg::AccelWithCovarianceStamped>(api,
                                                                "acceleration");
-  api.def(py::init<const std::filesystem::path &>())
-      .def_static("open_bag", &t4scene::ros2::generation::open_bag,
-                  py::call_guard<py::gil_scoped_release>())
+  using namespace t4scene::ros2::generation;
+  m.def(
+      "convert_tracked_objects",
+      [](const py::bytes &payload, const BoxExpansion &expansion,
+         const std::optional<t4scene::Transform3D> &transform) {
+        t4scene::protobuf::Annotations result;
+        t4scene::protobuf::record_io::write(
+            convert_tracked_objects(
+                decode<autoware_perception_msgs::msg::TrackedObjects>(payload),
+                expansion, transform),
+            result);
+        return py::bytes(result.SerializeAsString());
+      });
+  api.def(py::init<const std::filesystem::path &, BoxExpansion>(),
+          py::arg("config"), py::arg("box_expansion") = BoxExpansion{})
+      .def_static("from_yaml", &SceneBuilder::from_yaml)
+      .def_static(
+          "open_bag",
+          py::overload_cast<const std::filesystem::path &,
+                            const std::filesystem::path &, BoxExpansion>(
+              &open_bag),
+          py::arg("bag"), py::arg("config"),
+          py::arg("box_expansion") = BoxExpansion{},
+          py::call_guard<py::gil_scoped_release>())
       .def("window",
            [](const SceneBuilder &b, int64_t anchor, const py::object &id,
               std::optional<int64_t> through) {

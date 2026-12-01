@@ -230,6 +230,11 @@ For example, with a 200 ms limit and a row at 10.0 s:
 A row with messages in the limit but no groups is an observed empty set. A row
 without such messages is missing.
 
+The optional `timestamp_tolerance_ns` on `previous` and `previous_per_group`
+admits stamps slightly later than the grid row. Its default is zero. Age
+limits still apply to the distance from the row, and decision-time receipt and
+measurement cutoffs still apply before selection.
+
 ### Select the active route
 
 All three presets use `latest_received`. A route stays active from its receipt

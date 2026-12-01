@@ -9,14 +9,24 @@
 #include <cstdint>
 #include <filesystem>
 #include <geometry_msgs/msg/accel_with_covariance_stamped.hpp>
+#include <map>
 #include <memory>
 #include <nav_msgs/msg/odometry.hpp>
 #include <optional>
 #include <string>
 #include <t4_scene/scene.hpp>
+#include <utility>
 #include <vector>
 
 namespace t4scene::ros2::generation {
+
+// ROS ObjectClassification label -> (total width added, front extension), in
+// metres.
+using BoxExpansion = std::map<uint8_t, std::pair<double, double>>;
+Annotations convert_tracked_objects(
+    const autoware_perception_msgs::msg::TrackedObjects &msg,
+    const BoxExpansion &box_expansion = {},
+    const std::optional<Transform3D> &scene_from_message = std::nullopt);
 
 struct WindowWithRoute {
   T4Scene scene;
@@ -27,6 +37,9 @@ struct WindowWithRoute {
 class SceneBuilder {
 public:
   explicit SceneBuilder(const std::filesystem::path &config);
+  SceneBuilder(const std::filesystem::path &config, BoxExpansion box_expansion);
+  static std::unique_ptr<SceneBuilder>
+  from_yaml(const std::string &yaml, BoxExpansion box_expansion = {});
   ~SceneBuilder();
 
   // Admit one message to its configured input. False means it was discarded.
@@ -102,11 +115,16 @@ public:
 
 private:
   struct Impl;
+  explicit SceneBuilder(std::unique_ptr<Impl> impl);
   std::unique_ptr<Impl> impl_;
 };
 
 // Load a recording into a fresh builder using recorder timestamps.
 std::unique_ptr<SceneBuilder>
 open_bag(const std::filesystem::path &bag, const std::filesystem::path &config);
+
+std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
+                                       const std::filesystem::path &config,
+                                       BoxExpansion box_expansion);
 
 } // namespace t4scene::ros2::generation

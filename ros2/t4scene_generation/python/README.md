@@ -40,6 +40,22 @@ for anchor_ns in builder.window_anchors(interval_ns=500_000_000):
     # Pass the Scene to a training adapter or dataset writer.
 ```
 
+For legacy Perception recordings, pass
+`box_expansion=LEGACY_VEHICLE_BOX_EXPANSION` (imported from
+`t4scene_generation`) to `open_bag()`. This widens car, truck and bus boxes
+to include mirrors. Trucks and buses also extend forward when the reported
+orientation is usable. Leave this keyword unset for recordings that already
+include mirrors. Custom mappings use ROS classification IDs and pairs of
+(total width added, front extension) in metres.
+
+A source that already reads messages can pass a profile dictionary to
+`SceneBuilder(config, box_expansion=...)` and ingest them directly. To
+convert only a tracked-object batch, call
+`convert_tracked_objects(msg, scene_from_message=matrix, box_expansion=...)`.
+The 4×4 rigid transform maps the message frame to the Scene frame. Expansion
+uses the message's horizontal plane before transforming the geometry and
+projecting motion and footprints to Scene XY.
+
 `window_anchors()` makes regularly spaced requests starting at the first
 odometry measurement. Each request selects the latest odometry measurement at
 or before the request time, and each matched timestamp appears once. The

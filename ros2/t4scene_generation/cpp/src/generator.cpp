@@ -77,9 +77,26 @@ View<T> eligible(const Samples<T> &rows, bool monotonic, Visibility visibility,
   }
   return selected;
 }
+int64_t latest_tolerated_stamp(int64_t time, int64_t tolerance) {
+  return std::min(time, std::numeric_limits<int64_t>::max() - tolerance) +
+         tolerance;
+}
 template <class T>
 std::optional<Sample<T>> select(const View<T> &rows, int64_t time,
                                 const Rule &rule) {
+  if (rule.method == Method::Previous && rule.tolerance_ns) {
+    auto end = std::upper_bound(
+        rows.begin(), rows.end(),
+        latest_tolerated_stamp(time, rule.tolerance_ns),
+        [](int64_t t, const auto &s) { return t < s->measured; });
+    if (end == rows.begin())
+      return {};
+    const auto *candidate = *std::prev(end);
+    if (rule.limit_ns &&
+        distance(candidate->measured, time) > uint64_t(*rule.limit_ns))
+      return {};
+    return *candidate;
+  }
   auto it = std::lower_bound(
       rows.begin(), rows.end(), time,
       [](const auto &s, int64_t t) { return s->measured < t; });
@@ -286,8 +303,12 @@ void pack_lights(T4Scene &scene,
   for (size_t i = 0; i < scene.size(); ++i) {
     const auto &view = split && i > scene.current_index ? future : past;
     const auto time = scene.timestamps_ns.at(i);
+    const int64_t tolerance =
+        std::min(input.rule.tolerance_ns,
+                 input.rule.limit_ns.value_or(input.rule.tolerance_ns));
+    const int64_t last = latest_tolerated_stamp(time, tolerance);
     auto it = std::upper_bound(
-        view.begin(), view.end(), time,
+        view.begin(), view.end(), last,
         [](int64_t t, const auto &s) { return t < s->measured; });
     while (it != view.begin()) {
       --it;
@@ -302,6 +323,7 @@ void pack_lights(T4Scene &scene,
 } // namespace
 struct SceneBuilder::Impl {
   Config config;
+  const BoxExpansion box_expansion;
   mutable std::mutex mutex;
   Samples<Motion> motion;
   Samples<double> steering;
@@ -375,7 +397,10 @@ struct SceneBuilder::Impl {
     }
   }
 
-  explicit Impl(Config c) : config(std::move(c)) {}
+  Impl(Config c, BoxExpansion expansion)
+      : config(std::move(c)), box_expansion(std::move(expansion)) {
+    validate_box_expansion(box_expansion);
+  }
   T4Scene range(std::optional<int64_t> start, std::optional<int64_t> end,
                 SceneMetadata meta) const {
     if (config.window)
@@ -518,7 +543,18 @@ struct SceneBuilder::Impl {
   }
 };
 SceneBuilder::SceneBuilder(const std::filesystem::path &config)
-    : impl_(std::make_unique<Impl>(load_config(config))) {}
+    : SceneBuilder(config, {}) {}
+SceneBuilder::SceneBuilder(const std::filesystem::path &config,
+                           BoxExpansion expansion)
+    : SceneBuilder(
+          std::make_unique<Impl>(load_config(config), std::move(expansion))) {}
+SceneBuilder::SceneBuilder(std::unique_ptr<Impl> impl)
+    : impl_(std::move(impl)) {}
+std::unique_ptr<SceneBuilder> SceneBuilder::from_yaml(const std::string &yaml,
+                                                      BoxExpansion expansion) {
+  return std::unique_ptr<SceneBuilder>(new SceneBuilder(
+      std::make_unique<Impl>(parse_config(yaml), std::move(expansion))));
+}
 SceneBuilder::~SceneBuilder() = default;
 bool SceneBuilder::ingest(const nav_msgs::msg::Odometry &msg,
                           int64_t received) {
@@ -567,7 +603,7 @@ bool SceneBuilder::ingest(
   return impl_->admit(impl_->annotations, topic("annotations"), received, [&] {
     if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
       throw std::invalid_argument("unexpected annotations frame");
-    auto objects = read_annotations(msg);
+    auto objects = read_annotations(msg, impl_->box_expansion);
     const auto stamp = objects.timestamp_ns.value();
     return std::pair{stamp,
                      std::make_shared<const Annotations>(std::move(objects))};
@@ -577,7 +613,7 @@ T4Scene SceneBuilder::convert(
     const autoware_perception_msgs::msg::TrackedObjects &msg) const {
   if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
     throw std::invalid_argument("unexpected annotations frame");
-  auto objects = read_annotations(msg);
+  auto objects = read_annotations(msg, impl_->box_expansion);
   auto scene = observation(objects.timestamp_ns.value());
   pack(scene, std::move(objects));
   scene.validate();

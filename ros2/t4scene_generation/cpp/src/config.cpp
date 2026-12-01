@@ -53,10 +53,12 @@ Input input(const YAML::Node &root, const char *key,
     throw std::invalid_argument(std::string("unsupported selection method for ") +
                                 key + ": " + method);
   if (method == "previous" || method == "previous_per_group") {
-    keys(rule, {"method", "max_age_ns", "options"});
+    keys(rule, {"method", "max_age_ns", "timestamp_tolerance_ns", "options"});
     return {text(root["inputs"], key),
             {method == "previous" ? Method::Previous : Method::PreviousPerGroup,
-             limit(rule, "max_age_ns"), {}}};
+             limit(rule, "max_age_ns"),
+             {},
+             limit(rule, "timestamp_tolerance_ns").value_or(0)}};
   }
   Method selection;
   if (method == "nearest") {
@@ -77,9 +79,7 @@ Input input(const YAML::Node &root, const char *key,
           {selection, limit(rule, "max_delta_ns"),
            limit(rule, "max_interpolation_gap_ns")}};
 }
-} // namespace
-Config load_config(const std::filesystem::path &path) {
-  const auto docs = YAML::LoadAllFromFile(path.string());
+Config parse_documents(const std::vector<YAML::Node> &docs) {
   if (docs.size() != 1)
     throw std::invalid_argument("expected one generation document");
   const auto &root = docs.front();
@@ -180,5 +180,12 @@ Config load_config(const std::filesystem::path &path) {
   if (c.interval_ns == 0)
     throw std::invalid_argument("interval_ns must be positive");
   return c;
+}
+} // namespace
+Config load_config(const std::filesystem::path &path) {
+  return parse_documents(YAML::LoadAllFromFile(path.string()));
+}
+Config parse_config(const std::string &yaml) {
+  return parse_documents(YAML::LoadAll(yaml));
 }
 } // namespace t4scene::ros2::generation
