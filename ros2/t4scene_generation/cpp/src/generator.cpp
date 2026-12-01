@@ -711,26 +711,29 @@ WindowWithRoute SceneBuilder::build_window_with_route(
                    received_through, &window.active_route);
   return window;
 }
-T4Scene SceneBuilder::build_recorded_window(int64_t anchor,
-                                           SceneMetadata meta) const {
+T4Scene SceneBuilder::build_recorded_window(
+    int64_t anchor, SceneMetadata meta,
+    std::optional<int64_t> received_through) const {
   std::lock_guard lock(impl_->mutex);
   const auto grid = window_grid(impl_->config, anchor);
-  const auto &motion = impl_->motion;
-  std::optional<int64_t> receipt;
-  if (impl_->config.monotonic) {
-    const auto sample = std::lower_bound(
-        motion.begin(), motion.end(), anchor,
-        [](const auto &row, int64_t t) { return row.measured < t; });
-    if (sample != motion.end() && sample->measured == anchor)
-      receipt = sample->received;
-  } else {
-    for (const auto &sample : motion)
-      if (sample.measured == anchor && (!receipt || sample.received > *receipt))
-        receipt = sample.received;
+  if (!received_through) {
+    const auto &motion = impl_->motion;
+    if (impl_->config.monotonic) {
+      const auto sample = std::lower_bound(
+          motion.begin(), motion.end(), anchor,
+          [](const auto &row, int64_t t) { return row.measured < t; });
+      if (sample != motion.end() && sample->measured == anchor)
+        received_through = sample->received;
+    } else {
+      for (const auto &sample : motion)
+        if (sample.measured == anchor &&
+            (!received_through || sample.received > *received_through))
+          received_through = sample.received;
+    }
+    if (!received_through)
+      throw std::invalid_argument("recorded window requires an odometry anchor");
   }
-  if (!receipt)
-    throw std::invalid_argument("recorded window requires an odometry anchor");
-  return impl_->build(grid, std::move(meta), receipt, nullptr, true);
+  return impl_->build(grid, std::move(meta), received_through, nullptr, true);
 }
 T4Scene SceneBuilder::build_latest_window(SceneMetadata meta) const {
   std::lock_guard lock(impl_->mutex);

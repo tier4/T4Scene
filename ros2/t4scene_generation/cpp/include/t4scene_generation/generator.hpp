@@ -64,10 +64,13 @@ public:
   WindowWithRoute build_window_with_route(
       int64_t anchor_ns, SceneMetadata metadata,
       std::optional<int64_t> received_through_ns = std::nullopt) const;
-  // In addition to the profile's visibility rules, limit receipts through the
-  // current row to that of the exact odometry anchor. Future rows are not
-  // limited by this receipt time.
-  T4Scene build_recorded_window(int64_t anchor_ns, SceneMetadata metadata) const;
+  // Apply the receipt cutoff only to history and current rows, in addition
+  // to the profile's visibility rules. If omitted, use the receipt of the
+  // exact odometry anchor, choosing the latest receipt among accepted
+  // samples with that measurement time.
+  T4Scene build_recorded_window(
+      int64_t anchor_ns, SceneMetadata metadata,
+      std::optional<int64_t> received_through_ns = std::nullopt) const;
   T4Scene build_latest_window(SceneMetadata metadata) const;
   // An omitted bound uses the extent of the reference measurements.
   T4Scene build_range(SceneMetadata metadata,

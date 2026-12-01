@@ -211,21 +211,36 @@ void check_window_retention(const fs::path &configs, const fs::path &work) {
         "out-of-order odometry rejected in sorted profile");
   check(recorded.ingest(steer(36 * step, 0.25), 37 * step + 7),
         "visible steer rejected");
-  check(recorded.ingest(steer(37 * step, 0.5), 38 * step + 5),
+  check(recorded.ingest(steer(37 * step, 0.5), 37 * step + 8),
         "late steer rejected");
   check(recorded.ingest(odom(38 * step, 38), 38 * step + 5),
         "future odometry rejected");
+  check(recorded.ingest(odom(40 * step, 40), 40 * step + 5),
+        "later future odometry rejected");
   check(recorded.observation_timestamps_ns("odometry") ==
-            std::vector<int64_t>{36 * step, 37 * step, 38 * step},
+            std::vector<int64_t>{36 * step, 37 * step, 38 * step, 40 * step},
         "wrong odometry observation timestamps");
   check(recorded.odometry_positions() ==
-            std::vector<std::array<double, 3>>{{36, 0, 0}, {37.5, 0, 0}, {38, 0, 0}},
+            std::vector<std::array<double, 3>>{
+                {36, 0, 0}, {37.5, 0, 0}, {38, 0, 0}, {40, 0, 0}},
         "positions must match sorted unique timestamps and receipts");
   const auto replay = recorded.build_recorded_window(37 * step, {"recorded"});
   check(replay.ego->tire_steering_angles->at(replay.current_index) == 0.25,
         "late steer leaked into a recorded decision");
   check(replay.ego->poses_3d->at(16 * (replay.current_index + 1) + 3) == 38,
         "future odometry must remain visible to recorded target rows");
+  const auto cutoff = 37 * step + 8;
+  const auto explicit_replay =
+      recorded.build_recorded_window(37 * step, {"recorded-tick"}, cutoff);
+  check(explicit_replay.ego->tire_steering_angles->at(
+            explicit_replay.current_index) == 0.5,
+        "an explicit cutoff must include what the decision received");
+  check(explicit_replay.ego->odometry_timestamps_ns->get(
+            explicit_replay.current_index + 3) == 40 * step,
+        "the input cutoff must not hide recorded future odometry");
+  const auto bounded = recorded.build_window(37 * step, {"bounded"}, cutoff);
+  check(!bounded.ego->odometry_timestamps_ns->get(bounded.current_index + 3),
+        "build_window must still apply its cutoff to future rows");
 
   const auto path = work / "retention.yaml";
   std::ofstream(path) << R"(mode: window

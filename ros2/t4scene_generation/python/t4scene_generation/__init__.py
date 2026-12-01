@@ -33,9 +33,12 @@ class SceneBuilder:
     def build_window(self, anchor_ns, scene_id, *, received_through_ns=None):
         return _scene(self._builder.window(anchor_ns, scene_id, received_through_ns))
 
-    def build_recorded_window(self, anchor_ns, scene_id):
-        """Use the anchor's receipt cutoff for inputs and keep the recorded future."""
-        return _scene(self._builder.recorded_window(anchor_ns, scene_id))
+    def build_recorded_window(self, anchor_ns, scene_id, *, received_through_ns=None):
+        """Limit input receipts without limiting future rows.
+
+        By default the cutoff is the recorded receipt of the odometry anchor.
+        """
+        return _scene(self._builder.recorded_window(anchor_ns, scene_id, received_through_ns))
 
     def build_latest_window(self, scene_id):
         return _scene(self._builder.latest_window(scene_id))
@@ -51,11 +54,11 @@ class SceneBuilder:
         return self._builder.window_anchors(interval_ns)
 
     def observation_timestamps_ns(self, component):
-        """Return the sorted, unique observation timestamps before resampling."""
+        """Return sorted, unique pre-resampling timestamps as an int64 NumPy array."""
         return self._builder.observation_timestamps_ns(component)
 
     def odometry_positions(self):
-        """Return XYZ positions aligned with the accepted odometry timestamps."""
+        """Return float64 XYZ positions of shape (N, 3) in odometry timestamp order."""
         return self._builder.odometry_positions()
 
     def topic(self, component):

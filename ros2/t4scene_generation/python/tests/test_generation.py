@@ -19,6 +19,7 @@ from autoware_perception_msgs.msg import (
 from autoware_planning_msgs.msg import LaneletRoute, LaneletSegment, LaneletPrimitive
 from geometry_msgs.msg import AccelWithCovarianceStamped
 from nav_msgs.msg import Odometry
+import numpy as np
 from rclpy.serialization import serialize_message
 import rosbag2_py
 
@@ -70,6 +71,49 @@ def test_monotonic_odometry_warns_after_pruning_the_buffer(capfd):
 
 
 class InstalledGenerationTest(unittest.TestCase):
+    def test_observation_helpers_return_sorted_unique_numpy_snapshots(self):
+        builder = SceneBuilder(CONFIGS / "window.yaml")
+        stamps = builder.observation_timestamps_ns("odometry")
+        positions = builder.odometry_positions()
+        self.assertIsInstance(stamps, np.ndarray)
+        self.assertEqual((stamps.dtype, stamps.shape), (np.int64, (0,)))
+        self.assertIsInstance(positions, np.ndarray)
+        self.assertEqual((positions.dtype, positions.shape), (np.float64, (0, 3)))
+
+        for stamp, receipt, x in ((12, 20, 12.0), (10, 17, 14.0), (10, 16, 15.0)):
+            msg = odometry(stamp)
+            msg.pose.pose.position.x = x
+            self.assertTrue(builder.ingest(msg, receipt * STEP))
+        stamps = builder.observation_timestamps_ns("odometry")
+        positions = builder.odometry_positions()
+        self.assertEqual((stamps.dtype, stamps.shape), (np.int64, (2,)))
+        self.assertEqual((positions.dtype, positions.shape), (np.float64, (2, 3)))
+        builder.reset()
+        np.testing.assert_array_equal(stamps, [10 * STEP, 12 * STEP])
+        np.testing.assert_array_equal(positions, [[14.0, 0.0, 0.0], [12.0, 0.0, 0.0]])
+
+    def test_recorded_window_can_set_its_input_receipt_cutoff(self):
+        builder = SceneBuilder(CONFIGS / "window.yaml")
+        anchor = 40 * STEP
+        self.assertTrue(builder.ingest(odometry(40), 41 * STEP))
+        self.assertTrue(builder.ingest(odometry(43), 45 * STEP))
+        for stamp, receipt, angle in ((39, 39, 0.25), (40, 42, 0.5)):
+            msg = SteeringReport(steering_tire_angle=angle)
+            msg.stamp = odometry(stamp).header.stamp
+            self.assertTrue(builder.ingest(msg, receipt * STEP))
+
+        default = builder.build_recorded_window(anchor, "odometry-receipt")
+        self.assertEqual(default.ego.tire_steering_angles[default.current_index], 0.25)
+        explicit = builder.build_recorded_window(
+            anchor, "decision-receipt", received_through_ns=42 * STEP
+        )
+        row = explicit.current_index
+        self.assertEqual(explicit.ego.tire_steering_angles[row], 0.5)
+        self.assertEqual(explicit.ego.odometry_timestamps_ns[row + 3], 43 * STEP)
+
+        bounded = builder.build_window(anchor, "bounded", received_through_ns=42 * STEP)
+        self.assertTrue(bounded.ego.odometry_timestamps_ns.mask[row + 3])
+
     def test_recorded_window_traffic_lights_use_later_arrivals_only_in_future(self):
         template = (
             (CONFIGS / "online.yaml").read_text().replace("future_steps: 0", "future_steps: 1")

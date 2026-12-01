@@ -133,12 +133,27 @@ For decision replay, load the bag with `online.yaml`. Pass the original
 anchor and the inclusive receipt cutoff as the first and third arguments
 to `build_window()`, for example
 `replay->build_window(anchor_ns, {"decision-42"}, received_through_ns)`.
+This cutoff applies to every row. Use `build_window_with_route()` if you also
+need the original ROS route message rather than the selected route in the Scene.
 
-`build_recorded_window()` uses the odometry anchor's recorded receipt as the
-cutoff for history and current rows while resampling future rows without that
-cutoff. This models a decision at odometry receipt, not a recorded timer tick.
-Use `build_window()` without a cutoff when the profile's visibility rules alone
-should govern all rows.
+`build_recorded_window()` applies its cutoff only to history and current
+rows. Pass the original decision time as the third argument when it is known.
+Otherwise the anchor must match an odometry measurement exactly. In `sorted`
+mode, if that measurement has multiple receipts, the cutoff is the latest
+receipt, so corrections can be included. This fallback models a decision at
+odometry receipt rather than the first decision at that anchor. Future rows
+are sampled from the full recording. Regenerating a dataset with this cutoff
+can change inputs that previously included late arrivals.
+
+### Inspect recording coverage before sampling
+
+`observation_timestamps_ns(component)` returns the sorted, unique times of
+accepted observations, without resampling. A receipt-ordered route reports
+receipt times. Dataset exporters can use these timelines to avoid windows
+that cross a gap in a required topic. `odometry_positions()` returns the XYZ
+positions corresponding to the odometry timeline in the configured Scene
+frame. Use them to screen a bag by traveled distance without building a
+resampled Scene.
 
 ## Convert a single observation
 
