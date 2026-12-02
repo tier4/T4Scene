@@ -202,11 +202,13 @@ masked NumPy observations with a Torch origin, supply a fixed origin.
 ## Install in another project
 
 Install the standalone SDK by version from a Python index that carries the
-release. Request the extras that your application uses.
+release.
 
 ```bash
-python -m pip install 't4scene[maps,tensor]==0.1.0'
+python -m pip install 't4scene==0.1.0'
 ```
+
+Add `[maps]` for native Lanelet2 maps or `[tensor]` for PyTorch tensors.
 
 For a source install, pin the release tag. The installer needs read access to
 the repository.

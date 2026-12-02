@@ -40,9 +40,10 @@ Describe any migration a caller needs to perform.
    three manifests name the release.
 2. Merge the release changes, then tag the release commit on `main` as
    `vX.Y.Z`. The [CI workflow](.github/workflows/ci.yml) checks the tag against
-   the manifests, tests the installed Python wheel, and builds downstream C++
-   consumers against the unpacked SDK on Ubuntu 22.04 and 24.04. A manual CI
-   run on the release branch also creates candidate artifacts.
+   the manifests, builds the Python distributions once, and tests the same
+   wheel on Python 3.10 and 3.12. It builds downstream C++ consumers against
+   the unpacked SDK on Ubuntu 22.04 and 24.04. A manual CI run on the release
+   branch also creates candidate artifacts.
 3. After the tag's CI run succeeds, download `release-python` and the
    `release-cpp-*` artifacts from that run. Collect their contents in one
    directory and run `sha256sum t4scene*.whl t4scene*.tar.gz > SHA256SUMS`.
