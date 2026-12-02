@@ -350,6 +350,26 @@ void position_covariances_are_symmetric_and_rotate_with_the_scene() {
                                   0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1},
                                  {3, 3, 3});
   rejects<std::invalid_argument>([&] { scene.validate(); });
+  // The rule's tolerance is on the smallest eigenvalue, 1e-9 * (1 + trace),
+  // as in the Python SDK: -8e-10 passes, -1e-5 beside a unit variance fails.
+  auto with_first = [&](std::vector<double> first) {
+    first.insert(first.end(), {1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1});
+    auto edited = scene;
+    edited.ego->position_covariances_3d =
+        Array<double>::from_values(std::move(first), {3, 3, 3});
+    return edited;
+  };
+  const double off = -0.5000000004;
+  with_first({1, off, off, off, 1, off, off, off, 1}).validate();
+  rejects<std::invalid_argument>(
+      [&] { with_first({0, 1e-5, 0, 1e-5, 0, 0, 0, 0, 1}).validate(); });
+  {
+    // Fields added later come last: aggregates written before still compile.
+    EgoStatus status{{}, {}, {}, {}, 0.25};
+    check(status.tire_steering_angle == 0.25 &&
+              !status.position_covariance_3d,
+          "positional ego status fields keep their meaning");
+  }
   // No uncertainty across one axis is still one.
   scene.ego->position_covariances_3d =
       Array<double>::from_values({0.09, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,

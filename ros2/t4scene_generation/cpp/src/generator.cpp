@@ -1,6 +1,5 @@
 #include "config.hpp"
 #include "observations.hpp"
-#include <Eigen/Eigenvalues>
 #include <Eigen/Geometry>
 #include <algorithm>
 #include <array>
@@ -177,26 +176,19 @@ Grid window_grid(const Config &c, int64_t anchor) {
           size_t(history)};
 }
 // The position block of a row-major 6x6 pose covariance, in the parent frame.
-// Unknown when it is all zero (the usual way to publish "not estimated"), not
-// finite, not symmetric or not positive semidefinite: a pose with an unusable
-// covariance is still a pose.
+// Unknown when it is all zero (the usual way to publish "not estimated") or
+// fails the SDK's rule for a stored covariance (scene_detail::covariance_fault),
+// so that every covariance taken here can be exported: the pose of a message
+// with an unusable covariance is still a pose.
 std::optional<Eigen::Matrix3d>
 read_position_covariance(const std::array<double, 36> &pose_covariance) {
-  Eigen::Matrix3d c;
+  Eigen::Matrix<double, 3, 3, Eigen::RowMajor> c;
   for (int i = 0; i < 3; ++i)
     for (int j = 0; j < 3; ++j)
       c(i, j) = pose_covariance[6 * i + j];
-  if (!c.allFinite() || c.isZero(0))
+  if (c.isZero(0) || scene_detail::covariance_fault(c.data()))
     return std::nullopt;
-  const double tolerance = 1e-9 * std::max(1., c.cwiseAbs().maxCoeff());
-  if ((c - c.transpose()).cwiseAbs().maxCoeff() > tolerance)
-    return std::nullopt;
-  c = (0.5 * (c + c.transpose())).eval();
-  if (Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>(c, Eigen::EigenvaluesOnly)
-          .eigenvalues()
-          .minCoeff() < -tolerance)
-    return std::nullopt;
-  return c;
+  return Eigen::Matrix3d(0.5 * (c + c.transpose())); // its symmetric part
 }
 Motion read_motion(const nav_msgs::msg::Odometry &msg, const Config &config) {
   if (frame_name(msg.header.frame_id) != config.scene_frame ||

@@ -359,8 +359,31 @@ inline Annotations cut_annotations(const AnnotationSequence &sequence,
                     count),
           std::nullopt};
 }
-// A [3,3] covariance: fully known or fully masked, finite, symmetric and
-// positive semidefinite (every principal minor is nonnegative).
+// Why a row-major [3,3] position covariance is unusable, or nullptr. The one
+// rule of both SDKs and the ROS2 generator. With tau = 1e-9 * (1 + |trace C|),
+// C is symmetric when the differences of its three pairs of mirrored entries
+// have a Euclidean norm of at most tau, and positive semidefinite when its
+// symmetric part plus tau*I has a Cholesky factor: every eigenvalue is then
+// above -tau. Neither answer depends on the Scene axes, and a weighted mean of
+// two valid covariances is valid.
+inline const char *covariance_fault(const double *c) {
+  for (unsigned i = 0; i < 9; ++i)
+    if (!std::isfinite(c[i]))
+      return "position covariance must be finite";
+  const double tau = 1e-9 * (1 + std::abs(c[0] + c[4] + c[8]));
+  const double a = c[1] - c[3], b = c[2] - c[6], e = c[5] - c[7];
+  if (std::sqrt(a * a + b * b + e * e) > tau)
+    return "position covariance must be symmetric";
+  const double xy = 0.5 * (c[1] + c[3]), xz = 0.5 * (c[2] + c[6]),
+               yz = 0.5 * (c[5] + c[7]);
+  const double d0 = c[0] + tau, l10 = xy / d0, l20 = xz / d0;
+  const double d1 = c[4] + tau - l10 * xy, l21 = (yz - l20 * xy) / d1;
+  const double d2 = c[8] + tau - l20 * xz - l21 * l21 * d1;
+  if (!(d0 > 0 && d1 > 0 && d2 > 0))
+    return "position covariance must be positive semidefinite";
+  return nullptr;
+}
+// A [3,3] covariance row: fully known or fully masked, and usable.
 inline void check_covariance(const double *c, const Array<double> &column,
                              std::size_t offset) {
   unsigned known = 0;
@@ -370,24 +393,8 @@ inline void check_covariance(const double *c, const Array<double> &column,
           "position covariance must be fully known or fully masked");
   if (!known)
     return;
-  double scale = 1;
-  for (unsigned i = 0; i < 9; ++i) {
-    require(std::isfinite(c[i]), "position covariance must be finite");
-    scale = std::max(scale, std::abs(c[i]));
-  }
-  const double tolerance = 1e-9 * scale;
-  for (unsigned i = 0; i < 3; ++i)
-    for (unsigned j = i + 1; j < 3; ++j)
-      require(std::abs(c[3 * i + j] - c[3 * j + i]) <= tolerance,
-              "position covariance must be symmetric");
-  const double xy = c[0] * c[4] - c[1] * c[1], xz = c[0] * c[8] - c[2] * c[2],
-               yz = c[4] * c[8] - c[5] * c[5];
-  const double det = c[0] * yz - c[1] * (c[1] * c[8] - c[5] * c[2]) +
-                     c[2] * (c[1] * c[5] - c[4] * c[2]);
-  require(c[0] >= -tolerance && c[4] >= -tolerance && c[8] >= -tolerance &&
-              xy >= -tolerance * scale && xz >= -tolerance * scale &&
-              yz >= -tolerance * scale && det >= -tolerance * scale * scale,
-          "position covariance must be positive semidefinite");
+  const char *fault = covariance_fault(c);
+  require(!fault, fault ? fault : "");
 }
 inline void check_pose(const double *m, const Array<double> *column = nullptr,
                        std::size_t offset = 0, bool ego = false) {

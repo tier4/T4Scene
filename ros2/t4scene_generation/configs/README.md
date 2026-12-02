@@ -82,8 +82,11 @@ The position covariance is the upper-left 3×3 block of the odometry message's
 pose covariance, which is expressed in the Scene frame. A row interpolated
 between two messages takes the same weighted mean of their covariances as of
 their positions. The covariance of a message is unknown when the block is all
-zero, not finite, not symmetric or not positive semidefinite; the pose of that
-message is still used. A source that never reports one leaves the column out.
+zero or fails the SDK's rule for a stored covariance (finite, symmetric and
+positive semidefinite within its tolerance, see
+[the wire format](../../../t4scene/proto/README.md)); the pose of that message
+is still used, and every covariance the generator keeps can be exported. The
+symmetric part of the block is stored. A source that never reports one leaves the column out.
 
 The start pose of a route is unknown when its orientation is not a unit
 quaternion; the route and its goal are still used.

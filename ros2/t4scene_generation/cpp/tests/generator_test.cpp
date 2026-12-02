@@ -87,6 +87,37 @@ void check_position_covariance_and_start_pose(const fs::path &configs) {
             single.ego->position_covariances_3d->at(4) == 0.04,
         "a converted odometry keeps its position covariance");
 
+  {
+    // Close to singular, inside the SDK's tolerance: what the generator takes,
+    // the default export must accept, also blended between two messages.
+    SceneBuilder edge(configs / "range.yaml");
+    auto nearly_singular = [](int64_t time, double x) {
+      auto msg = odom(time, x);
+      for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+          msg.pose.covariance[6 * i + j] = i == j ? 1 : -0.5000000004;
+      return msg;
+    };
+    check(edge.ingest(nearly_singular(0, 0), 0), "odometry rejected");
+    check(edge.ingest(located(150000000, 1.5, 0.18), 150000000),
+          "odometry rejected");
+    check(edge.ingest(nearly_singular(300000000, 3), 300000000),
+          "odometry rejected");
+    check(edge.ingest(route(0, 7), 0), "route rejected");
+    const auto exported = edge.build_range({"covariance-edge"});
+    exported.validate();
+    check(!exported.ego->position_covariances_3d->masked(0),
+          "a covariance within the tolerance is kept");
+    // Not positive semidefinite by 1e-5: no covariance, and still a pose.
+    auto indefinite = odom(0, 0);
+    indefinite.pose.covariance[1] = indefinite.pose.covariance[6] = 1e-5;
+    indefinite.pose.covariance[14] = 1;
+    const auto converted = builder.convert(indefinite);
+    check(!converted.ego->position_covariances_3d &&
+              !converted.ego->poses_3d->masked(3),
+          "an indefinite covariance is dropped and its pose kept");
+  }
+
   // Rows at 0, 100, 200 and 300 ms from samples at 0, 150 and 300 ms.
   check(builder.ingest(located(0, 0, 0.09), 0), "odometry rejected");
   check(builder.ingest(located(150000000, 1.5, 0.18), 150000000),

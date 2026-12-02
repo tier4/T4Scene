@@ -272,8 +272,6 @@ struct T4Scene {
   std::optional<Transform3D> global_origin_3d{};
   // float64 [T,4,4] goal-to-Scene transforms.
   std::optional<Array<double>> goal_poses_3d{};
-  // float64 [T,4,4] start-to-Scene transforms of the route each row follows.
-  std::optional<Array<double>> start_poses_3d{};
   // One static map for the interval; no map bytes in a Scene.
   std::optional<MapData> map{};
   // Optional timestamped routes; IDs refer to the static Scene map.
@@ -285,6 +283,8 @@ struct T4Scene {
   std::optional<std::vector<std::optional<Lidar>>> lidar{};
   // Absent differs from a present empty dictionary.
   std::optional<ModelData> model_data{};
+  // float64 [T,4,4] start-to-Scene transforms of the route each row follows.
+  std::optional<Array<double>> start_poses_3d{};
 
   std::size_t size() const { return timestamps_ns.size(); }
   void validate() const;
@@ -304,12 +304,14 @@ struct T4Scene {
 // originating Scene. Per-frame ego arrays remove the leading time dimension.
 struct EgoStatus {
   std::optional<Array<double>> ego_pose_3d, ego_velocity_3d,
-      ego_acceleration_3d, angular_velocity_3d, position_covariance_3d;
+      ego_acceleration_3d, angular_velocity_3d;
   std::optional<double> tire_steering_angle, steering_wheel_angle;
   std::optional<int64_t> turn_indicator, odometry_timestamp_ns,
       acceleration_timestamp_ns, tire_steering_timestamp_ns,
       steering_wheel_timestamp_ns, turn_indicator_timestamp_ns;
   std::optional<EgoShape> ego_shape;
+  // float64 [3,3], covariance of the ego position in Scene axes, m^2.
+  std::optional<Array<double>> position_covariance_3d;
 };
 struct T4Frame {
   int64_t timestamp_ns = 0;
@@ -323,8 +325,8 @@ struct T4Frame {
   std::optional<Lidar> lidar;
   std::optional<Transform3D> global_origin_3d;
   std::optional<Array<double>> goal_pose_3d;
-  std::optional<Array<double>> start_pose_3d;
   std::optional<ModelData> model_data;
+  std::optional<Array<double>> start_pose_3d;
 };
 
 } // namespace t4scene

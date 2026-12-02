@@ -86,9 +86,6 @@ class EgoStatus:
     ego_velocity_3d: Array | None = None  # [3], Scene vx/vy/vz, m/s.
     ego_acceleration_3d: Array | None = None  # [3], Scene ax/ay/az, m/s².
     angular_velocity_3d: Array | None = None  # [3], Scene angular velocity, rad/s.
-    position_covariance_3d: Array | None = (
-        None  # [3,3], covariance of the ego position in Scene axes, m².
-    )
     tire_steering_angle: float | None = None  # road-wheel angle, rad.
     steering_wheel_angle: float | None = None  # steering-wheel angle, rad.
     turn_indicator: TurnIndicator | None = None  # public indicator value.
@@ -98,6 +95,9 @@ class EgoStatus:
     steering_wheel_timestamp_ns: int | None = None  # measurement/alignment reference time, ns.
     turn_indicator_timestamp_ns: int | None = None  # measurement/alignment reference time, ns.
     ego_shape: EgoShape | None = None
+    position_covariance_3d: Array | None = (
+        None  # [3,3], covariance of the ego position in Scene axes, m².
+    )
 
     @classmethod
     def from_planar(
@@ -171,9 +171,6 @@ class EgoSequence:
     velocities_3d: Array | None = None  # [T,3], Scene vx/vy/vz, m/s.
     accelerations_3d: Array | None = None  # [T,3], Scene ax/ay/az, m/s².
     angular_velocities_3d: Array | None = None  # [T,3], Scene angular velocity, rad/s.
-    position_covariances_3d: Array | None = (
-        None  # [T,3,3], covariance of the ego position in Scene axes, m².
-    )
     tire_steering_angles: Array | None = None  # [T], road-wheel angle, rad.
     steering_wheel_angles: Array | None = None  # [T], steering-wheel angle, rad.
     turn_indicators: Array | None = None  # [T], public indicator value.
@@ -192,6 +189,9 @@ class EgoSequence:
     )
     shape: EgoShape | None = None
     available: Array | None = None  # bool [T], whether each observation is present.
+    position_covariances_3d: Array | None = (
+        None  # [T,3,3], covariance of the ego position in Scene axes, m².
+    )
 
     @classmethod
     def from_planar(cls, poses=None, velocities=None, accelerations=None, shape=None, **kwargs):
@@ -421,19 +421,41 @@ def _validate_poses(value):
         raise ValueError("ego_pose_3d must have rigid homogeneous bottom row")
 
 
+def covariance_faults(covariances):
+    """Why each ``[..., 3, 3]`` position covariance is unusable: ``(asymmetric, indefinite)``.
+
+    The one rule of both SDKs and the ROS2 generator, for finite matrices. With
+    ``tau = 1e-9 * (1 + |trace C|)``, ``C`` is symmetric when the differences of its
+    three pairs of mirrored entries have a Euclidean norm of at most ``tau``, and
+    positive semidefinite when its symmetric part plus ``tau I`` has a Cholesky factor:
+    every eigenvalue is then above ``-tau``. Neither answer depends on the Scene axes,
+    and a weighted mean of two valid covariances is valid.
+    """
+    c = np.asarray(covariances, dtype=np.float64).reshape(-1, 9).T
+    tau = 1e-9 * (1.0 + np.abs(c[0] + c[4] + c[8]))
+    asymmetric = np.sqrt((c[1] - c[3]) ** 2 + (c[2] - c[6]) ** 2 + (c[5] - c[7]) ** 2) > tau
+    xy, xz, yz = 0.5 * (c[1] + c[3]), 0.5 * (c[2] + c[6]), 0.5 * (c[5] + c[7])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        d0 = c[0] + tau
+        l10, l20 = xy / d0, xz / d0
+        d1 = c[4] + tau - l10 * xy
+        l21 = (yz - l20 * xy) / d1
+        d2 = c[8] + tau - l20 * xz - l21 * l21 * d1
+    return asymmetric, ~((d0 > 0) & (d1 > 0) & (d2 > 0))
+
+
 def _validate_covariances(value):
     values = np.ma.asarray(value)
-    masks = np.ma.getmaskarray(values).reshape(len(values), -1)
+    masks = np.ma.getmaskarray(values).reshape(len(values), 9)
     if (masks.any(axis=1) & ~masks.all(axis=1)).any():
         raise ValueError("position_covariance_3d must be fully known or fully masked")
-    known = np.asarray(values.data[~masks.any(axis=1)], dtype=np.float64)
+    known = np.asarray(values.data, dtype=np.float64).reshape(len(values), 9)[~masks.any(axis=1)]
     if not np.isfinite(known).all():
         raise ValueError("position_covariance_3d must be finite")
-    scale = np.abs(known).max(axis=(-2, -1), keepdims=True, initial=0.0)
-    tolerance = 1e-9 * np.maximum(scale, 1.0)
-    if (np.abs(known - known.swapaxes(-1, -2)) > tolerance).any():
+    asymmetric, indefinite = covariance_faults(known)
+    if asymmetric.any():
         raise ValueError("position_covariance_3d must be symmetric")
-    if len(known) and (np.linalg.eigvalsh(known) < -tolerance[..., 0]).any():
+    if indefinite.any():
         raise ValueError("position_covariance_3d must be positive semidefinite")
 
 

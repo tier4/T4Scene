@@ -359,6 +359,43 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
     assert result.returncode != 0, case
 
 
+# Each SDK must give the other's answer close to the limit of the covariance rule: its
+# tolerance is 1e-9 * (1 + trace), on the smallest eigenvalue.
+_NEARLY_SINGULAR = np.full((3, 3), -0.5000000004) + 1.5000000004 * np.eye(3)  # -8e-10
+_SLIGHTLY_INDEFINITE = np.array([[0.0, 1e-5, 0.0], [1e-5, 0.0, 0.0], [0.0, 0.0, 1.0]])  # -1e-5
+
+
+@pytest.mark.parametrize(
+    ("covariance", "valid"),
+    [
+        (_NEARLY_SINGULAR, True),
+        (_SLIGHTLY_INDEFINITE, False),
+        (np.diag([1e-12, 1e-12, 1e6]), True),
+        (np.diag([1.0, 1.0, -1e-8]), False),
+        # Mirrored entries 2e-9 and 3e-9 apart: a norm of 3.5e-9 and 5.2e-9, around 4e-9.
+        (np.eye(3) + 2e-9 * np.triu(np.ones((3, 3)), 1), True),
+        (np.eye(3) + 3e-9 * np.triu(np.ones((3, 3)), 1), False),
+    ],
+)
+def test_both_sdks_apply_one_covariance_rule(cpp_exchange, rich_scene, tmp_path, covariance, valid):
+    rich_scene.ego.position_covariances_3d[0] = covariance
+    wire = rich_scene.to_proto(validate=False)
+    source = tmp_path / "in"
+    source.write_bytes(wire.SerializeToString())
+    result = subprocess.run([cpp_exchange, source, tmp_path / "out"], capture_output=True)
+    if valid:
+        T4Scene.from_proto(wire)
+        # The rule holds in any Scene axes, so a reanchored window stays readable.
+        turned = T4Scene.from_proto(wire).reanchor(
+            (1.0, 2.0, 0.6), reanchor_model_data=lambda _, m: {"old_to_new": m}
+        )
+        turned.validate()
+    else:
+        with pytest.raises(ValueError):
+            T4Scene.from_proto(wire)
+    assert (result.returncode == 0) == valid, result.stderr
+
+
 def test_existing_wire_heading_round_trips_through_both_sdks(cpp_exchange, rich_scene, tmp_path):
     wire = rich_scene.to_proto()
     pose = wire.map.global_origin

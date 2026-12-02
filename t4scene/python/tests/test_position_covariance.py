@@ -94,3 +94,21 @@ def test_tensor_covariances_rotate_and_keep_their_gradient():
     np.testing.assert_allclose(
         moved[0].detach().numpy(), to_new @ COVARIANCE @ to_new.T, atol=1e-15
     )
+
+
+def test_a_window_without_an_ego_observation_stays_readable():
+    sequence = EgoSequence.from_statuses([None, EgoStatus(position_covariance_3d=np.eye(3))])
+    scene = T4Scene(SceneMetadata("covariance"), np.array([0, 10]), 0, ego=sequence)
+    scene.validate()
+    scene.slice_time(0, 1).validate()
+    window = T4Scene.from_proto(scene.to_proto(), rows=(0, 1))
+    assert window.ego.at(0) is None
+
+
+def test_the_covariance_is_the_last_field_of_the_ego_records():
+    # Positional arguments of the earlier fields keep their meaning.
+    assert EgoStatus(None, None, None, None, 0.25).tire_steering_angle == 0.25
+    assert EgoSequence(None, None, None, None, np.zeros(2)).tire_steering_angles is not None
+    for record in (EgoStatus, EgoSequence):
+        assert list(record.__dataclass_fields__)[-1].startswith("position_covariance")
+    assert list(T4Scene.__dataclass_fields__)[-1] == "start_poses_3d"

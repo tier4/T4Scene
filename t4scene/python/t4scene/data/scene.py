@@ -84,11 +84,11 @@ class T4Scene:
     lidar: Sequence[Lidar | None] | None = None  # [T] point clouds with their own reference times.
     global_origin_3d: Array | None = None  # [4,4] Scene-to-world rigid transform, translation in m.
     goal_poses_3d: Array | None = None  # [T,4,4]: goal-to-Scene transforms.
-    start_poses_3d: Array | None = (
-        None  # [T,4,4]: start-to-Scene transforms of the route each row follows.
-    )
     model_data: ModelData | None = (
         None  # Optional current-window source payload; not generic evaluator input.
+    )
+    start_poses_3d: Array | None = (
+        None  # [T,4,4]: start-to-Scene transforms of the route each row follows.
     )
 
     def __post_init__(self) -> None:
