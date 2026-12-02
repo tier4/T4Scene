@@ -66,6 +66,128 @@ void check_route(const SceneBuilder &builder, int64_t cutoff, int64_t lane,
         "source route differs from Scene route");
 }
 
+// The position block of the odometry's row-major 6x6 pose covariance.
+nav_msgs::msg::Odometry located(int64_t time, double x, double variance_x) {
+  auto msg = odom(time, x);
+  msg.pose.covariance[0] = variance_x;
+  msg.pose.covariance[1] = msg.pose.covariance[6] = 0.02;
+  msg.pose.covariance[7] = 0.04;
+  msg.pose.covariance[14] = 0.25;
+  return msg;
+}
+
+void check_position_covariance_and_start_pose(const fs::path &configs) {
+  auto close = [](double a, double b) { return std::abs(a - b) < 1e-12; };
+  SceneBuilder builder(configs / "range.yaml");
+  check(!builder.convert(odom(0, 0)).ego->position_covariances_3d,
+        "an all-zero covariance is not an estimate");
+  const auto single = builder.convert(located(0, 0, 0.09));
+  check(single.ego->position_covariances_3d &&
+            single.ego->position_covariances_3d->at(0) == 0.09 &&
+            single.ego->position_covariances_3d->at(4) == 0.04,
+        "a converted odometry keeps its position covariance");
+
+  {
+    // Close to singular, inside the SDK's tolerance: what the generator takes,
+    // the default export must accept, also blended between two messages.
+    SceneBuilder edge(configs / "range.yaml");
+    auto nearly_singular = [](int64_t time, double x) {
+      auto msg = odom(time, x);
+      for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+          msg.pose.covariance[6 * i + j] = i == j ? 1 : -0.5000000004;
+      return msg;
+    };
+    check(edge.ingest(nearly_singular(0, 0), 0), "odometry rejected");
+    check(edge.ingest(located(150000000, 1.5, 0.18), 150000000),
+          "odometry rejected");
+    check(edge.ingest(nearly_singular(300000000, 3), 300000000),
+          "odometry rejected");
+    check(edge.ingest(route(0, 7), 0), "route rejected");
+    const auto exported = edge.build_range({"covariance-edge"});
+    exported.validate();
+    check(!exported.ego->position_covariances_3d->masked(0),
+          "a covariance within the tolerance is kept");
+    // Not positive semidefinite by 1e-5: no covariance, and still a pose.
+    auto indefinite = odom(0, 0);
+    indefinite.pose.covariance[1] = indefinite.pose.covariance[6] = 1e-5;
+    indefinite.pose.covariance[14] = 1;
+    const auto converted = builder.convert(indefinite);
+    check(!converted.ego->position_covariances_3d &&
+              !converted.ego->poses_3d->masked(3),
+          "an indefinite covariance is dropped and its pose kept");
+  }
+  {
+    SceneBuilder invalid(configs / "range.yaml");
+    auto msg = odom(0, 4);
+    msg.pose.covariance[0] = -0.5;
+    msg.pose.covariance[7] = 0.04;
+    msg.pose.covariance[14] = 1e6;
+    check(invalid.ingest(msg, 0), "odometry rejected");
+    const auto range = invalid.build_range({"negative-variance"});
+    check(!range.ego->position_covariances_3d &&
+              range.ego->poses_3d->get(3) == 4,
+          "a large Z variance cannot make a negative X variance usable");
+  }
+
+  // Rows at 0, 100, 200 and 300 ms from samples at 0, 150 and 300 ms.
+  check(builder.ingest(located(0, 0, 0.09), 0), "odometry rejected");
+  check(builder.ingest(located(150000000, 1.5, 0.18), 150000000),
+        "odometry rejected");
+  auto asymmetric = located(300000000, 3, 0.09);
+  asymmetric.pose.covariance[1] = 0.5;
+  check(builder.ingest(asymmetric, 300000000),
+        "a pose with an unusable covariance is still a pose");
+  auto with_start = route(0, 7);
+  with_start.start_pose.orientation.w = 1;
+  with_start.start_pose.position.x = 4;
+  with_start.start_pose.position.y = -2;
+  check(builder.ingest(with_start, 0), "route rejected");
+  const auto scene = builder.build_range({"covariance"});
+  check(scene.size() == 4, "range grid");
+  const auto &covariances = scene.ego->position_covariances_3d.value();
+  check(covariances.shape() == std::vector<uint64_t>{4, 3, 3},
+        "covariance column shape");
+  check(covariances.at(0) == 0.09 && covariances.at(1) == 0.02 &&
+            covariances.at(3) == 0.02 && covariances.at(4) == 0.04 &&
+            covariances.at(8) == 0.25,
+        "a row on a sample keeps that sample's covariance");
+  // Two thirds of the way from 0.09 to 0.18; equal entries stay equal.
+  check(close(*covariances.get(9), 0.15) && close(*covariances.get(13), 0.04),
+        "an interpolated row blends the covariances of its two samples");
+  for (size_t i = 18; i < 36; ++i)
+    check(covariances.masked(i),
+          "a row that needs a sample without a covariance has none");
+  check(!scene.ego->poses_3d->masked(3 * 16 + 3), "the pose itself is kept");
+
+  const auto &starts = scene.start_poses_3d.value();
+  const auto last = (scene.size() - 1) * 16;
+  check(starts.at(last + 3) == 4 && starts.at(last + 7) == -2 &&
+            starts.at(last) == 1,
+        "the route's start pose follows the route");
+  for (size_t i = 0; i < scene.size() * 16; ++i)
+    check(starts.masked(i) == scene.goal_poses_3d->masked(i),
+          "a row has a start pose exactly when it has a route");
+  check(scene.frame_at(scene.size() - 1).start_pose_3d->at(3) == 4,
+        "a frame carries its route's start pose");
+
+  // A start pose without a valid orientation is unknown, not a reason to drop
+  // the route.
+  SceneBuilder unset(configs / "range.yaml");
+  check(unset.ingest(odom(0, 0), 0) &&
+            unset.ingest(odom(100000000, 1), 100000000),
+        "odometry rejected");
+  auto without_start = route(0, 7);
+  without_start.start_pose.orientation.w = 0;
+  check(unset.ingest(without_start, 0),
+        "a route without a start pose is still a route");
+  const auto plain = unset.build_range({"plain"});
+  check(plain.routes && plain.goal_poses_3d && !plain.start_poses_3d,
+        "no start column without a start pose");
+  check(!plain.ego->position_covariances_3d,
+        "no covariance column from a source that never reports one");
+}
+
 void check_polygon_footprints(const fs::path &configs) {
   autoware_perception_msgs::msg::TrackedObjects msg;
   msg.header.frame_id = "map";
@@ -287,6 +409,7 @@ int main(int argc, char **argv) {
       throw std::runtime_error("cannot create test directory");
     fs::path work = pattern, bag = work / "test_bag";
     check_polygon_footprints(configs);
+    check_position_covariance_and_start_pose(configs);
     check_annotation_reuse(configs);
     check_window_retention(configs, work);
     SceneBuilder live(configs / "online.yaml");

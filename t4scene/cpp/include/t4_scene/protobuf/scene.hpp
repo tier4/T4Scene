@@ -274,6 +274,9 @@ inline void write(const ::t4scene::EgoSequence &in, wire::EgoSequence &out) {
   if (in.angular_velocities_3d) {
     write(*in.angular_velocities_3d, *out.mutable_angular_velocities_3d());
   }
+  if (in.position_covariances_3d) {
+    write(*in.position_covariances_3d, *out.mutable_position_covariances_3d());
+  }
 }
 inline ::t4scene::EgoSequence read(const wire::EgoSequence &in) {
   ::t4scene::EgoSequence out;
@@ -323,6 +326,10 @@ inline ::t4scene::EgoSequence read(const wire::EgoSequence &in) {
   }
   if (in.has_angular_velocities_3d()) {
     out.angular_velocities_3d = read_array<double>(in.angular_velocities_3d());
+  }
+  if (in.has_position_covariances_3d()) {
+    out.position_covariances_3d =
+        read_array<double>(in.position_covariances_3d());
   }
   return out;
 }
@@ -848,6 +855,9 @@ inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
   if (in.goal_poses_3d) {
     write(*in.goal_poses_3d, *out.mutable_goal_poses_3d());
   }
+  if (in.start_poses_3d) {
+    write(*in.start_poses_3d, *out.mutable_start_poses_3d());
+  }
   if (in.map) {
     write(*in.map, *out.mutable_map(), resource_key);
   }
@@ -898,6 +908,9 @@ inline ::t4scene::T4Scene read(const wire::T4Scene &in) {
   }
   if (in.has_goal_poses_3d()) {
     out.goal_poses_3d = read_array<double>(in.goal_poses_3d());
+  }
+  if (in.has_start_poses_3d()) {
+    out.start_poses_3d = read_array<double>(in.start_poses_3d());
   }
   if (in.has_map()) {
     out.map = read(in.map());

@@ -2,11 +2,13 @@
 #include "observations.hpp"
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <iterator>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <rclcpp/logging.hpp>
 #include <t4_scene/scene.hpp>
 #include <t4scene_generation/generator.hpp>
@@ -19,6 +21,8 @@ struct Motion {
   Vec position;
   Eigen::Quaterniond rotation;
   Vec velocity, angular;
+  // Covariance of the position in Scene axes; unset when the source gives none.
+  std::optional<Eigen::Matrix3d> position_covariance{};
 };
 double blend(double a, double b, double t) {
   const double delta = b - a;
@@ -29,8 +33,14 @@ Vec blend(const Vec &a, const Vec &b, double t) {
   return a.binaryExpr(b, [t](double x, double y) { return blend(x, y, t); });
 }
 Motion blend(const Motion &a, const Motion &b, double t) {
-  return {blend(a.position, b.position, t), a.rotation.slerp(t, b.rotation),
-          blend(a.velocity, b.velocity, t), blend(a.angular, b.angular, t)};
+  Motion value{
+      blend(a.position, b.position, t), a.rotation.slerp(t, b.rotation),
+      blend(a.velocity, b.velocity, t), blend(a.angular, b.angular, t)};
+  // A convex combination of two covariances is a covariance.
+  if (a.position_covariance && b.position_covariance)
+    value.position_covariance =
+        (1 - t) * *a.position_covariance + t * *b.position_covariance;
+  return value;
 }
 struct Accel {
   Vec vector;
@@ -165,6 +175,21 @@ Grid window_grid(const Config &c, int64_t anchor) {
   return {grid_time(anchor, -history, step), step, size_t(history + 1 + future),
           size_t(history)};
 }
+// The position block of a row-major 6x6 pose covariance, in the parent frame.
+// Unknown when it is all zero (the usual way to publish "not estimated") or
+// fails the SDK's rule for a stored covariance (scene_detail::covariance_fault),
+// so that every covariance taken here can be exported: the pose of a message
+// with an unusable covariance is still a pose.
+std::optional<Eigen::Matrix3d>
+read_position_covariance(const std::array<double, 36> &pose_covariance) {
+  Eigen::Matrix<double, 3, 3, Eigen::RowMajor> c;
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j)
+      c(i, j) = pose_covariance[6 * i + j];
+  if (c.isZero(0) || scene_detail::covariance_fault(c.data()))
+    return std::nullopt;
+  return Eigen::Matrix3d(0.5 * (c + c.transpose())); // its symmetric part
+}
 Motion read_motion(const nav_msgs::msg::Odometry &msg, const Config &config) {
   if (frame_name(msg.header.frame_id) != config.scene_frame ||
       frame_name(msg.child_frame_id) != config.body_frame)
@@ -183,6 +208,7 @@ Motion read_motion(const nav_msgs::msg::Odometry &msg, const Config &config) {
   if (!value.position.allFinite() || !value.velocity.allFinite() ||
       !value.angular.allFinite())
     throw std::invalid_argument("invalid odometry pose or twist");
+  value.position_covariance = read_position_covariance(msg.pose.covariance);
   return value;
 }
 void write_motion(Array<double> &poses, Array<double> &vel, Array<double> &ang,
@@ -196,6 +222,11 @@ void write_motion(Array<double> &poses, Array<double> &vel, Array<double> &ang,
     vel.set(i * 3 + j, value.velocity[j]);
     ang.set(i * 3 + j, value.angular[j]);
   }
+}
+void write_covariance(Array<double> &covariances, size_t i,
+                      const Eigen::Matrix3d &value) {
+  for (size_t j = 0; j < 9; ++j)
+    covariances.set(i * 9 + j, value(j / 3, j % 3));
 }
 T4Scene observation(int64_t measured) {
   T4Scene result;
@@ -452,6 +483,8 @@ struct SceneBuilder::Impl {
     auto &odom_time =
         ego.odometry_timestamps_ns.emplace(std::vector<uint64_t>{n});
     std::vector<uint8_t> missing_motion(n, 1), missing_steer(n, 1);
+    Array<double> covariance(std::vector<uint64_t>{n, 3, 3});
+    std::vector<uint8_t> missing_covariance(n, 1);
     if (config.steering) {
       ego.tire_steering_angles.emplace(std::vector<uint64_t>{n});
       ego.tire_steering_timestamps_ns.emplace(std::vector<uint64_t>{n});
@@ -465,6 +498,10 @@ struct SceneBuilder::Impl {
         missing_motion[i] = 0;
         odom_time.set(i, s->measured);
         write_motion(poses, vel, ang, i, s->value);
+        if (const auto &c = s->value.position_covariance) {
+          missing_covariance[i] = 0;
+          write_covariance(covariance, i, *c);
+        }
       }
       if (config.steering) {
         if (auto s = select(future ? future_steer : past_steer, time,
@@ -482,6 +519,12 @@ struct SceneBuilder::Impl {
     mask_row(vel, missing_motion, 3);
     mask_row(ang, missing_motion, 3);
     mask_row(odom_time, missing_motion, 1);
+    // A source that never reports a covariance leaves the column out.
+    if (std::find(missing_covariance.begin(), missing_covariance.end(), 0) !=
+        missing_covariance.end()) {
+      mask_row(covariance, missing_covariance, 9);
+      ego.position_covariances_3d = std::move(covariance);
+    }
     if (config.steering) {
       mask_row(*ego.tire_steering_angles, missing_steer, 1);
       mask_row(*ego.tire_steering_timestamps_ns, missing_steer, 1);
@@ -688,7 +731,12 @@ T4Scene SceneBuilder::convert(const nav_msgs::msg::Odometry &msg) const {
   auto &p = ego.poses_3d.emplace(std::vector<uint64_t>{1, 4, 4});
   auto &v = ego.velocities_3d.emplace(std::vector<uint64_t>{1, 3});
   auto &w = ego.angular_velocities_3d.emplace(std::vector<uint64_t>{1, 3});
-  write_motion(p, v, w, 0, read_motion(msg, impl_->config));
+  const auto motion = read_motion(msg, impl_->config);
+  write_motion(p, v, w, 0, motion);
+  if (motion.position_covariance)
+    write_covariance(
+        ego.position_covariances_3d.emplace(std::vector<uint64_t>{1, 3, 3}), 0,
+        *motion.position_covariance);
   ego.odometry_timestamps_ns = scene.timestamps_ns;
   return scene;
 }

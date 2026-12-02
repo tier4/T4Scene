@@ -54,6 +54,17 @@ def rich_scene(packed_scene):
     goal[:2, 3] = (1.0, 2.0)
     scene.goal_poses_3d = np.ma.array(np.repeat(goal[None], 5, axis=0), mask=False)
     scene.goal_poses_3d.mask[1] = True
+    start = np.eye(4)
+    start[:3, :3] = [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+    start[:3, 3] = (-5.0, 4.0, 0.5)
+    scene.start_poses_3d = np.ma.array(np.repeat(start[None], 5, axis=0), mask=False)
+    scene.start_poses_3d.mask[3] = True
+    # Elongated along x and correlated with y: changes under a rotation of the frame.
+    covariance = np.array([[0.09, 0.02, 0.0], [0.02, 0.04, 0.0], [0.0, 0.0, 0.25]])
+    scene.ego.position_covariances_3d = np.ma.array(
+        np.repeat(covariance[None], 5, axis=0), mask=False
+    )
+    scene.ego.position_covariances_3d.mask[2] = True
     scene.map = MapReference(
         sha256="a" * 64,
         map_id="",
@@ -221,6 +232,7 @@ def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
     from t4scene.data.map import map_to_scene
 
     rich_scene.ego.velocities_3d.mask[0, 1] = True
+    rich_scene.ego.position_covariances_3d[0, 0, 1] += 5e-10
     poses = np.ma.array(
         rich_scene.ego.poses_3d, mask=np.ma.getmaskarray(rich_scene.ego.poses_3d).copy()
     )
@@ -234,6 +246,10 @@ def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
     actual = T4Scene.from_proto(pb.T4Scene.FromString(output.read_bytes()))
     expected = rich_scene.reanchor(origin, reanchor_model_data=lambda _, m: {"old_to_new": m})
     expected.validate()
+    covariances = actual.ego.position_covariances_3d
+    np.testing.assert_array_equal(
+        covariances.compressed(), covariances.swapaxes(-1, -2).compressed()
+    )
     pose_mask = np.ma.getmaskarray(actual.ego.poses_3d)
     assert not pose_mask[:2, :3, :].any()
     np.testing.assert_array_equal(pose_mask[:2, 3, :], poses.mask[:2, 3, :])
@@ -241,6 +257,8 @@ def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
         (actual.ego.poses_3d, expected.ego.poses_3d),
         (actual.ego.velocities_3d, expected.ego.velocities_3d),
         (actual.goal_poses_3d, expected.goal_poses_3d),
+        (actual.start_poses_3d, expected.start_poses_3d),
+        (actual.ego.position_covariances_3d, expected.ego.position_covariances_3d),
         (
             actual.annotations.values.polygons.vertices,
             expected.annotations.values.polygons.vertices,
@@ -272,7 +290,11 @@ def test_single_row_route_table(cpp_exchange, rich_scene, tmp_path, row):
         "scale",
         "map-planar",
         "goal",
+        "route-start",
         "ego",
+        "covariance-asymmetric",
+        "covariance-negative",
+        "covariance-partial",
         "indicator",
         "color",
         "shape",
@@ -295,8 +317,16 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
         scene.global_origin_3d[0, 0] = 2
     elif case == "goal":
         scene.goal_poses_3d = np.tile(np.diag([-1.0, 1.0, 1.0, 1.0]), (5, 1, 1))
+    elif case == "route-start":
+        scene.start_poses_3d = np.tile(np.diag([-1.0, 1.0, 1.0, 1.0]), (5, 1, 1))
     elif case == "ego":
         scene.ego.poses_3d[0, 0, 0] = 2
+    elif case == "covariance-asymmetric":
+        scene.ego.position_covariances_3d[0, 0, 1] = 0.5
+    elif case == "covariance-negative":
+        scene.ego.position_covariances_3d[0] = np.diag([0.1, -0.1, 0.1])
+    elif case == "covariance-partial":
+        scene.ego.position_covariances_3d[0, 2, 2] = np.ma.masked
     elif case == "indicator":
         scene.ego.turn_indicators[0] = -1
     elif case in ("color", "shape", "status", "confidence"):
@@ -332,6 +362,44 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
     source.write_bytes(wire.SerializeToString())
     result = subprocess.run([cpp_exchange, source, tmp_path / "out"], capture_output=True)
     assert result.returncode != 0, case
+
+
+# Each SDK must give the other's answer close to the limit of the covariance rule: its
+# tolerance is 1e-9 * (1 + trace), on the smallest eigenvalue.
+_NEARLY_SINGULAR = np.full((3, 3), -0.5000000004) + 1.5000000004 * np.eye(3)  # -8e-10
+_SLIGHTLY_INDEFINITE = np.array([[0.0, 1e-5, 0.0], [1e-5, 0.0, 0.0], [0.0, 0.0, 1.0]])  # -1e-5
+
+
+@pytest.mark.parametrize(
+    ("covariance", "valid"),
+    [
+        (_NEARLY_SINGULAR, True),
+        (_SLIGHTLY_INDEFINITE, False),
+        (np.diag([1e-12, 1e-12, 1e6]), True),
+        (np.diag([-0.5, 0.04, 1e6]), False),
+        (np.diag([1.0, 1.0, -1e-8]), False),
+        # Mirrored entries 2e-9 and 3e-9 apart: norms of 3.5e-9 and 5.2e-9 around 4e-9.
+        (np.eye(3) + 2e-9 * np.triu(np.ones((3, 3)), 1), True),
+        (np.eye(3) + 3e-9 * np.triu(np.ones((3, 3)), 1), False),
+    ],
+)
+def test_both_sdks_apply_one_covariance_rule(cpp_exchange, rich_scene, tmp_path, covariance, valid):
+    rich_scene.ego.position_covariances_3d[0] = covariance
+    wire = rich_scene.to_proto(validate=False)
+    source = tmp_path / "in"
+    source.write_bytes(wire.SerializeToString())
+    result = subprocess.run([cpp_exchange, source, tmp_path / "out"], capture_output=True)
+    if valid:
+        T4Scene.from_proto(wire)
+        # The rule holds in any Scene axes, so a reanchored window stays readable.
+        turned = T4Scene.from_proto(wire).reanchor(
+            (1.0, 2.0, 0.6), reanchor_model_data=lambda _, m: {"old_to_new": m}
+        )
+        turned.validate()
+    else:
+        with pytest.raises(ValueError):
+            T4Scene.from_proto(wire)
+    assert (result.returncode == 0) == valid, result.stderr
 
 
 def test_existing_wire_heading_round_trips_through_both_sdks(cpp_exchange, rich_scene, tmp_path):

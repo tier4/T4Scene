@@ -479,6 +479,10 @@ class InstalledGenerationTest(unittest.TestCase):
         motion = odometry(0)
         motion.pose.pose.orientation.z = 2**-0.5
         motion.pose.pose.orientation.w = 2**-0.5
+        # The position block of the row-major 6x6 pose covariance, in the map frame.
+        motion.pose.covariance[0], motion.pose.covariance[7] = 0.09, 0.04
+        motion.pose.covariance[1] = motion.pose.covariance[6] = 0.02
+        motion.pose.covariance[14] = 0.25
         accel = AccelWithCovarianceStamped()
         accel.header.frame_id = "base_link"
         accel.accel.accel.linear.x = 2.0
@@ -509,6 +513,8 @@ class InstalledGenerationTest(unittest.TestCase):
         route.header.frame_id = "map"
         route.goal_pose.orientation.w = 1.0
         route.goal_pose.position.x = 9.0
+        route.start_pose.orientation.w = 1.0
+        route.start_pose.position.x = 3.0
         empty = TrackedObjects()
         empty.header.frame_id = "map"
         empty.header.stamp.nanosec = STEP
@@ -567,6 +573,20 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertEqual(scene.routes.indices.tolist(), [-1, 0, 0, 0, 0])
         self.assertEqual(scene.routes.rows[0].segments[0].preferred_lane_id, 42)
         self.assertEqual(float(scene.goal_poses_3d[4, 0, 3]), 9.0)
+        # The route's start pose follows the route: unknown before it is received.
+        self.assertEqual(float(scene.start_poses_3d[4, 0, 3]), 3.0)
+        self.assertTrue(np.ma.getmaskarray(scene.start_poses_3d)[0].all())
+        self.assertEqual(scene.frame_at(4).start_pose_3d[0, 3], 3.0)
+        # Only the first odometry message reports a covariance. A row between it and a
+        # message without one has no covariance, as has the row of that message.
+        covariances = scene.ego.position_covariances_3d
+        self.assertEqual(
+            covariances[0].tolist(), [[0.09, 0.02, 0.0], [0.02, 0.04, 0.0], [0.0, 0.0, 0.25]]
+        )
+        self.assertEqual(
+            np.ma.getmaskarray(covariances).all(axis=(1, 2)).tolist(),
+            [False, True, True, True, True],
+        )
         self.assertEqual(int(scene.ego.turn_indicators[0]), 2)
         self.assertEqual(scene.ego.acceleration_timestamps_ns.tolist(), [0, 0, 0, None, None])
         for row in range(3):

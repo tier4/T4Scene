@@ -632,6 +632,18 @@ read_route(const autoware_planning_msgs::msg::LaneletRoute &msg) {
       Eigen::Vector3d(position.x, position.y, position.z);
   for (size_t k = 0; k < 16; ++k)
     result.goal[k] = goal(k / 4, k % 4);
+  // A planner can leave the start pose unset; that must not reject the route.
+  const auto &origin = msg.start_pose.position;
+  const auto heading = quaternion(msg.start_pose.orientation);
+  if (finite_xyz(origin) && valid_orientation(heading)) {
+    auto start = Eigen::Matrix4d::Identity().eval();
+    start.topLeftCorner<3, 3>() = heading.normalized().toRotationMatrix();
+    start.topRightCorner<3, 1>() =
+        Eigen::Vector3d(origin.x, origin.y, origin.z);
+    auto &pose = result.start.emplace();
+    for (size_t k = 0; k < 16; ++k)
+      pose[k] = start(k / 4, k % 4);
+  }
   return result;
 }
 
@@ -640,11 +652,19 @@ void pack(T4Scene &scene, const std::vector<const RouteObservation *> &rows) {
   routes.indices = Array<int64_t>({rows.size()});
   auto &goals =
       scene.goal_poses_3d.emplace(std::vector<uint64_t>{rows.size(), 4, 4});
+  Array<double> starts(std::vector<uint64_t>{rows.size(), 4, 4});
   std::map<const RouteObservation *, int64_t> indices;
-  std::vector<uint8_t> missing;
+  std::vector<uint8_t> missing, missing_start;
+  bool any_start = false;
   for (size_t i = 0; i < rows.size(); ++i) {
     const auto *observation = rows[i];
     missing.insert(missing.end(), 16, !observation);
+    const bool has_start = observation && observation->start;
+    missing_start.insert(missing_start.end(), 16, !has_start);
+    any_start |= has_start;
+    if (has_start)
+      for (size_t k = 0; k < 16; ++k)
+        starts.set(i * 16 + k, (*observation->start)[k]);
     if (!observation) {
       routes.indices.set(i, -1);
       continue;
@@ -657,5 +677,9 @@ void pack(T4Scene &scene, const std::vector<const RouteObservation *> &rows) {
       goals.set(i * 16 + k, observation->goal[k]);
   }
   goals.set_mask(std::move(missing));
+  if (any_start) {
+    starts.set_mask(std::move(missing_start));
+    scene.start_poses_3d = std::move(starts);
+  }
 }
 } // namespace t4scene::ros2::generation

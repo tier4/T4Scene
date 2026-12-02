@@ -15,7 +15,7 @@ from .array_ops import (
     torch,
     world_geometry,
 )
-from .ego import planar_pose
+from .ego import _covariance_tolerance, _shifted_covariance_is_positive, planar_pose
 
 
 def _stack(*values):
@@ -151,6 +151,28 @@ def _rotate_xy(values, rotation, origin=None):
     return _join(rotate_components(xy, rotation[:2, :2]), values[..., 2:])
 
 
+def _round_covariances_to_float32(covariances):
+    rounded = covariances.float()
+    with torch.no_grad():
+        wide = covariances.detach()
+        stored = rounded.double()
+        needs_correction = _shifted_covariance_is_positive(
+            wide, _covariance_tolerance(wide)
+        ) & ~_shifted_covariance_is_positive(stored, _covariance_tolerance(stored))
+        # Bound the spectral effect of rounding by making the added diagonal
+        # dominate the rounding error in each row.
+        diagonal = rounded.diagonal(dim1=-2, dim2=-1)
+        bound = diagonal.double() + (stored - wide).abs().sum(dim=-1)
+        lifted = bound.float()
+        lifted = torch.where(
+            lifted.double() < bound,
+            torch.nextafter(lifted, torch.full_like(lifted, torch.inf)),
+            lifted,
+        )
+        correction = torch.where(needs_correction[..., None], lifted - diagonal, 0.0)
+    return rounded + torch.diag_embed(correction)
+
+
 class _PlanarChange:
     def __init__(self, origin, *, from_ego_pose=False):
         # The public anchor determines local precision. Its float64 working copy
@@ -196,6 +218,19 @@ class _PlanarChange:
             np.ma.getmaskarray(values[..., 3:, :]) if np.ma.isMaskedArray(values) else None
         )
         return _homogeneous(axes, offset, bottom_mask=bottom_mask)
+
+    def covariances(self, values):
+        """``R C R^T`` for [..., 3, 3] covariances: rotate the columns, then the rows."""
+        if values is None:
+            return None
+        values = geometry_array(values)
+        wide, rotation = geometry_pair(world_geometry(values), self.to_old[:3, :3].T)
+        columns = rotate_components(wide.swapaxes(-1, -2), rotation).swapaxes(-1, -2)
+        moved = rotate_components(columns, rotation)
+        symmetric = 0.5 * moved + 0.5 * moved.swapaxes(-1, -2)
+        if is_tensor(values) and values.dtype == torch.float32:
+            return _round_covariances_to_float32(symmetric).to(device=values.device)
+        return symmetric
 
     def registration(self, values):
         if values is None:
@@ -250,6 +285,7 @@ def reanchor(scene, origin, reanchor_model_data):
             velocities_3d=change.xy(ego.velocities_3d),
             accelerations_3d=change.xy(ego.accelerations_3d),
             angular_velocities_3d=change.xy(ego.angular_velocities_3d),
+            position_covariances_3d=change.covariances(ego.position_covariances_3d),
         )
     annotations = scene.annotations
     if annotations is not None:
@@ -263,6 +299,7 @@ def reanchor(scene, origin, reanchor_model_data):
         ego=ego,
         annotations=annotations,
         goal_poses_3d=change.poses(scene.goal_poses_3d),
+        start_poses_3d=change.poses(scene.start_poses_3d),
         global_origin_3d=registration,
         model_data=model_data,
     )

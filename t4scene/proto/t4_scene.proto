@@ -100,6 +100,9 @@ message EgoSequence {
   NumericArray velocities_3d = 12; // float64 [T,3], Scene axes, m/s.
   NumericArray accelerations_3d = 13; // float64 [T,3], Scene axes, m/s^2.
   NumericArray angular_velocities_3d = 14; // float64 [T,3], Scene axes, rad/s.
+  // float64 [T,3,3], covariance of the ego position in Scene axes, m^2. Symmetric
+  // positive semidefinite; a row is fully known or fully masked.
+  NumericArray position_covariances_3d = 15;
 }
 message OptionalString { optional string value = 1; }
 message StringColumn { repeated OptionalString values = 1; }
@@ -173,6 +176,7 @@ message T4Scene {
   CameraSequence cameras = 12; // Already-loaded pixels only; no implicit IO.
   LidarSequence lidar = 13; // Already-loaded arrays only; no implicit IO.
   ModelData model_data = 14; // Absent differs from a present empty dictionary.
+  NumericArray start_poses_3d = 15; // float64 [T,4,4] start-to-Scene transforms; whole rows may be masked.
 }
 
 // Registered separately, once per resource. SHA-256 covers the encoding,

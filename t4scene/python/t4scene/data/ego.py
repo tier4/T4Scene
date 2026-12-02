@@ -95,6 +95,9 @@ class EgoStatus:
     steering_wheel_timestamp_ns: int | None = None  # measurement/alignment reference time, ns.
     turn_indicator_timestamp_ns: int | None = None  # measurement/alignment reference time, ns.
     ego_shape: EgoShape | None = None
+    position_covariance_3d: Array | None = (
+        None  # [3,3], covariance of the ego position in Scene axes, m².
+    )
 
     @classmethod
     def from_planar(
@@ -186,6 +189,9 @@ class EgoSequence:
     )
     shape: EgoShape | None = None
     available: Array | None = None  # bool [T], whether each observation is present.
+    position_covariances_3d: Array | None = (
+        None  # [T,3,3], covariance of the ego position in Scene axes, m².
+    )
 
     @classmethod
     def from_planar(cls, poses=None, velocities=None, accelerations=None, shape=None, **kwargs):
@@ -292,6 +298,8 @@ class EgoSequence:
         selected = slice(None) if self.available is None else self.available
         if self.poses_3d is not None:
             _validate_poses(self.poses_3d[selected])
+        if self.position_covariances_3d is not None:
+            _validate_covariances(self.position_covariances_3d[selected])
         if self.turn_indicators is not None:
             turns = np.ma.asarray(self.turn_indicators[selected]).compressed()
             if not np.isin(turns, list(TurnIndicator)).all():
@@ -303,6 +311,7 @@ _COLUMNS = (
     ("ego_velocity_3d", "velocities_3d", (3,)),
     ("ego_acceleration_3d", "accelerations_3d", (3,)),
     ("angular_velocity_3d", "angular_velocities_3d", (3,)),
+    ("position_covariance_3d", "position_covariances_3d", (3, 3)),
     ("tire_steering_angle", "tire_steering_angles", ()),
     ("steering_wheel_angle", "steering_wheel_angles", ()),
     ("turn_indicator", "turn_indicators", ()),
@@ -410,6 +419,43 @@ def _validate_poses(value):
     bottom = values[..., 3, :]
     if np.any(np.ma.filled(bottom != np.array([0, 0, 0, 1]), False)):
         raise ValueError("ego_pose_3d must have rigid homogeneous bottom row")
+
+
+def _covariance_tolerance(value):
+    trace = value[..., 0, 0] + value[..., 1, 1] + value[..., 2, 2]
+    return 1e-9 * (1 + abs(trace))
+
+
+def _shifted_covariance_is_positive(value, shift):
+    # Test the Cholesky pivots of the symmetric part plus shift * I.
+    xy = 0.5 * value[..., 0, 1] + 0.5 * value[..., 1, 0]
+    xz = 0.5 * value[..., 0, 2] + 0.5 * value[..., 2, 0]
+    yz = 0.5 * value[..., 1, 2] + 0.5 * value[..., 2, 1]
+    d0 = value[..., 0, 0] + shift
+    l10, l20 = xy / d0, xz / d0
+    d1 = value[..., 1, 1] + shift - l10 * xy
+    l21 = (yz - l20 * xy) / d1
+    d2 = value[..., 2, 2] + shift - l20 * xz - l21 * l21 * d1
+    return (d0 > 0) & (d1 > 0) & (d2 > 0)
+
+
+def _validate_covariances(value):
+    values = np.ma.asarray(value)
+    masks = np.ma.getmaskarray(values).reshape(len(values), 9)
+    if (masks.any(axis=1) & ~masks.all(axis=1)).any():
+        raise ValueError("position_covariance_3d must be fully known or fully masked")
+    known = np.asarray(values.data, dtype=np.float64)[~masks.any(axis=1)]
+    if not np.isfinite(known).all():
+        raise ValueError("position_covariance_3d must be finite")
+    tolerance = _covariance_tolerance(known)
+    xy = known[:, 0, 1] - known[:, 1, 0]
+    xz = known[:, 0, 2] - known[:, 2, 0]
+    yz = known[:, 1, 2] - known[:, 2, 1]
+    if (np.sqrt(xy * xy + xz * xz + yz * yz) > tolerance).any():
+        raise ValueError("position_covariance_3d must be symmetric")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if not _shifted_covariance_is_positive(known, tolerance).all():
+            raise ValueError("position_covariance_3d must be positive semidefinite")
 
 
 def _planar_vector(value):

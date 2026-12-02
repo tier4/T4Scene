@@ -80,6 +80,23 @@ transform. A missing goal returns `None`. For planar coordinates,
 `(x, y, yaw)`. See the
 [goal exchange example](tests/test_goal_poses_3d.py).
 
+The pose a route starts from is read the same way, from
+`scene.start_pose_3d` or `scene.frame_at(i).start_pose_3d`. It tells a
+stop where the mission began from a stop along the route, which the route's lanes
+cannot: a mission can begin outside the first lane. See the
+[route start example](tests/test_start_poses_3d.py).
+
+## Read how well the ego position is known
+
+`scene.ego.position_covariances_3d` holds a 3×3 covariance of the ego position
+for each row, in Scene axes and m². Its diagonal holds the variances along x, y
+and z. A row whose source reported no estimate is masked, and
+`ego.at(i).position_covariance_3d` is then `None`. `reanchor()` rotates the
+covariance with the Scene. For Torch float32 covariances, the SDK rotates in
+double precision and keeps the tensor dtype, device and gradient. If rounding
+back would fail validation, it lifts the diagonal by the rounding error. See
+the [position covariance example](tests/test_position_covariance.py).
+
 Set `scene.global_origin_3d` to a 4×4 Scene-to-world transform.
 `scene.global_origin` projects it to the read-only planar pose `(x, y, yaw)`,
 with metres and radians. Map origins and ego poses use the same component
@@ -106,8 +123,9 @@ inputs.validate(scene)
 ```
 
 Both sets accept `ego`, `annotations`, `map`, `route`, `traffic_lights`, `cameras`,
-`lidar`, `goal` and `model_data`. Required fields take precedence on overlap.
-`route` checks `scene.routes`. `goal` checks `scene.goal_poses_3d`.
+`lidar`, `goal`, `start` and `model_data`. Required fields take precedence on
+overlap. `route` checks `scene.routes`. `goal` checks `scene.goal_poses_3d` and
+`start` checks `scene.start_poses_3d`.
 The frame minima default to zero and exclude the current row.
 Missing required blocks or insufficient rows raise `ValueError`.
 A present block can contain masked values or empty observations. Consumers

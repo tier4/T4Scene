@@ -67,6 +67,8 @@ Frame access is derived from these columns.
 The optional Scene-to-world transform `global_origin_3d` stores a 3×3
 rotation and a 3D translation. Each row of `goal_poses_3d` stores a
 4×4 goal-to-Scene transform or is fully masked if the goal is unavailable.
+`start_poses_3d` stores, in the same form, the pose the route of each row
+starts from.
 A flat source can encode either transform with translation `(x, y, 0)`
 and a rotation about the z axis. A planar map origin uses the `Pose2D`
 fields `x`, `y`, `cos_yaw` and `sin_yaw` on the wire. Both SDKs expose
@@ -86,6 +88,20 @@ planar, longitudinal and vehicle-axis properties are derived, not serialized
 copies. Translation can be partially masked; rotation is fully known or fully
 masked. `from_planar` explicitly assumes zero roll/pitch while retaining unknown
 height and vertical motion.
+
+`position_covariances_3d` stores the covariance of the ego position for each
+row as a symmetric positive semidefinite 3×3 matrix in Scene axes, in m². A row
+is fully known or fully masked. Under a change of Scene axes by a rotation `R`
+it becomes `R C Rᵀ`. It covers the position only: the orientation part of a
+source's pose covariance is not stored.
+
+Both SDKs and the ROS2 generator apply one rule to a known row, with
+`τ = 1e-9 · (1 + |trace C|)`. The entries are finite. `C` is symmetric: the
+differences of its three pairs of mirrored entries have a Euclidean norm of at
+most `τ`. `C` is positive semidefinite: its symmetric part plus `τ I` has a
+Cholesky factor, so every eigenvalue is above `-τ`. The tolerance is
+independent of the Scene axes. Both SDKs use the symmetric part of
+`R C Rᵀ` when reanchoring.
 
 Vehicle-axis angular properties and vehicle-z yaw rate are projections of
 canonical storage. Tilted poses can require more than one known motion axis;
