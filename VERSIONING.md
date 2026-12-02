@@ -1,10 +1,9 @@
 # Versioning and releases
 
-Git tags identify SDK releases. Python projects can pin a tag or its commit,
-or use a published wheel. See the
-[Python installation guide](t4scene/python/README.md#install-in-another-project)
-for dependency examples. Autoware workspaces pin the release commit in their
-`.repos` manifest.
+Git tags identify SDK releases. Each release provides Python distributions and
+C++ SDK archives for the platforms listed in the release. Autoware workspaces
+pin the release commit in their `.repos` manifest and build the C++ SDK and
+ROS2 generator with colcon.
 
 T4Scene uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 In the `0.x` series, use patches for compatible fixes and minor releases for
@@ -39,9 +38,17 @@ Describe any migration a caller needs to perform.
    entries under a heading with the version and date (`YYYY-MM-DD`). Run
    `python .github/scripts/check_versions.py vX.Y.Z` to confirm that the
    three manifests name the release.
-2. Build from a clean checkout of the release commit on `main`. Set up the
-   [Python build tools](t4scene/python/README.md#install-in-another-project), then
-   run `python -m build` from the repository root. Verify the installed wheel
-   in a fresh environment and check that its version matches the manifests.
-3. Tag that commit `vX.Y.Z` and publish the tested wheel and its SHA-256 checksum
-   in the GitHub Release. Use the changelog entry as the release notes.
+2. Merge the release changes, then tag the release commit on `main` as
+   `vX.Y.Z`. The [CI workflow](.github/workflows/ci.yml) checks the tag against
+   the manifests, builds the Python distributions once, and tests the same
+   wheel on Python 3.10 and 3.12. It builds downstream C++ consumers against
+   the unpacked SDK on Ubuntu 22.04 and 24.04. A manual CI run on the release
+   branch also creates candidate artifacts.
+3. After the tag's CI run succeeds, download `release-python` and the
+   `release-cpp-*` artifacts from that run. Collect their contents in one
+   directory and run `sha256sum t4scene*.whl t4scene*.tar.gz > SHA256SUMS`.
+   Attach the distributions, C++ archives, and `SHA256SUMS` to the GitHub
+   Release. Use the version's changelog entry as the release notes.
+4. Upload the same Python wheel and source distribution to the Python package
+   index used by consumers. Verify that a fresh environment can install the
+   released version by name before updating downstream lockfiles.

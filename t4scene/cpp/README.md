@@ -7,9 +7,17 @@ A Scene groups observations on a regular time grid in nanoseconds.
 
 ## Install the SDK
 
-You need CMake 3.17 or newer, a C++17 compiler, the Protobuf development
-library and `protoc`. From the **repository root**, build and install to a
-prefix your downstream application can access:
+Use CMake 3.17 or newer, a C++17 compiler, and the Protobuf development
+library and compiler from your distribution. To use a prebuilt SDK, download
+the C++ archive for your Ubuntu version and architecture from the
+[GitHub Release](https://github.com/tier4/T4Scene/releases). Verify it against
+`SHA256SUMS`, then extract the archive into your chosen install prefix. Pass
+that prefix in `CMAKE_PREFIX_PATH` when configuring a consumer.
+
+The archives provide the Scene and Protobuf targets. For native map exchange,
+build from source with maps enabled and provide Lanelet2 IO and OpenSSL.
+From the **repository root**, build and install to a prefix your downstream
+application can access:
 
 ```bash
 export T4SCENE_PREFIX="$PWD/install"
@@ -28,7 +36,7 @@ at the configure step. All targets are exported by `find_package(t4scene CONFIG 
 | `t4scene::protobuf_maps` | Encode, register and share native map resources | `-DT4SCENE_WITH_MAPS=ON`, Lanelet2 IO and OpenSSL development packages. |
 
 To require a release, pass its version, as in
-`find_package(t4scene 0.0.0 CONFIG REQUIRED)`. During the `0.x` series a request
+`find_package(t4scene 0.1.0 CONFIG REQUIRED)`. During the `0.x` series a request
 matches only the same minor version.
 
 The SDK installs shared libraries, so every module in a process, such as two

@@ -48,7 +48,29 @@ jobs:
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
 
+  python-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.12"
+      - run: uv venv .venv
+      - run: uv pip install --python .venv/bin/python build
+      - run: .venv/bin/python -m build
+      - name: Upload the Python distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-python
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+
   python:
+    needs: python-build
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -61,9 +83,12 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Download the Python distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-python
+          path: dist
       - run: uv venv .venv
-      - run: uv pip install --python .venv/bin/python build
-      - run: .venv/bin/python -m build
       - name: Install the built wheel
         run: |
           .venv/bin/python - <<'PY'
@@ -93,15 +118,32 @@ jobs:
           retention-days: 7
 
   cpp:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y cmake g++ protobuf-compiler libprotobuf-dev libxtensor-dev
-      - run: cmake -S t4scene -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/install"
-      - run: cmake --build build -j2
-      - run: cmake --install build
+      - name: Build and unpack the standalone C++ SDK
+        env:
+          BUILD_OS: ${{ matrix.os }}
+        run: |
+          prefix="$RUNNER_TEMP/t4scene-sdk"
+          version="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' pyproject.toml)"
+          archive="dist/t4scene-cpp-${version}-${BUILD_OS}-$(uname -m).tar.gz"
+          cmake -S t4scene -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$prefix" -DT4SCENE_WITH_MAPS=OFF
+          cmake --build build -j2
+          cmake --install build
+          cp LICENSE "$prefix/"
+          mkdir -p dist install
+          tar -C "$prefix" -czf "$archive" .
+          rm -r -- "$prefix"
+          tar -C install -xzf "$archive"
       - name: Build independent installed C++ consumers
         run: |
           cmake -S t4scene/cpp/tests -B build-core-tests -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install" -DT4SCENE_TEST_XTENSOR=ON
@@ -122,10 +164,17 @@ jobs:
         run: |
           .venv/bin/python -I -m pytest t4scene/tests/test_cpp_exchange.py -q -ra --junitxml="$RUNNER_TEMP/cpp-exchange.xml"
           .venv/bin/python .github/scripts/check_junit.py "$RUNNER_TEMP/cpp-exchange.xml"
+      - name: Upload the tested C++ SDK archive
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-cpp-${{ matrix.os }}
+          path: dist/t4scene-cpp-*.tar.gz
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: tests-cpp
+          name: tests-cpp-${{ matrix.os }}
           path: |
             ${{ runner.temp }}/cpp.xml
             ${{ runner.temp }}/cpp-exchange.xml
@@ -217,7 +266,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [static, python, cpp, native-map, ros2-generation]
+    needs: [static, python-build, python, cpp, native-map, ros2-generation]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every CI job to succeed
