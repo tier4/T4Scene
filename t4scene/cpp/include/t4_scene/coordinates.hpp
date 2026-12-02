@@ -184,6 +184,20 @@ struct PlanarChange {
   void covariances(std::optional<Array<double>> &field) const {
     rotate_pairs(field, {{0, 1}, {3, 4}, {6, 7}});
     rotate_pairs(field, {{0, 3}, {1, 4}, {2, 5}});
+    if (!field)
+      return;
+    auto &out = *field;
+    constexpr std::pair<std::size_t, std::size_t> mirrored[] = {{1, 3}, {2, 6}, {5, 7}};
+    for (std::size_t i = 0; i < out.size(); i += 9) {
+      for (const auto &[a, b] : mirrored) {
+        const auto ab = out.get(i + a), ba = out.get(i + b);
+        if (ab && ba) {
+          const double mean = 0.5 * *ab + 0.5 * *ba;
+          out.set(i + a, mean);
+          out.set(i + b, mean);
+        }
+      }
+    }
   }
 
   template <class Group> void objects(std::optional<Group> &group) const {

@@ -421,28 +421,22 @@ def _validate_poses(value):
         raise ValueError("ego_pose_3d must have rigid homogeneous bottom row")
 
 
-def covariance_faults(covariances):
-    """Why each ``[..., 3, 3]`` position covariance is unusable: ``(asymmetric, indefinite)``.
+def _covariance_tolerance(value):
+    trace = value[..., 0, 0] + value[..., 1, 1] + value[..., 2, 2]
+    return 1e-9 * (1 + abs(trace))
 
-    The one rule of both SDKs and the ROS2 generator, for finite matrices. With
-    ``tau = 1e-6 * (1 + |trace C|)``, ``C`` is symmetric when the differences of its
-    three pairs of mirrored entries have a Euclidean norm of at most ``tau``, and
-    positive semidefinite when its symmetric part plus ``tau I`` has a Cholesky factor:
-    every eigenvalue is then above ``-tau``. Neither answer depends on the Scene axes,
-    and a weighted mean of two valid covariances is valid. ``tau`` is the tolerance of
-    the pose checks: wide enough for a covariance kept and rotated in float32.
-    """
-    c = np.asarray(covariances, dtype=np.float64).reshape(-1, 9).T
-    tau = 1e-6 * (1.0 + np.abs(c[0] + c[4] + c[8]))
-    asymmetric = np.sqrt((c[1] - c[3]) ** 2 + (c[2] - c[6]) ** 2 + (c[5] - c[7]) ** 2) > tau
-    xy, xz, yz = 0.5 * (c[1] + c[3]), 0.5 * (c[2] + c[6]), 0.5 * (c[5] + c[7])
-    with np.errstate(divide="ignore", invalid="ignore"):
-        d0 = c[0] + tau
-        l10, l20 = xy / d0, xz / d0
-        d1 = c[4] + tau - l10 * xy
-        l21 = (yz - l20 * xy) / d1
-        d2 = c[8] + tau - l20 * xz - l21 * l21 * d1
-    return asymmetric, ~((d0 > 0) & (d1 > 0) & (d2 > 0))
+
+def _shifted_covariance_is_positive(value, shift):
+    # Test the Cholesky pivots of the symmetric part plus shift * I.
+    xy = 0.5 * value[..., 0, 1] + 0.5 * value[..., 1, 0]
+    xz = 0.5 * value[..., 0, 2] + 0.5 * value[..., 2, 0]
+    yz = 0.5 * value[..., 1, 2] + 0.5 * value[..., 2, 1]
+    d0 = value[..., 0, 0] + shift
+    l10, l20 = xy / d0, xz / d0
+    d1 = value[..., 1, 1] + shift - l10 * xy
+    l21 = (yz - l20 * xy) / d1
+    d2 = value[..., 2, 2] + shift - l20 * xz - l21 * l21 * d1
+    return (d0 > 0) & (d1 > 0) & (d2 > 0)
 
 
 def _validate_covariances(value):
@@ -450,14 +444,18 @@ def _validate_covariances(value):
     masks = np.ma.getmaskarray(values).reshape(len(values), 9)
     if (masks.any(axis=1) & ~masks.all(axis=1)).any():
         raise ValueError("position_covariance_3d must be fully known or fully masked")
-    known = np.asarray(values.data, dtype=np.float64).reshape(len(values), 9)[~masks.any(axis=1)]
+    known = np.asarray(values.data, dtype=np.float64)[~masks.any(axis=1)]
     if not np.isfinite(known).all():
         raise ValueError("position_covariance_3d must be finite")
-    asymmetric, indefinite = covariance_faults(known)
-    if asymmetric.any():
+    tolerance = _covariance_tolerance(known)
+    xy = known[:, 0, 1] - known[:, 1, 0]
+    xz = known[:, 0, 2] - known[:, 2, 0]
+    yz = known[:, 1, 2] - known[:, 2, 1]
+    if (np.sqrt(xy * xy + xz * xz + yz * yz) > tolerance).any():
         raise ValueError("position_covariance_3d must be symmetric")
-    if indefinite.any():
-        raise ValueError("position_covariance_3d must be positive semidefinite")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if not _shifted_covariance_is_positive(known, tolerance).all():
+            raise ValueError("position_covariance_3d must be positive semidefinite")
 
 
 def _planar_vector(value):

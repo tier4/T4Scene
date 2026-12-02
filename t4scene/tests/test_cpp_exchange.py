@@ -232,6 +232,7 @@ def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
     from t4scene.data.map import map_to_scene
 
     rich_scene.ego.velocities_3d.mask[0, 1] = True
+    rich_scene.ego.position_covariances_3d[0, 0, 1] += 5e-10
     poses = np.ma.array(
         rich_scene.ego.poses_3d, mask=np.ma.getmaskarray(rich_scene.ego.poses_3d).copy()
     )
@@ -245,6 +246,10 @@ def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
     actual = T4Scene.from_proto(pb.T4Scene.FromString(output.read_bytes()))
     expected = rich_scene.reanchor(origin, reanchor_model_data=lambda _, m: {"old_to_new": m})
     expected.validate()
+    covariances = actual.ego.position_covariances_3d
+    np.testing.assert_array_equal(
+        covariances.compressed(), covariances.swapaxes(-1, -2).compressed()
+    )
     pose_mask = np.ma.getmaskarray(actual.ego.poses_3d)
     assert not pose_mask[:2, :3, :].any()
     np.testing.assert_array_equal(pose_mask[:2, 3, :], poses.mask[:2, 3, :])
@@ -360,8 +365,8 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
 
 
 # Each SDK must give the other's answer close to the limit of the covariance rule: its
-# tolerance is 1e-6 * (1 + trace), on the smallest eigenvalue.
-_NEARLY_SINGULAR = np.full((3, 3), -0.5000004) + 1.5000004 * np.eye(3)  # -8e-7 of 4e-6
+# tolerance is 1e-9 * (1 + trace), on the smallest eigenvalue.
+_NEARLY_SINGULAR = np.full((3, 3), -0.5000000004) + 1.5000000004 * np.eye(3)  # -8e-10
 _SLIGHTLY_INDEFINITE = np.array([[0.0, 1e-5, 0.0], [1e-5, 0.0, 0.0], [0.0, 0.0, 1.0]])  # -1e-5
 
 
@@ -370,12 +375,12 @@ _SLIGHTLY_INDEFINITE = np.array([[0.0, 1e-5, 0.0], [1e-5, 0.0, 0.0], [0.0, 0.0, 
     [
         (_NEARLY_SINGULAR, True),
         (_SLIGHTLY_INDEFINITE, False),
-        (np.full((3, 3), -0.5000000004) + 1.5000000004 * np.eye(3), True),
         (np.diag([1e-12, 1e-12, 1e6]), True),
-        (np.diag([1.0, 1.0, -1e-5]), False),
-        # Mirrored entries 2e-6 and 3e-6 apart: a norm of 3.5e-6 and 5.2e-6, around 4e-6.
-        (np.eye(3) + 2e-6 * np.triu(np.ones((3, 3)), 1), True),
-        (np.eye(3) + 3e-6 * np.triu(np.ones((3, 3)), 1), False),
+        (np.diag([-0.5, 0.04, 1e6]), False),
+        (np.diag([1.0, 1.0, -1e-8]), False),
+        # Mirrored entries 2e-9 and 3e-9 apart: norms of 3.5e-9 and 5.2e-9 around 4e-9.
+        (np.eye(3) + 2e-9 * np.triu(np.ones((3, 3)), 1), True),
+        (np.eye(3) + 3e-9 * np.triu(np.ones((3, 3)), 1), False),
     ],
 )
 def test_both_sdks_apply_one_covariance_rule(cpp_exchange, rich_scene, tmp_path, covariance, valid):

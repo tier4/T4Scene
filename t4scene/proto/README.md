@@ -96,13 +96,12 @@ it becomes `R C Rᵀ`. It covers the position only: the orientation part of a
 source's pose covariance is not stored.
 
 Both SDKs and the ROS2 generator apply one rule to a known row, with
-`τ = 1e-6 · (1 + |trace C|)`. The entries are finite. `C` is symmetric: the
+`τ = 1e-9 · (1 + |trace C|)`. The entries are finite. `C` is symmetric: the
 differences of its three pairs of mirrored entries have a Euclidean norm of at
 most `τ`. `C` is positive semidefinite: its symmetric part plus `τ I` has a
-Cholesky factor, so every eigenvalue is above `-τ`. The answer does not depend
-on the Scene axes, and a weighted mean of two valid covariances is valid. `τ`
-is the tolerance of the pose checks, wide enough for a covariance kept and
-rotated in float32; `reanchor()` returns the symmetric part of `R C Rᵀ`.
+Cholesky factor, so every eigenvalue is above `-τ`. The tolerance is
+independent of the Scene axes. Both SDKs use the symmetric part of
+`R C Rᵀ` when reanchoring.
 
 Vehicle-axis angular properties and vehicle-z yaw rate are projections of
 canonical storage. Tilted poses can require more than one known motion axis;

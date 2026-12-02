@@ -92,7 +92,9 @@ cannot: a mission can begin outside the first lane. See the
 for each row, in Scene axes and m². Its diagonal holds the variances along x, y
 and z. A row whose source reported no estimate is masked, and
 `ego.at(i).position_covariance_3d` is then `None`. `reanchor()` rotates the
-covariance with the Scene, so its eigenvalues do not depend on the anchor. See
+covariance with the Scene. For Torch float32 covariances, the SDK rotates in
+double precision and keeps the tensor dtype, device and gradient. If rounding
+back would fail validation, it lifts the diagonal by the rounding error. See
 the [position covariance example](tests/test_position_covariance.py).
 
 Set `scene.global_origin_3d` to a 4×4 Scene-to-world transform.

@@ -360,23 +360,21 @@ inline Annotations cut_annotations(const AnnotationSequence &sequence,
           std::nullopt};
 }
 // Why a row-major [3,3] position covariance is unusable, or nullptr. The one
-// rule of both SDKs and the ROS2 generator. With tau = 1e-6 * (1 + |trace C|),
+// rule of both SDKs and the ROS2 generator. With tau = 1e-9 * (1 + |trace C|),
 // C is symmetric when the differences of its three pairs of mirrored entries
 // have a Euclidean norm of at most tau, and positive semidefinite when its
 // symmetric part plus tau*I has a Cholesky factor: every eigenvalue is then
-// above -tau. Neither answer depends on the Scene axes, and a weighted mean of
-// two valid covariances is valid. tau is the tolerance of the pose checks:
-// wide enough for a covariance kept and rotated in float32.
+// above -tau. The tolerance is independent of the Scene axes.
 inline const char *covariance_fault(const double *c) {
   for (unsigned i = 0; i < 9; ++i)
     if (!std::isfinite(c[i]))
       return "position covariance must be finite";
-  const double tau = 1e-6 * (1 + std::abs(c[0] + c[4] + c[8]));
+  const double tau = 1e-9 * (1 + std::abs(c[0] + c[4] + c[8]));
   const double a = c[1] - c[3], b = c[2] - c[6], e = c[5] - c[7];
   if (std::sqrt(a * a + b * b + e * e) > tau)
     return "position covariance must be symmetric";
-  const double xy = 0.5 * (c[1] + c[3]), xz = 0.5 * (c[2] + c[6]),
-               yz = 0.5 * (c[5] + c[7]);
+  const double xy = 0.5 * c[1] + 0.5 * c[3], xz = 0.5 * c[2] + 0.5 * c[6],
+               yz = 0.5 * c[5] + 0.5 * c[7];
   const double d0 = c[0] + tau, l10 = xy / d0, l20 = xz / d0;
   const double d1 = c[4] + tau - l10 * xy, l21 = (yz - l20 * xy) / d1;
   const double d2 = c[8] + tau - l20 * xz - l21 * l21 * d1;

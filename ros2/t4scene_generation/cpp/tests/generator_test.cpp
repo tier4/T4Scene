@@ -95,7 +95,7 @@ void check_position_covariance_and_start_pose(const fs::path &configs) {
       auto msg = odom(time, x);
       for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
-          msg.pose.covariance[6 * i + j] = i == j ? 1 : -0.5000004;
+          msg.pose.covariance[6 * i + j] = i == j ? 1 : -0.5000000004;
       return msg;
     };
     check(edge.ingest(nearly_singular(0, 0), 0), "odometry rejected");
@@ -116,6 +116,18 @@ void check_position_covariance_and_start_pose(const fs::path &configs) {
     check(!converted.ego->position_covariances_3d &&
               !converted.ego->poses_3d->masked(3),
           "an indefinite covariance is dropped and its pose kept");
+  }
+  {
+    SceneBuilder invalid(configs / "range.yaml");
+    auto msg = odom(0, 4);
+    msg.pose.covariance[0] = -0.5;
+    msg.pose.covariance[7] = 0.04;
+    msg.pose.covariance[14] = 1e6;
+    check(invalid.ingest(msg, 0), "odometry rejected");
+    const auto range = invalid.build_range({"negative-variance"});
+    check(!range.ego->position_covariances_3d &&
+              range.ego->poses_3d->get(3) == 4,
+          "a large Z variance cannot make a negative X variance usable");
   }
 
   // Rows at 0, 100, 200 and 300 ms from samples at 0, 150 and 300 ms.

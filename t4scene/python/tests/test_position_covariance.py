@@ -114,6 +114,7 @@ def test_the_covariance_is_the_last_field_of_the_ego_records():
     assert list(T4Scene.__dataclass_fields__)[-1] == "start_poses_3d"
 
 
+@pytest.mark.parametrize("device", ["cpu", "mps"])
 @pytest.mark.parametrize(
     "covariance",
     [
@@ -121,10 +122,14 @@ def test_the_covariance_is_the_last_field_of_the_ego_records():
         np.array([[1.0, 0.2, 0.1], [0.2, 1.0, 0.3], [0.1, 0.3, 1.0]]),
     ],
 )
-def test_float32_covariances_stay_serializable_under_new_anchors(covariance):
+def test_float32_covariances_stay_serializable_under_new_anchors(covariance, device):
     torch = pytest.importorskip("torch")
-    covariances = torch.tensor(np.stack((covariance, covariance)), dtype=torch.float32)
-    scene = _scene(covariances.requires_grad_())
+    if device == "mps" and not torch.backends.mps.is_available():
+        pytest.skip("MPS is unavailable")
+    covariances = torch.tensor(
+        np.stack((covariance, covariance)), dtype=torch.float32, device=device, requires_grad=True
+    )
+    scene = _scene(covariances)
     T4Scene.from_proto(scene.to_proto())
     for step in range(20):
         scene = scene.reanchor((0.3 * step, -0.1, 0.1 + 0.5 * step))
@@ -133,3 +138,5 @@ def test_float32_covariances_stay_serializable_under_new_anchors(covariance):
         assert moved.device == covariances.device
         assert torch.equal(moved, moved.swapaxes(-1, -2))
         T4Scene.from_proto(scene.to_proto())
+    moved.square().sum().backward()
+    assert torch.isfinite(covariances.grad).all()

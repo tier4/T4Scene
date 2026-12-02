@@ -350,8 +350,8 @@ void position_covariances_are_symmetric_and_rotate_with_the_scene() {
                                   0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1},
                                  {3, 3, 3});
   rejects<std::invalid_argument>([&] { scene.validate(); });
-  // The rule's tolerance is on the smallest eigenvalue, 1e-6 * (1 + trace),
-  // as in the Python SDK: -8e-7 passes, -1e-5 beside a unit variance fails.
+  // The rule's tolerance is on the smallest eigenvalue, 1e-9 * (1 + trace),
+  // as in the Python SDK: -8e-10 passes, -1e-5 beside a unit variance fails.
   auto with_first = [&](std::vector<double> first) {
     first.insert(first.end(), {1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1});
     auto edited = scene;
@@ -359,7 +359,7 @@ void position_covariances_are_symmetric_and_rotate_with_the_scene() {
         Array<double>::from_values(std::move(first), {3, 3, 3});
     return edited;
   };
-  const double off = -0.5000004;
+  const double off = -0.5000000004;
   with_first({1, off, off, off, 1, off, off, off, 1}).validate();
   rejects<std::invalid_argument>(
       [&] { with_first({0, 1e-5, 0, 1e-5, 0, 0, 0, 0, 1}).validate(); });
