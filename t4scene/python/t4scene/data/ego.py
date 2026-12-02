@@ -425,14 +425,15 @@ def covariance_faults(covariances):
     """Why each ``[..., 3, 3]`` position covariance is unusable: ``(asymmetric, indefinite)``.
 
     The one rule of both SDKs and the ROS2 generator, for finite matrices. With
-    ``tau = 1e-9 * (1 + |trace C|)``, ``C`` is symmetric when the differences of its
+    ``tau = 1e-6 * (1 + |trace C|)``, ``C`` is symmetric when the differences of its
     three pairs of mirrored entries have a Euclidean norm of at most ``tau``, and
     positive semidefinite when its symmetric part plus ``tau I`` has a Cholesky factor:
     every eigenvalue is then above ``-tau``. Neither answer depends on the Scene axes,
-    and a weighted mean of two valid covariances is valid.
+    and a weighted mean of two valid covariances is valid. ``tau`` is the tolerance of
+    the pose checks: wide enough for a covariance kept and rotated in float32.
     """
     c = np.asarray(covariances, dtype=np.float64).reshape(-1, 9).T
-    tau = 1e-9 * (1.0 + np.abs(c[0] + c[4] + c[8]))
+    tau = 1e-6 * (1.0 + np.abs(c[0] + c[4] + c[8]))
     asymmetric = np.sqrt((c[1] - c[3]) ** 2 + (c[2] - c[6]) ** 2 + (c[5] - c[7]) ** 2) > tau
     xy, xz, yz = 0.5 * (c[1] + c[3]), 0.5 * (c[2] + c[6]), 0.5 * (c[5] + c[7])
     with np.errstate(divide="ignore", invalid="ignore"):

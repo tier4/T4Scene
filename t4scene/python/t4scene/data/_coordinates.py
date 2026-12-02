@@ -203,7 +203,10 @@ class _PlanarChange:
             return None
         values, rotation = self.local_pair(values, self.to_old[:3, :3].T)
         columns = rotate_components(values.swapaxes(-1, -2), rotation).swapaxes(-1, -2)
-        return rotate_components(columns, rotation)
+        moved = rotate_components(columns, rotation)
+        # The two rotations round differently, in float32 by more than a checked
+        # codec allows between mirrored entries: keep the symmetric part.
+        return 0.5 * (moved + moved.swapaxes(-1, -2))
 
     def registration(self, values):
         if values is None:

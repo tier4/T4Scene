@@ -112,3 +112,24 @@ def test_the_covariance_is_the_last_field_of_the_ego_records():
     for record in (EgoStatus, EgoSequence):
         assert list(record.__dataclass_fields__)[-1].startswith("position_covariance")
     assert list(T4Scene.__dataclass_fields__)[-1] == "start_poses_3d"
+
+
+@pytest.mark.parametrize(
+    "covariance",
+    [
+        np.diag([1.0, 0.0, 1.0]),  # rank deficient: roundoff reaches the smallest eigenvalue
+        np.array([[1.0, 0.2, 0.1], [0.2, 1.0, 0.3], [0.1, 0.3, 1.0]]),
+    ],
+)
+def test_float32_covariances_stay_serializable_under_new_anchors(covariance):
+    torch = pytest.importorskip("torch")
+    covariances = torch.tensor(np.stack((covariance, covariance)), dtype=torch.float32)
+    scene = _scene(covariances.requires_grad_())
+    T4Scene.from_proto(scene.to_proto())
+    for step in range(20):
+        scene = scene.reanchor((0.3 * step, -0.1, 0.1 + 0.5 * step))
+        moved = scene.ego.position_covariances_3d
+        assert torch.is_tensor(moved) and moved.dtype == torch.float32 and moved.requires_grad
+        assert moved.device == covariances.device
+        assert torch.equal(moved, moved.swapaxes(-1, -2))
+        T4Scene.from_proto(scene.to_proto())

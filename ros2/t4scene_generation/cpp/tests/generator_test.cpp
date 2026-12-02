@@ -95,7 +95,7 @@ void check_position_covariance_and_start_pose(const fs::path &configs) {
       auto msg = odom(time, x);
       for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
-          msg.pose.covariance[6 * i + j] = i == j ? 1 : -0.5000000004;
+          msg.pose.covariance[6 * i + j] = i == j ? 1 : -0.5000004;
       return msg;
     };
     check(edge.ingest(nearly_singular(0, 0), 0), "odometry rejected");

@@ -311,7 +311,7 @@ struct EgoStatus {
       steering_wheel_timestamp_ns, turn_indicator_timestamp_ns;
   std::optional<EgoShape> ego_shape;
   // float64 [3,3], covariance of the ego position in Scene axes, m^2.
-  std::optional<Array<double>> position_covariance_3d;
+  std::optional<Array<double>> position_covariance_3d{};
 };
 struct T4Frame {
   int64_t timestamp_ns = 0;
@@ -326,7 +326,7 @@ struct T4Frame {
   std::optional<Transform3D> global_origin_3d;
   std::optional<Array<double>> goal_pose_3d;
   std::optional<ModelData> model_data;
-  std::optional<Array<double>> start_pose_3d;
+  std::optional<Array<double>> start_pose_3d{};
 };
 
 } // namespace t4scene
