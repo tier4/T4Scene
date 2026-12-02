@@ -273,7 +273,7 @@ struct T4Scene {
   // float64 [T,4,4] goal-to-Scene transforms.
   std::optional<Array<double>> goal_poses_3d{};
   // float64 [T,4,4] start-to-Scene transforms of the route each row follows.
-  std::optional<Array<double>> route_start_poses_3d{};
+  std::optional<Array<double>> start_poses_3d{};
   // One static map for the interval; no map bytes in a Scene.
   std::optional<MapData> map{};
   // Optional timestamped routes; IDs refer to the static Scene map.
@@ -323,7 +323,7 @@ struct T4Frame {
   std::optional<Lidar> lidar;
   std::optional<Transform3D> global_origin_3d;
   std::optional<Array<double>> goal_pose_3d;
-  std::optional<Array<double>> route_start_pose_3d;
+  std::optional<Array<double>> start_pose_3d;
   std::optional<ModelData> model_data;
 };
 

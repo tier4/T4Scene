@@ -514,17 +514,16 @@ inline void T4Scene::validate() const {
   if (frame_indices)
     known(*frame_indices);
   check_column(goal_poses_3d, count, {4, 4});
-  check_column(route_start_poses_3d, count, {4, 4});
+  check_column(start_poses_3d, count, {4, 4});
   normalized_tags(scene_metadata.tags);
   if (global_origin_3d)
     check_pose(global_origin_3d->data());
   if (goal_poses_3d)
     for (std::size_t i = 0; i < count; ++i)
       check_pose(goal_poses_3d->data() + 16 * i, &*goal_poses_3d, 16 * i);
-  if (route_start_poses_3d)
+  if (start_poses_3d)
     for (std::size_t i = 0; i < count; ++i)
-      check_pose(route_start_poses_3d->data() + 16 * i, &*route_start_poses_3d,
-                 16 * i);
+      check_pose(start_poses_3d->data() + 16 * i, &*start_poses_3d, 16 * i);
   if (ego) {
     check_columns(*ego, count);
     if (ego->available)
@@ -664,7 +663,7 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
   out.current_index = current_index - start;
   out.frame_indices = cut(frame_indices, start, count);
   out.goal_poses_3d = cut(goal_poses_3d, start, count);
-  out.route_start_poses_3d = cut(route_start_poses_3d, start, count);
+  out.start_poses_3d = cut(start_poses_3d, start, count);
   if (ego)
     out.ego = cut_columns(*ego, start, count);
   if (annotations) {
@@ -736,7 +735,7 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
   out.map = map;
   out.global_origin_3d = global_origin_3d;
   out.goal_pose_3d = row(goal_poses_3d, index);
-  out.route_start_pose_3d = row(route_start_poses_3d, index);
+  out.start_pose_3d = row(start_poses_3d, index);
   if (ego && (!ego->available || ego->available->at(index))) {
     out.ego_status.emplace();
     auto &e = *out.ego_status;

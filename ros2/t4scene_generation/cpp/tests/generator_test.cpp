@@ -76,7 +76,7 @@ nav_msgs::msg::Odometry located(int64_t time, double x, double variance_x) {
   return msg;
 }
 
-void check_position_covariance_and_route_start(const fs::path &configs) {
+void check_position_covariance_and_start_pose(const fs::path &configs) {
   auto close = [](double a, double b) { return std::abs(a - b) < 1e-12; };
   SceneBuilder builder(configs / "range.yaml");
   check(!builder.convert(odom(0, 0)).ego->position_covariances_3d,
@@ -117,7 +117,7 @@ void check_position_covariance_and_route_start(const fs::path &configs) {
           "a row that needs a sample without a covariance has none");
   check(!scene.ego->poses_3d->masked(3 * 16 + 3), "the pose itself is kept");
 
-  const auto &starts = scene.route_start_poses_3d.value();
+  const auto &starts = scene.start_poses_3d.value();
   const auto last = (scene.size() - 1) * 16;
   check(starts.at(last + 3) == 4 && starts.at(last + 7) == -2 &&
             starts.at(last) == 1,
@@ -125,7 +125,7 @@ void check_position_covariance_and_route_start(const fs::path &configs) {
   for (size_t i = 0; i < scene.size() * 16; ++i)
     check(starts.masked(i) == scene.goal_poses_3d->masked(i),
           "a row has a start pose exactly when it has a route");
-  check(scene.frame_at(scene.size() - 1).route_start_pose_3d->at(3) == 4,
+  check(scene.frame_at(scene.size() - 1).start_pose_3d->at(3) == 4,
         "a frame carries its route's start pose");
 
   // A start pose without a valid orientation is unknown, not a reason to drop
@@ -139,7 +139,7 @@ void check_position_covariance_and_route_start(const fs::path &configs) {
   check(unset.ingest(without_start, 0),
         "a route without a start pose is still a route");
   const auto plain = unset.build_range({"plain"});
-  check(plain.routes && plain.goal_poses_3d && !plain.route_start_poses_3d,
+  check(plain.routes && plain.goal_poses_3d && !plain.start_poses_3d,
         "no start column without a start pose");
   check(!plain.ego->position_covariances_3d,
         "no covariance column from a source that never reports one");
@@ -366,7 +366,7 @@ int main(int argc, char **argv) {
       throw std::runtime_error("cannot create test directory");
     fs::path work = pattern, bag = work / "test_bag";
     check_polygon_footprints(configs);
-    check_position_covariance_and_route_start(configs);
+    check_position_covariance_and_start_pose(configs);
     check_annotation_reuse(configs);
     check_window_retention(configs, work);
     SceneBuilder live(configs / "online.yaml");

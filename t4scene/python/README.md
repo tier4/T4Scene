@@ -81,10 +81,10 @@ transform. A missing goal returns `None`. For planar coordinates,
 [goal exchange example](tests/test_goal_poses_3d.py).
 
 The pose a route starts from is read the same way, from
-`scene.route_start_pose_3d` or `scene.frame_at(i).route_start_pose_3d`. It tells a
+`scene.start_pose_3d` or `scene.frame_at(i).start_pose_3d`. It tells a
 stop where the mission began from a stop along the route, which the route's lanes
 cannot: a mission can begin outside the first lane. See the
-[route start example](tests/test_route_start_poses_3d.py).
+[route start example](tests/test_start_poses_3d.py).
 
 ## Read how well the ego position is known
 
@@ -121,9 +121,9 @@ inputs.validate(scene)
 ```
 
 Both sets accept `ego`, `annotations`, `map`, `route`, `traffic_lights`, `cameras`,
-`lidar`, `goal`, `route_start` and `model_data`. Required fields take precedence on
+`lidar`, `goal`, `start` and `model_data`. Required fields take precedence on
 overlap. `route` checks `scene.routes`. `goal` checks `scene.goal_poses_3d` and
-`route_start` checks `scene.route_start_poses_3d`.
+`start` checks `scene.start_poses_3d`.
 The frame minima default to zero and exclude the current row.
 Missing required blocks or insufficient rows raise `ValueError`.
 A present block can contain masked values or empty observations. Consumers

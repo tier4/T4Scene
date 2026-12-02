@@ -855,8 +855,8 @@ inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
   if (in.goal_poses_3d) {
     write(*in.goal_poses_3d, *out.mutable_goal_poses_3d());
   }
-  if (in.route_start_poses_3d) {
-    write(*in.route_start_poses_3d, *out.mutable_route_start_poses_3d());
+  if (in.start_poses_3d) {
+    write(*in.start_poses_3d, *out.mutable_start_poses_3d());
   }
   if (in.map) {
     write(*in.map, *out.mutable_map(), resource_key);
@@ -909,8 +909,8 @@ inline ::t4scene::T4Scene read(const wire::T4Scene &in) {
   if (in.has_goal_poses_3d()) {
     out.goal_poses_3d = read_array<double>(in.goal_poses_3d());
   }
-  if (in.has_route_start_poses_3d()) {
-    out.route_start_poses_3d = read_array<double>(in.route_start_poses_3d());
+  if (in.has_start_poses_3d()) {
+    out.start_poses_3d = read_array<double>(in.start_poses_3d());
   }
   if (in.has_map()) {
     out.map = read(in.map());

@@ -75,7 +75,7 @@ acceleration in addition to the six inputs in the online preset.
 | `indicator` | `autoware_vehicle_msgs/msg/TurnIndicatorsReport` | Turn-indicator state |
 | `annotations` | `autoware_perception_msgs/msg/TrackedObjects` | Timestamped box, cylinder, and polygon batches |
 | `traffic_lights` | `autoware_perception_msgs/msg/TrafficLightGroupArray` | Signal group IDs and element observations |
-| `route` | `autoware_planning_msgs/msg/LaneletRoute` | Lane alternatives and preferred lanes in `routes`, goal-to-Scene transforms in `goal_poses_3d`, and start-to-Scene transforms in `route_start_poses_3d` |
+| `route` | `autoware_planning_msgs/msg/LaneletRoute` | Lane alternatives and preferred lanes in `routes`, goal-to-Scene transforms in `goal_poses_3d`, and start-to-Scene transforms in `start_poses_3d` |
 | `acceleration` | `geometry_msgs/msg/AccelWithCovarianceStamped` | Linear acceleration, rotated into Scene axes |
 
 The position covariance is the upper-left 3×3 block of the odometry message's

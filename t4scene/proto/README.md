@@ -67,7 +67,7 @@ Frame access is derived from these columns.
 The optional Scene-to-world transform `global_origin_3d` stores a 3×3
 rotation and a 3D translation. Each row of `goal_poses_3d` stores a
 4×4 goal-to-Scene transform or is fully masked if the goal is unavailable.
-`route_start_poses_3d` stores, in the same form, the pose the route of each row
+`start_poses_3d` stores, in the same form, the pose the route of each row
 starts from.
 A flat source can encode either transform with translation `(x, y, 0)`
 and a rotation about the z axis. A planar map origin uses the `Pose2D`

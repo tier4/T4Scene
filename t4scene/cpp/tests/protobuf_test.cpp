@@ -78,11 +78,11 @@ void check_reanchor_roundtrip() {
                           0, 0,  1, 0.5,   0, 0, 0, 1};
   std::vector<double> starts(start.begin(), start.end());
   starts.resize(32);
-  scene.route_start_poses_3d =
+  scene.start_poses_3d =
       Array<double>::from_values(std::move(starts), {2, 4, 4});
   std::vector<uint8_t> start_mask(32, 0);
   std::fill_n(start_mask.begin() + 16, 16, 1);
-  scene.route_start_poses_3d->set_mask(std::move(start_mask));
+  scene.start_poses_3d->set_mask(std::move(start_mask));
 
   auto &ego = scene.ego.emplace();
   const Transform3D ego_pose{1, 0, 0, x, 0, 1, 0, y + 1,
@@ -135,12 +135,11 @@ void check_reanchor_roundtrip() {
               restored.ego->poses_3d->masked(11) &&
               restored.ego->poses_3d->masked(15),
           "reanchored rigid transforms and their masks must survive Protobuf");
-  const auto wire_start = restored.current_frame().route_start_pose_3d;
-  const auto local_start = local_frame.route_start_pose_3d;
+  const auto wire_start = restored.current_frame().start_pose_3d;
+  const auto local_start = local_frame.start_pose_3d;
   require(wire_start && wire_start->at(3) == local_start->at(3) &&
               wire_start->at(7) == local_start->at(7) &&
-              wire_start->at(11) == 0.5 &&
-              !restored.frame_at(1).route_start_pose_3d,
+              wire_start->at(11) == 0.5 && !restored.frame_at(1).start_pose_3d,
           "a route start pose and its missing row must survive Protobuf");
   const auto wire_covariance =
       restored.current_frame().ego_status->position_covariance_3d;

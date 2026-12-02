@@ -358,33 +358,33 @@ void position_covariances_are_symmetric_and_rotate_with_the_scene() {
   scene.validate();
 }
 
-void route_starts_are_rigid_transforms_or_missing() {
+void start_poses_are_rigid_transforms_or_missing() {
   auto scene = make_scene();
   const Transform3D start{0, -1, 0, 4, 1, 0, 0, 2, 0, 0, 1, 0.5, 0, 0, 0, 1};
   std::vector<double> starts(start.begin(), start.end());
   starts.insert(starts.end(), start.begin(), start.end());
   starts.resize(3 * start.size(), 0);
-  scene.route_start_poses_3d =
+  scene.start_poses_3d =
       Array<double>::from_values(std::move(starts), {3, 4, 4});
-  std::vector<uint8_t> mask(scene.route_start_poses_3d->size(), 1);
+  std::vector<uint8_t> mask(scene.start_poses_3d->size(), 1);
   std::fill_n(mask.begin(), 2 * start.size(), 0);
-  scene.route_start_poses_3d->set_mask(mask);
+  scene.start_poses_3d->set_mask(mask);
   scene.validate();
-  SceneRequirements{{"route_start"}}.validate(scene);
+  SceneRequirements{{"start"}}.validate(scene);
   {
-    const auto current = scene.current_frame().route_start_pose_3d;
+    const auto current = scene.current_frame().start_pose_3d;
     check(current && current->at(3) == 4 && current->at(7) == 2,
           "frame retains its route start pose");
   }
-  check(!scene.frame_at(2).route_start_pose_3d,
+  check(!scene.frame_at(2).start_pose_3d,
         "fully masked route start is unavailable");
-  check(scene.slice_time(1, 3).route_start_poses_3d->shape() ==
+  check(scene.slice_time(1, 3).start_poses_3d->shape() ==
             std::vector<uint64_t>{2, 4, 4},
         "a slice keeps the route start rows of its interval");
 
   // Seen from an anchor at the start, facing the same way, it is the origin.
   const auto local =
-      scene.reanchor(Pose2D{4, 2, std::acos(-1.) / 2}).route_start_poses_3d;
+      scene.reanchor(Pose2D{4, 2, std::acos(-1.) / 2}).start_poses_3d;
   auto close = [](double a, double b) { return std::abs(a - b) < 1e-15; };
   check(close(local->at(3), 0) && close(local->at(7), 0) &&
             close(local->at(0), 1) && close(local->at(1), 0) &&
@@ -392,11 +392,11 @@ void route_starts_are_rigid_transforms_or_missing() {
         "a route start moves with the Scene anchor and keeps its height");
   check(local->masked(2 * 16), "a missing route start stays missing");
 
-  scene.route_start_poses_3d->set(0, 0.7);
+  scene.start_poses_3d->set(0, 0.7);
   rejects<std::invalid_argument>([&] { scene.validate(); });
-  scene.route_start_poses_3d.reset();
+  scene.start_poses_3d.reset();
   rejects<std::invalid_argument>(
-      [&] { SceneRequirements{{"route_start"}}.validate(scene); });
+      [&] { SceneRequirements{{"start"}}.validate(scene); });
 }
 } // namespace
 
@@ -411,7 +411,7 @@ int main() {
     validation_distinguishes_invalid_missing_and_empty();
     goals_are_rigid_transforms_or_missing();
     position_covariances_are_symmetric_and_rotate_with_the_scene();
-    route_starts_are_rigid_transforms_or_missing();
+    start_poses_are_rigid_transforms_or_missing();
     std::cout
         << "Native data ownership, selection and validation scenarios passed\n";
     return 0;

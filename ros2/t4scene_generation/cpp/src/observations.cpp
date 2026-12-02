@@ -679,7 +679,7 @@ void pack(T4Scene &scene, const std::vector<const RouteObservation *> &rows) {
   goals.set_mask(std::move(missing));
   if (any_start) {
     starts.set_mask(std::move(missing_start));
-    scene.route_start_poses_3d = std::move(starts);
+    scene.start_poses_3d = std::move(starts);
   }
 }
 } // namespace t4scene::ros2::generation

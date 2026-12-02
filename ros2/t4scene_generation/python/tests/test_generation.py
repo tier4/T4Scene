@@ -574,9 +574,9 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertEqual(scene.routes.rows[0].segments[0].preferred_lane_id, 42)
         self.assertEqual(float(scene.goal_poses_3d[4, 0, 3]), 9.0)
         # The route's start pose follows the route: unknown before it is received.
-        self.assertEqual(float(scene.route_start_poses_3d[4, 0, 3]), 3.0)
-        self.assertTrue(np.ma.getmaskarray(scene.route_start_poses_3d)[0].all())
-        self.assertEqual(scene.frame_at(4).route_start_pose_3d[0, 3], 3.0)
+        self.assertEqual(float(scene.start_poses_3d[4, 0, 3]), 3.0)
+        self.assertTrue(np.ma.getmaskarray(scene.start_poses_3d)[0].all())
+        self.assertEqual(scene.frame_at(4).start_pose_3d[0, 3], 3.0)
         # Only the first odometry message reports a covariance. A row between it and a
         # message without one has no covariance, as has the row of that message.
         covariances = scene.ego.position_covariances_3d

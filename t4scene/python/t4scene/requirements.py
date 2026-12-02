@@ -17,7 +17,7 @@ _FIELD_MEMBERS = {
     "cameras": "cameras",
     "lidar": "lidar",
     "goal": "goal_poses_3d",
-    "route_start": "route_start_poses_3d",
+    "start": "start_poses_3d",
     "model_data": "model_data",
 }
 

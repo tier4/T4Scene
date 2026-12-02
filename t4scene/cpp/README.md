@@ -111,7 +111,7 @@ configuration.
 After editing public records, call `scene.validate()` once before iterating.
 `frame_at` and `slice_time` check the ranges they access. Read a known goal
 from `frame.goal_pose_3d` as a 4×4 goal-to-Scene transform, and the pose its
-route starts from as `frame.route_start_pose_3d`.
+route starts from as `frame.start_pose_3d`.
 `frame.ego_status->position_covariance_3d` is the 3×3 covariance of the ego
 position in Scene axes, in m². A fully masked goal, route start, covariance or
 ego vector yields `std::nullopt` on the frame. A window carries only

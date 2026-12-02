@@ -57,8 +57,8 @@ def rich_scene(packed_scene):
     start = np.eye(4)
     start[:3, :3] = [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
     start[:3, 3] = (-5.0, 4.0, 0.5)
-    scene.route_start_poses_3d = np.ma.array(np.repeat(start[None], 5, axis=0), mask=False)
-    scene.route_start_poses_3d.mask[3] = True
+    scene.start_poses_3d = np.ma.array(np.repeat(start[None], 5, axis=0), mask=False)
+    scene.start_poses_3d.mask[3] = True
     # Elongated along x and correlated with y: changes under a rotation of the frame.
     covariance = np.array([[0.09, 0.02, 0.0], [0.02, 0.04, 0.0], [0.0, 0.0, 0.25]])
     scene.ego.position_covariances_3d = np.ma.array(
@@ -252,7 +252,7 @@ def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
         (actual.ego.poses_3d, expected.ego.poses_3d),
         (actual.ego.velocities_3d, expected.ego.velocities_3d),
         (actual.goal_poses_3d, expected.goal_poses_3d),
-        (actual.route_start_poses_3d, expected.route_start_poses_3d),
+        (actual.start_poses_3d, expected.start_poses_3d),
         (actual.ego.position_covariances_3d, expected.ego.position_covariances_3d),
         (
             actual.annotations.values.polygons.vertices,
@@ -313,7 +313,7 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
     elif case == "goal":
         scene.goal_poses_3d = np.tile(np.diag([-1.0, 1.0, 1.0, 1.0]), (5, 1, 1))
     elif case == "route-start":
-        scene.route_start_poses_3d = np.tile(np.diag([-1.0, 1.0, 1.0, 1.0]), (5, 1, 1))
+        scene.start_poses_3d = np.tile(np.diag([-1.0, 1.0, 1.0, 1.0]), (5, 1, 1))
     elif case == "ego":
         scene.ego.poses_3d[0, 0, 0] = 2
     elif case == "covariance-asymmetric":

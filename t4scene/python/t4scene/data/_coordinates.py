@@ -272,7 +272,7 @@ def reanchor(scene, origin, reanchor_model_data):
         ego=ego,
         annotations=annotations,
         goal_poses_3d=change.poses(scene.goal_poses_3d),
-        route_start_poses_3d=change.poses(scene.route_start_poses_3d),
+        start_poses_3d=change.poses(scene.start_poses_3d),
         global_origin_3d=registration,
         model_data=model_data,
     )

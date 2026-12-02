@@ -221,7 +221,7 @@ T4Scene::reanchor(std::optional<Pose2D> origin,
   if (ego)
     scene_detail::check_columns(*ego, size());
   scene_detail::check_column(goal_poses_3d, size(), {4, 4});
-  scene_detail::check_column(route_start_poses_3d, size(), {4, 4});
+  scene_detail::check_column(start_poses_3d, size(), {4, 4});
   if (!origin) {
     if (!ego || !ego->poses_3d ||
         (ego->available && !ego->available->at(current_index)))
@@ -252,7 +252,7 @@ T4Scene::reanchor(std::optional<Pose2D> origin,
     change.objects(groups.polygons);
   }
   change.transform(out.goal_poses_3d, Geometry::pose);
-  change.transform(out.route_start_poses_3d, Geometry::pose);
+  change.transform(out.start_poses_3d, Geometry::pose);
   if (global_origin_3d)
     out.global_origin_3d = compose_rigid(*global_origin_3d, change.to_old);
   return out;
