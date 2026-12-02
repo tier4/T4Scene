@@ -201,16 +201,23 @@ masked NumPy observations with a Torch origin, supply a fixed origin.
 
 ## Install in another project
 
-Install the standalone SDK from the `v0.0.0` Git tag. The installer needs
-read access to the source repository.
+Install the standalone SDK by version from a Python index that carries the
+release. Request the extras that your application uses.
 
 ```bash
-python -m pip install 't4scene @ git+https://github.com/tier4/T4Scene.git@v0.0.0'
+python -m pip install 't4scene[maps,tensor]==0.1.0'
+```
+
+For a source install, pin the release tag. The installer needs read access to
+the repository.
+
+```bash
+python -m pip install 't4scene @ git+https://github.com/tier4/T4Scene.git@v0.1.0'
 ```
 
 Use the same `t4scene @ git+https://...` requirement in your project's
-dependencies. To pin the exact release commit, replace `v0.0.0` with
-`04277f074763011a8bbb5a1c9637d5952a51804b`.
+dependencies. To pin the exact release commit, replace the tag with its
+commit SHA.
 
 If a GitHub Release provides a wheel, you can pin `t4scene @ WHEEL_URL`
 using the version-specific asset URL. When downloading the wheel manually,
