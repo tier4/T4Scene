@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cmath>
+#include <initializer_list>
 #include <t4_scene/scene_ops.hpp>
+#include <utility>
 
 namespace t4scene {
 namespace coordinate_detail {
@@ -100,6 +102,28 @@ struct PlanarChange {
         throw std::invalid_argument("origin requires finite x, y and yaw");
   }
 
+  void rotate_pairs(
+      std::optional<Array<double>> &field,
+      std::initializer_list<std::pair<std::size_t, std::size_t>> pairs) const {
+    if (!field || field->size() == 0)
+      return;
+    const auto &in = *field;
+    auto out = in.clone();
+    std::vector<uint8_t> mask;
+    if (in.has_mask()) {
+      mask.resize(in.size());
+      for (std::size_t i = 0; i < in.size(); ++i)
+        mask[i] = in.masked(i);
+    }
+    const auto stride = in.size() / in.shape().front();
+    for (std::size_t i = 0; i < in.size(); i += stride)
+      for (const auto &[a, b] : pairs)
+        rotation.apply(in, out, mask, i + a, i + b);
+    if (in.has_mask())
+      out.set_mask(std::move(mask));
+    field = std::move(out);
+  }
+
   void transform(std::optional<Array<double>> &field, Geometry kind) const {
     if (!field || field->size() == 0)
       return;
@@ -155,6 +179,13 @@ struct PlanarChange {
     field = std::move(out);
   }
 
+  // R C R^T for [T,3,3] covariances: rotate each row's x/y pair, then each
+  // column's. Masks follow the same dependencies as a rotated vector.
+  void covariances(std::optional<Array<double>> &field) const {
+    rotate_pairs(field, {{0, 1}, {3, 4}, {6, 7}});
+    rotate_pairs(field, {{0, 3}, {1, 4}, {2, 5}});
+  }
+
   template <class Group> void objects(std::optional<Group> &group) const {
     if (!group)
       return;
@@ -190,6 +221,7 @@ T4Scene::reanchor(std::optional<Pose2D> origin,
   if (ego)
     scene_detail::check_columns(*ego, size());
   scene_detail::check_column(goal_poses_3d, size(), {4, 4});
+  scene_detail::check_column(route_start_poses_3d, size(), {4, 4});
   if (!origin) {
     if (!ego || !ego->poses_3d ||
         (ego->available && !ego->available->at(current_index)))
@@ -211,6 +243,7 @@ T4Scene::reanchor(std::optional<Pose2D> origin,
     change.transform(out.ego->velocities_3d, Geometry::vector);
     change.transform(out.ego->accelerations_3d, Geometry::vector);
     change.transform(out.ego->angular_velocities_3d, Geometry::vector);
+    change.covariances(out.ego->position_covariances_3d);
   }
   if (out.annotations) {
     auto &groups = out.annotations->values;
@@ -219,6 +252,7 @@ T4Scene::reanchor(std::optional<Pose2D> origin,
     change.objects(groups.polygons);
   }
   change.transform(out.goal_poses_3d, Geometry::pose);
+  change.transform(out.route_start_poses_3d, Geometry::pose);
   if (global_origin_3d)
     out.global_origin_3d = compose_rigid(*global_origin_3d, change.to_old);
   return out;

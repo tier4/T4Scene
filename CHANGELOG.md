@@ -5,6 +5,15 @@ compatibility.
 
 ## Unreleased
 
+- A Scene can carry the covariance of the ego position and the pose a route
+  starts from. `EgoSequence.position_covariances_3d` is `[T,3,3]` in Scene axes
+  and m², and `T4Scene.route_start_poses_3d` is `[T,4,4]` like `goal_poses_3d`.
+  Both are optional, follow `slice_time()`, `frame_at()` and `reanchor()` in
+  Python and C++, and use new Protobuf field numbers, so existing Scenes read
+  unchanged. `route_start` is a new consumer requirement name. The ROS2
+  generator fills both from `nav_msgs/Odometry.pose.covariance` and
+  `LaneletRoute.start_pose`; see
+  [ROS2 inputs](ros2/t4scene_generation/configs/README.md#ros2-inputs).
 - `T4Scene.from_proto(message, rows=(start, stop))` decodes one window of a
   stored Scene without decoding or validating its other rows; `slice_model_data` cuts a
   nonempty `model_data` payload to the window. Decoding also

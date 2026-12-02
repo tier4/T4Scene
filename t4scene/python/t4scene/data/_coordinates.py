@@ -197,6 +197,14 @@ class _PlanarChange:
         )
         return _homogeneous(axes, offset, bottom_mask=bottom_mask)
 
+    def covariances(self, values):
+        """``R C R^T`` for [..., 3, 3] covariances: rotate the columns, then the rows."""
+        if values is None:
+            return None
+        values, rotation = self.local_pair(values, self.to_old[:3, :3].T)
+        columns = rotate_components(values.swapaxes(-1, -2), rotation).swapaxes(-1, -2)
+        return rotate_components(columns, rotation)
+
     def registration(self, values):
         if values is None:
             return None
@@ -250,6 +258,7 @@ def reanchor(scene, origin, reanchor_model_data):
             velocities_3d=change.xy(ego.velocities_3d),
             accelerations_3d=change.xy(ego.accelerations_3d),
             angular_velocities_3d=change.xy(ego.angular_velocities_3d),
+            position_covariances_3d=change.covariances(ego.position_covariances_3d),
         )
     annotations = scene.annotations
     if annotations is not None:
@@ -263,6 +272,7 @@ def reanchor(scene, origin, reanchor_model_data):
         ego=ego,
         annotations=annotations,
         goal_poses_3d=change.poses(scene.goal_poses_3d),
+        route_start_poses_3d=change.poses(scene.route_start_poses_3d),
         global_origin_3d=registration,
         model_data=model_data,
     )

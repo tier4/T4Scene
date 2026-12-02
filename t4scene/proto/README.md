@@ -67,6 +67,8 @@ Frame access is derived from these columns.
 The optional Scene-to-world transform `global_origin_3d` stores a 3×3
 rotation and a 3D translation. Each row of `goal_poses_3d` stores a
 4×4 goal-to-Scene transform or is fully masked if the goal is unavailable.
+`route_start_poses_3d` stores, in the same form, the pose the route of each row
+starts from.
 A flat source can encode either transform with translation `(x, y, 0)`
 and a rotation about the z axis. A planar map origin uses the `Pose2D`
 fields `x`, `y`, `cos_yaw` and `sin_yaw` on the wire. Both SDKs expose
@@ -86,6 +88,12 @@ planar, longitudinal and vehicle-axis properties are derived, not serialized
 copies. Translation can be partially masked; rotation is fully known or fully
 masked. `from_planar` explicitly assumes zero roll/pitch while retaining unknown
 height and vertical motion.
+
+`position_covariances_3d` stores the covariance of the ego position for each
+row as a symmetric positive semidefinite 3×3 matrix in Scene axes, in m². A row
+is fully known or fully masked. Under a change of Scene axes by a rotation `R`
+it becomes `R C Rᵀ`. It covers the position only: the orientation part of a
+source's pose covariance is not stored.
 
 Vehicle-axis angular properties and vehicle-z yaw rate are projections of
 canonical storage. Tilted poses can require more than one known motion axis;

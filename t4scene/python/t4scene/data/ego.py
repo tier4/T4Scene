@@ -86,6 +86,9 @@ class EgoStatus:
     ego_velocity_3d: Array | None = None  # [3], Scene vx/vy/vz, m/s.
     ego_acceleration_3d: Array | None = None  # [3], Scene ax/ay/az, m/s².
     angular_velocity_3d: Array | None = None  # [3], Scene angular velocity, rad/s.
+    position_covariance_3d: Array | None = (
+        None  # [3,3], covariance of the ego position in Scene axes, m².
+    )
     tire_steering_angle: float | None = None  # road-wheel angle, rad.
     steering_wheel_angle: float | None = None  # steering-wheel angle, rad.
     turn_indicator: TurnIndicator | None = None  # public indicator value.
@@ -168,6 +171,9 @@ class EgoSequence:
     velocities_3d: Array | None = None  # [T,3], Scene vx/vy/vz, m/s.
     accelerations_3d: Array | None = None  # [T,3], Scene ax/ay/az, m/s².
     angular_velocities_3d: Array | None = None  # [T,3], Scene angular velocity, rad/s.
+    position_covariances_3d: Array | None = (
+        None  # [T,3,3], covariance of the ego position in Scene axes, m².
+    )
     tire_steering_angles: Array | None = None  # [T], road-wheel angle, rad.
     steering_wheel_angles: Array | None = None  # [T], steering-wheel angle, rad.
     turn_indicators: Array | None = None  # [T], public indicator value.
@@ -292,6 +298,8 @@ class EgoSequence:
         selected = slice(None) if self.available is None else self.available
         if self.poses_3d is not None:
             _validate_poses(self.poses_3d[selected])
+        if self.position_covariances_3d is not None:
+            _validate_covariances(self.position_covariances_3d[selected])
         if self.turn_indicators is not None:
             turns = np.ma.asarray(self.turn_indicators[selected]).compressed()
             if not np.isin(turns, list(TurnIndicator)).all():
@@ -303,6 +311,7 @@ _COLUMNS = (
     ("ego_velocity_3d", "velocities_3d", (3,)),
     ("ego_acceleration_3d", "accelerations_3d", (3,)),
     ("angular_velocity_3d", "angular_velocities_3d", (3,)),
+    ("position_covariance_3d", "position_covariances_3d", (3, 3)),
     ("tire_steering_angle", "tire_steering_angles", ()),
     ("steering_wheel_angle", "steering_wheel_angles", ()),
     ("turn_indicator", "turn_indicators", ()),
@@ -410,6 +419,22 @@ def _validate_poses(value):
     bottom = values[..., 3, :]
     if np.any(np.ma.filled(bottom != np.array([0, 0, 0, 1]), False)):
         raise ValueError("ego_pose_3d must have rigid homogeneous bottom row")
+
+
+def _validate_covariances(value):
+    values = np.ma.asarray(value)
+    masks = np.ma.getmaskarray(values).reshape(len(values), -1)
+    if (masks.any(axis=1) & ~masks.all(axis=1)).any():
+        raise ValueError("position_covariance_3d must be fully known or fully masked")
+    known = np.asarray(values.data[~masks.any(axis=1)], dtype=np.float64)
+    if not np.isfinite(known).all():
+        raise ValueError("position_covariance_3d must be finite")
+    scale = np.abs(known).max(axis=(-2, -1), keepdims=True, initial=0.0)
+    tolerance = 1e-9 * np.maximum(scale, 1.0)
+    if (np.abs(known - known.swapaxes(-1, -2)) > tolerance).any():
+        raise ValueError("position_covariance_3d must be symmetric")
+    if len(known) and (np.linalg.eigvalsh(known) < -tolerance[..., 0]).any():
+        raise ValueError("position_covariance_3d must be positive semidefinite")
 
 
 def _planar_vector(value):

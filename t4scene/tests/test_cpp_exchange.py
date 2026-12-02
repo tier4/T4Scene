@@ -54,6 +54,17 @@ def rich_scene(packed_scene):
     goal[:2, 3] = (1.0, 2.0)
     scene.goal_poses_3d = np.ma.array(np.repeat(goal[None], 5, axis=0), mask=False)
     scene.goal_poses_3d.mask[1] = True
+    start = np.eye(4)
+    start[:3, :3] = [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+    start[:3, 3] = (-5.0, 4.0, 0.5)
+    scene.route_start_poses_3d = np.ma.array(np.repeat(start[None], 5, axis=0), mask=False)
+    scene.route_start_poses_3d.mask[3] = True
+    # Elongated along x and correlated with y: changes under a rotation of the frame.
+    covariance = np.array([[0.09, 0.02, 0.0], [0.02, 0.04, 0.0], [0.0, 0.0, 0.25]])
+    scene.ego.position_covariances_3d = np.ma.array(
+        np.repeat(covariance[None], 5, axis=0), mask=False
+    )
+    scene.ego.position_covariances_3d.mask[2] = True
     scene.map = MapReference(
         sha256="a" * 64,
         map_id="",
@@ -241,6 +252,8 @@ def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
         (actual.ego.poses_3d, expected.ego.poses_3d),
         (actual.ego.velocities_3d, expected.ego.velocities_3d),
         (actual.goal_poses_3d, expected.goal_poses_3d),
+        (actual.route_start_poses_3d, expected.route_start_poses_3d),
+        (actual.ego.position_covariances_3d, expected.ego.position_covariances_3d),
         (
             actual.annotations.values.polygons.vertices,
             expected.annotations.values.polygons.vertices,
@@ -272,7 +285,11 @@ def test_single_row_route_table(cpp_exchange, rich_scene, tmp_path, row):
         "scale",
         "map-planar",
         "goal",
+        "route-start",
         "ego",
+        "covariance-asymmetric",
+        "covariance-negative",
+        "covariance-partial",
         "indicator",
         "color",
         "shape",
@@ -295,8 +312,16 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
         scene.global_origin_3d[0, 0] = 2
     elif case == "goal":
         scene.goal_poses_3d = np.tile(np.diag([-1.0, 1.0, 1.0, 1.0]), (5, 1, 1))
+    elif case == "route-start":
+        scene.route_start_poses_3d = np.tile(np.diag([-1.0, 1.0, 1.0, 1.0]), (5, 1, 1))
     elif case == "ego":
         scene.ego.poses_3d[0, 0, 0] = 2
+    elif case == "covariance-asymmetric":
+        scene.ego.position_covariances_3d[0, 0, 1] = 0.5
+    elif case == "covariance-negative":
+        scene.ego.position_covariances_3d[0] = np.diag([0.1, -0.1, 0.1])
+    elif case == "covariance-partial":
+        scene.ego.position_covariances_3d[0, 2, 2] = np.ma.masked
     elif case == "indicator":
         scene.ego.turn_indicators[0] = -1
     elif case in ("color", "shape", "status", "confidence"):

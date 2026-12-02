@@ -287,6 +287,117 @@ void goals_are_rigid_transforms_or_missing() {
   scene.goal_poses_3d->set_mask(std::move(mask));
   rejects<std::invalid_argument>([&] { scene.validate(); });
 }
+void position_covariances_are_symmetric_and_rotate_with_the_scene() {
+  auto scene = make_scene();
+  // Known to 0.3 m along x and 0.2 m along y, with x and y correlated.
+  const std::vector<double> covariance{0.09, 0.02, 0, 0.02, 0.04,
+                                       0,    0,    0, 0.25};
+  std::vector<double> values;
+  for (int row = 0; row < 3; ++row)
+    values.insert(values.end(), covariance.begin(), covariance.end());
+  scene.ego->position_covariances_3d =
+      Array<double>::from_values(values, {3, 3, 3});
+  std::vector<uint8_t> mask(27, 0);
+  std::fill_n(mask.begin() + 18, 9, 1);
+  scene.ego->position_covariances_3d->set_mask(mask);
+  scene.validate();
+  {
+    const auto current =
+        scene.current_frame().ego_status->position_covariance_3d;
+    check(current && current->at(0) == 0.09 && current->at(1) == 0.02,
+          "frame retains its position covariance");
+  }
+  check(!scene.frame_at(2).ego_status->position_covariance_3d,
+        "fully masked covariance is unavailable");
+  check(scene.slice_time(1, 3).ego->position_covariances_3d->shape() ==
+            std::vector<uint64_t>{2, 3, 3},
+        "a slice keeps the covariance rows of its interval");
+
+  // A quarter turn of the Scene swaps the x and y variances and flips the sign
+  // of their correlation; the vertical variance is unchanged.
+  const auto turned = scene.reanchor(Pose2D{5, -3, std::acos(-1.) / 2})
+                          .ego->position_covariances_3d;
+  auto close = [](double a, double b) { return std::abs(a - b) < 1e-15; };
+  check(close(turned->at(0), 0.04) && close(turned->at(4), 0.09) &&
+            close(turned->at(1), -0.02) && close(turned->at(3), -0.02) &&
+            close(turned->at(8), 0.25),
+        "a covariance rotates as R C R^T");
+  check(!turned->masked(0) && turned->masked(18) && turned->masked(26),
+        "a missing covariance stays missing under a new anchor");
+
+  auto invalid = [&](std::size_t index, double value) {
+    auto edited = scene;
+    edited.ego->position_covariances_3d =
+        scene.ego->position_covariances_3d->clone();
+    edited.ego->position_covariances_3d->set(index, value);
+    rejects<std::invalid_argument>([&] { edited.validate(); });
+  };
+  invalid(1, 0.5);   // not symmetric
+  invalid(4, -0.04); // negative variance
+  invalid(0, std::numeric_limits<double>::quiet_NaN());
+  {
+    auto edited = scene;
+    auto partial = mask;
+    partial[8] = 1;
+    edited.ego->position_covariances_3d =
+        scene.ego->position_covariances_3d->clone();
+    edited.ego->position_covariances_3d->set_mask(std::move(partial));
+    rejects<std::invalid_argument>([&] { edited.validate(); });
+  }
+  // A correlation larger than the variances allow is not a covariance.
+  scene.ego->position_covariances_3d =
+      Array<double>::from_values({1, 2, 0, 2, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1,
+                                  0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1},
+                                 {3, 3, 3});
+  rejects<std::invalid_argument>([&] { scene.validate(); });
+  // No uncertainty across one axis is still one.
+  scene.ego->position_covariances_3d =
+      Array<double>::from_values({0.09, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                  0,    0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1},
+                                 {3, 3, 3});
+  scene.validate();
+}
+
+void route_starts_are_rigid_transforms_or_missing() {
+  auto scene = make_scene();
+  const Transform3D start{0, -1, 0, 4, 1, 0, 0, 2, 0, 0, 1, 0.5, 0, 0, 0, 1};
+  std::vector<double> starts(start.begin(), start.end());
+  starts.insert(starts.end(), start.begin(), start.end());
+  starts.resize(3 * start.size(), 0);
+  scene.route_start_poses_3d =
+      Array<double>::from_values(std::move(starts), {3, 4, 4});
+  std::vector<uint8_t> mask(scene.route_start_poses_3d->size(), 1);
+  std::fill_n(mask.begin(), 2 * start.size(), 0);
+  scene.route_start_poses_3d->set_mask(mask);
+  scene.validate();
+  SceneRequirements{{"route_start"}}.validate(scene);
+  {
+    const auto current = scene.current_frame().route_start_pose_3d;
+    check(current && current->at(3) == 4 && current->at(7) == 2,
+          "frame retains its route start pose");
+  }
+  check(!scene.frame_at(2).route_start_pose_3d,
+        "fully masked route start is unavailable");
+  check(scene.slice_time(1, 3).route_start_poses_3d->shape() ==
+            std::vector<uint64_t>{2, 4, 4},
+        "a slice keeps the route start rows of its interval");
+
+  // Seen from an anchor at the start, facing the same way, it is the origin.
+  const auto local =
+      scene.reanchor(Pose2D{4, 2, std::acos(-1.) / 2}).route_start_poses_3d;
+  auto close = [](double a, double b) { return std::abs(a - b) < 1e-15; };
+  check(close(local->at(3), 0) && close(local->at(7), 0) &&
+            close(local->at(0), 1) && close(local->at(1), 0) &&
+            local->at(11) == 0.5,
+        "a route start moves with the Scene anchor and keeps its height");
+  check(local->masked(2 * 16), "a missing route start stays missing");
+
+  scene.route_start_poses_3d->set(0, 0.7);
+  rejects<std::invalid_argument>([&] { scene.validate(); });
+  scene.route_start_poses_3d.reset();
+  rejects<std::invalid_argument>(
+      [&] { SceneRequirements{{"route_start"}}.validate(scene); });
+}
 } // namespace
 
 int main() {
@@ -299,6 +410,8 @@ int main() {
     spatial_origin_defaults_to_current_ego();
     validation_distinguishes_invalid_missing_and_empty();
     goals_are_rigid_transforms_or_missing();
+    position_covariances_are_symmetric_and_rotate_with_the_scene();
+    route_starts_are_rigid_transforms_or_missing();
     std::cout
         << "Native data ownership, selection and validation scenarios passed\n";
     return 0;

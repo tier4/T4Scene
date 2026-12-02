@@ -74,11 +74,13 @@ SPECS = {
         "timestamps_ns": _spec(_I64, (None,), allow_mask=False),
         "frame_indices": _spec(_I64, (None,), allow_mask=False),
         "goal_poses_3d": _spec(_F64, (None, 4, 4)),
+        "route_start_poses_3d": _spec(_F64, (None, 4, 4)),
     },
     "EgoSequence": {
         "velocities_3d": _spec(_F64, (None, 3)),
         "accelerations_3d": _spec(_F64, (None, 3)),
         "angular_velocities_3d": _spec(_F64, (None, 3)),
+        "position_covariances_3d": _spec(_F64, (None, 3, 3)),
         "available": _spec("?", (None,), allow_mask=False),
         "tire_steering_angles": _spec(_F64, (None,)),
         "steering_wheel_angles": _spec(_F64, (None,)),

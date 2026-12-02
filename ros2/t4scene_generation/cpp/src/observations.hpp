@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <t4scene_generation/generator.hpp>
 namespace t4scene::ros2::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &);
@@ -12,6 +13,8 @@ void check_observation(
 struct RouteObservation {
   RouteData route;
   Transform3D goal;
+  // Unset when the message carries no usable start pose.
+  std::optional<Transform3D> start;
   autoware_planning_msgs::msg::LaneletRoute::ConstSharedPtr source;
 };
 RouteObservation read_route(const autoware_planning_msgs::msg::LaneletRoute &);

@@ -36,6 +36,7 @@ class T4Frame:
     )
     global_origin_3d: Array | None = None  # [4,4]: Frame coordinates -> world
     goal_pose_3d: Array | None = None  # [4,4]: goal coordinates -> Frame
+    route_start_pose_3d: Array | None = None  # [4,4]: the route's start coordinates -> Frame
 
     @validate_snapshot
     def validate(self) -> None:
@@ -45,6 +46,7 @@ class T4Frame:
         as_int64(self.timestamp_ns, "timestamp_ns")
         validate_transform(self.global_origin_3d, "global_origin_3d")
         validate_transform(self.goal_pose_3d, "goal_pose_3d")
+        validate_transform(self.route_start_pose_3d, "route_start_pose_3d")
         for value in (
             self.ego_status,
             self.annotations,

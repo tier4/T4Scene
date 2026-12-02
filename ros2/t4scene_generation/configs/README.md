@@ -70,13 +70,23 @@ acceleration in addition to the six inputs in the online preset.
 
 | Input key | ROS message | Scene data |
 | --- | --- | --- |
-| `odometry` | `nav_msgs/msg/Odometry` | 3D pose and linear and angular velocities |
+| `odometry` | `nav_msgs/msg/Odometry` | 3D pose, linear and angular velocities, and the covariance of the position in `position_covariances_3d` |
 | `steering` | `autoware_vehicle_msgs/msg/SteeringReport` | Road-wheel angle from `steering_tire_angle` in radians |
 | `indicator` | `autoware_vehicle_msgs/msg/TurnIndicatorsReport` | Turn-indicator state |
 | `annotations` | `autoware_perception_msgs/msg/TrackedObjects` | Timestamped box, cylinder, and polygon batches |
 | `traffic_lights` | `autoware_perception_msgs/msg/TrafficLightGroupArray` | Signal group IDs and element observations |
-| `route` | `autoware_planning_msgs/msg/LaneletRoute` | Lane alternatives and preferred lanes in `routes`, and goal-to-Scene transforms in `goal_poses_3d` |
+| `route` | `autoware_planning_msgs/msg/LaneletRoute` | Lane alternatives and preferred lanes in `routes`, goal-to-Scene transforms in `goal_poses_3d`, and start-to-Scene transforms in `route_start_poses_3d` |
 | `acceleration` | `geometry_msgs/msg/AccelWithCovarianceStamped` | Linear acceleration, rotated into Scene axes |
+
+The position covariance is the upper-left 3×3 block of the odometry message's
+pose covariance, which is expressed in the Scene frame. A row interpolated
+between two messages takes the same weighted mean of their covariances as of
+their positions. The covariance of a message is unknown when the block is all
+zero, not finite, not symmetric or not positive semidefinite; the pose of that
+message is still used. A source that never reports one leaves the column out.
+
+The start pose of a route is unknown when its orientation is not a unit
+quaternion; the route and its goal are still used.
 
 For bag input, the configured odometry topic must exist. An optional topic may
 be absent. Any bound topic present in the bag must use the listed message type

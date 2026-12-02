@@ -102,6 +102,7 @@ inline void check_columns(const EgoSequence &value, std::size_t count) {
   check_column(value.velocities_3d, count, {3});
   check_column(value.accelerations_3d, count, {3});
   check_column(value.angular_velocities_3d, count, {3});
+  check_column(value.position_covariances_3d, count, {3, 3});
 }
 inline EgoSequence cut_columns(const EgoSequence &value, std::size_t first,
                                std::size_t count) {
@@ -123,6 +124,8 @@ inline EgoSequence cut_columns(const EgoSequence &value, std::size_t first,
   out.velocities_3d = cut(value.velocities_3d, first, count);
   out.accelerations_3d = cut(value.accelerations_3d, first, count);
   out.angular_velocities_3d = cut(value.angular_velocities_3d, first, count);
+  out.position_covariances_3d =
+      cut(value.position_covariances_3d, first, count);
   return out;
 }
 template <typename Group>
@@ -356,6 +359,36 @@ inline Annotations cut_annotations(const AnnotationSequence &sequence,
                     count),
           std::nullopt};
 }
+// A [3,3] covariance: fully known or fully masked, finite, symmetric and
+// positive semidefinite (every principal minor is nonnegative).
+inline void check_covariance(const double *c, const Array<double> &column,
+                             std::size_t offset) {
+  unsigned known = 0;
+  for (unsigned i = 0; i < 9; ++i)
+    known += !column.masked(offset + i);
+  require(known == 0 || known == 9,
+          "position covariance must be fully known or fully masked");
+  if (!known)
+    return;
+  double scale = 1;
+  for (unsigned i = 0; i < 9; ++i) {
+    require(std::isfinite(c[i]), "position covariance must be finite");
+    scale = std::max(scale, std::abs(c[i]));
+  }
+  const double tolerance = 1e-9 * scale;
+  for (unsigned i = 0; i < 3; ++i)
+    for (unsigned j = i + 1; j < 3; ++j)
+      require(std::abs(c[3 * i + j] - c[3 * j + i]) <= tolerance,
+              "position covariance must be symmetric");
+  const double xy = c[0] * c[4] - c[1] * c[1], xz = c[0] * c[8] - c[2] * c[2],
+               yz = c[4] * c[8] - c[5] * c[5];
+  const double det = c[0] * yz - c[1] * (c[1] * c[8] - c[5] * c[2]) +
+                     c[2] * (c[1] * c[5] - c[4] * c[2]);
+  require(c[0] >= -tolerance && c[4] >= -tolerance && c[8] >= -tolerance &&
+              xy >= -tolerance * scale && xz >= -tolerance * scale &&
+              yz >= -tolerance * scale && det >= -tolerance * scale * scale,
+          "position covariance must be positive semidefinite");
+}
 inline void check_pose(const double *m, const Array<double> *column = nullptr,
                        std::size_t offset = 0, bool ego = false) {
   unsigned known = 0, rotation_known = 0;
@@ -481,12 +514,17 @@ inline void T4Scene::validate() const {
   if (frame_indices)
     known(*frame_indices);
   check_column(goal_poses_3d, count, {4, 4});
+  check_column(route_start_poses_3d, count, {4, 4});
   normalized_tags(scene_metadata.tags);
   if (global_origin_3d)
     check_pose(global_origin_3d->data());
   if (goal_poses_3d)
     for (std::size_t i = 0; i < count; ++i)
       check_pose(goal_poses_3d->data() + 16 * i, &*goal_poses_3d, 16 * i);
+  if (route_start_poses_3d)
+    for (std::size_t i = 0; i < count; ++i)
+      check_pose(route_start_poses_3d->data() + 16 * i, &*route_start_poses_3d,
+                 16 * i);
   if (ego) {
     check_columns(*ego, count);
     if (ego->available)
@@ -497,6 +535,9 @@ inline void T4Scene::validate() const {
       if (ego->poses_3d)
         check_pose(ego->poses_3d->data() + 16 * i, &*ego->poses_3d, 16 * i,
                    true);
+      if (ego->position_covariances_3d)
+        check_covariance(ego->position_covariances_3d->data() + 9 * i,
+                         *ego->position_covariances_3d, 9 * i);
       auto indicator = scalar(ego->turn_indicators, i);
       require(!indicator || (*indicator >= 0 && *indicator <= 4),
               "invalid turn indicator");
@@ -623,6 +664,7 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
   out.current_index = current_index - start;
   out.frame_indices = cut(frame_indices, start, count);
   out.goal_poses_3d = cut(goal_poses_3d, start, count);
+  out.route_start_poses_3d = cut(route_start_poses_3d, start, count);
   if (ego)
     out.ego = cut_columns(*ego, start, count);
   if (annotations) {
@@ -694,6 +736,7 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
   out.map = map;
   out.global_origin_3d = global_origin_3d;
   out.goal_pose_3d = row(goal_poses_3d, index);
+  out.route_start_pose_3d = row(route_start_poses_3d, index);
   if (ego && (!ego->available || ego->available->at(index))) {
     out.ego_status.emplace();
     auto &e = *out.ego_status;
@@ -702,6 +745,7 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
     e.ego_velocity_3d = row(ego->velocities_3d, index);
     e.ego_acceleration_3d = row(ego->accelerations_3d, index);
     e.angular_velocity_3d = row(ego->angular_velocities_3d, index);
+    e.position_covariance_3d = row(ego->position_covariances_3d, index);
     e.tire_steering_angle = scalar(ego->tire_steering_angles, index);
     e.steering_wheel_angle = scalar(ego->steering_wheel_angles, index);
     e.turn_indicator = scalar(ego->turn_indicators, index);
