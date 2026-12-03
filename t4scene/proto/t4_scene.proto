@@ -104,8 +104,12 @@ message EgoSequence {
   // positive semidefinite; a row is fully known or fully masked.
   NumericArray position_covariances_3d = 15;
 }
-message OptionalString { optional string value = 1; }
-message StringColumn { repeated OptionalString values = 1; }
+message OptionalString {
+  optional string value = 1;
+}
+message StringColumn {
+  repeated OptionalString values = 1;
+}
 // All geometry groups use the same ObjectCategory integer labels:
 // unknown=0, vehicle=1, car=2, truck=3, bus=4, motorcycle=5, bicycle=6,
 // pedestrian=7, trailer=8, animal=9, hazard=10, over_drivable=11,
@@ -263,8 +267,12 @@ message Camera {
 message Cameras {
   repeated Camera cameras = 1; // Register order is significant; names are unique.
 }
-message CameraRow { Cameras value = 1; }
-message CameraSequence { repeated CameraRow rows = 1; } // [T], absent row allowed.
+message CameraRow {
+  Cameras value = 1;
+}
+message CameraSequence {
+  repeated CameraRow rows = 1; // [T], absent row allowed.
+}
 message Lidar {
   // float32 [N,5]: x,y,z,intensity,source-defined extra value.
   // The fifth column may be ring index, time, etc.; its meaning/units remain
@@ -274,8 +282,12 @@ message Lidar {
   NumericArray lidar_pc = 1;
   optional int64 timestamp_ns = 2; // Cloud reference ns; compensation target when compensated.
 }
-message LidarRow { Lidar value = 1; }
-message LidarSequence { repeated LidarRow rows = 1; } // [T]
+message LidarRow {
+  Lidar value = 1;
+}
+message LidarSequence {
+  repeated LidarRow rows = 1; // [T]
+}
 
 // Opaque model-owned keys. This contract does not prescribe a model schema.
 message ModelDataValue {
