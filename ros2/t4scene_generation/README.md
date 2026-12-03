@@ -57,6 +57,12 @@ Most inputs align to the Scene grid by their message stamps. The presets
 using the time passed to `ingest()` or stored by the recorder. Rows without
 eligible observations remain on the grid with those fields marked missing.
 
+For a tracked cylinder, the generator stores width, length and height in
+metres. A nonfinite component is masked independently. Other dimensions,
+the object identity and its valid position and orientation are preserved.
+Tracked boxes still require finite dimensions, and polygons require a finite
+height.
+
 When `ingest()` rejects a malformed observation, it logs the topic, receipt
 time, and reason and keeps previously accepted observations. The bag reader
 also skips unreadable messages. It reports bag I/O errors and incompatible

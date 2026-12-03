@@ -948,9 +948,61 @@ class InstalledGenerationTest(unittest.TestCase):
             cylinder = scene.current_frame.annotations.cylinders
             self.assertEqual(cylinder.dimensions.tolist(), [[0.9, 0.6, 1.8]])
 
-        obj.shape.dimensions.y = float("nan")
-        cylinder = builder.convert(msg).current_frame.annotations.cylinders
-        self.assertEqual(cylinder.dimensions.tolist(), [[None, 0.6, 1.8]])
+    def test_cylinders_keep_each_known_dimension_and_their_identity(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        nan = float("nan")
+        inf = float("inf")
+        dimensions = [(nan, 0.9, 1.8), (0.6, inf, 1.8), (0.6, 0.9, nan), (nan, inf, -inf)]
+        objects = []
+        for index, (length, width, height) in enumerate(dimensions):
+            obj = TrackedObject()
+            obj.object_id.uuid[-1] = index + 1
+            obj.kinematics.pose_with_covariance.pose.position.x = float(index)
+            obj.kinematics.pose_with_covariance.pose.orientation.w = 1.0
+            obj.shape.type = obj.shape.CYLINDER
+            obj.shape.dimensions.x = length
+            obj.shape.dimensions.y = width
+            obj.shape.dimensions.z = height
+            objects.append(obj)
+        msg = TrackedObjects(objects=objects)
+        msg.header.frame_id = "map"
+
+        self.assertTrue(builder.ingest(odometry(0), 0))
+        converted = builder.convert(msg)
+        self.assertTrue(builder.ingest(msg, 0))
+        for scene in (converted, builder.build_latest_window("cylinder-masks")):
+            cylinder = scene.current_frame.annotations.cylinders
+            self.assertEqual(
+                cylinder.dimensions.tolist(),
+                [[0.9, None, 1.8], [None, 0.6, 1.8], [0.9, 0.6, None], [None, None, None]],
+            )
+            self.assertEqual(cylinder.positions[:, 0].tolist(), [0.0, 1.0, 2.0, 3.0])
+            self.assertEqual(cylinder.headings.tolist(), [0.0] * 4)
+            self.assertEqual(
+                list(cylinder.track_ids),
+                [f"00000000-0000-0000-0000-{index + 1:012x}" for index in range(4)],
+            )
+
+    def test_nonfinite_tracked_object_geometry_still_rejects_invalid_required_fields(self):
+        builder = SceneBuilder(CONFIGS / "online.yaml")
+        for field, kind in (
+            ("length", TrackedObject().shape.BOUNDING_BOX),
+            ("height", TrackedObject().shape.POLYGON),
+            ("position", TrackedObject().shape.CYLINDER),
+        ):
+            with self.subTest(field=field):
+                obj = TrackedObject()
+                obj.shape.type = kind
+                if field == "length":
+                    obj.shape.dimensions.x = float("nan")
+                elif field == "height":
+                    obj.shape.dimensions.z = float("nan")
+                else:
+                    obj.kinematics.pose_with_covariance.pose.position.x = float("nan")
+                msg = TrackedObjects(objects=[obj])
+                msg.header.frame_id = "map"
+                with self.assertRaisesRegex(ValueError, "nonfinite tracked object"):
+                    builder.convert(msg)
 
     def test_polygon_footprints_across_presets(self):
         from geometry_msgs.msg import Point32
