@@ -30,7 +30,9 @@ enum value changes number, name or type, or is removed, even when its number
 and name are reserved: generated Python and C++ code loses the field. A pull
 request that intends such a change carries the `breaking-change` label and
 records the change and its migration in the [changelog](CHANGELOG.md); the
-check then passes with a warning.
+check then passes with a warning. The label never excuses a comparison that
+could not run: the check fails when the release schema cannot be built or the
+changed schema does not compile.
 
 ## Changelog
 

@@ -70,30 +70,17 @@ jobs:
         run: |
           buf lint
           buf format --diff --exit-code
+      - name: Test the compatibility check
+        run: python3 .github/scripts/test_check_breaking.py
       - name: Check compatibility with the latest release
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          release=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$BASE_SHA")
-          if buf breaking --against ".git#tag=${release},subdir=t4scene/proto"; then
-            echo "Compatible with ${release}."
-            exit 0
-          fi
-          # Read the labels now rather than from the event, so that re-running
-          # this job after labelling the pull request sees the label.
-          labels=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" --jq '.[].name')
-          if ! grep -qx 'breaking-change' <<<"$labels"; then
-            echo "::error::Incompatible with ${release}. If this is intended, label the pull request breaking-change and record the change and its migration in CHANGELOG.md (see VERSIONING.md)."
-            exit 1
-          fi
-          if git diff --quiet "$BASE_SHA" HEAD -- CHANGELOG.md; then
-            echo "::error::Labelled breaking-change, but CHANGELOG.md is unchanged: record the change and its migration."
-            exit 1
-          fi
-          echo "::warning::Incompatible with ${release}, as labelled; CHANGELOG.md records the change."
+        # Reads the labels when it runs, so re-running the job after labelling
+        # the pull request sees the label.
+        run: python3 .github/scripts/check_breaking.py
 
   python-build:
     runs-on: ubuntu-24.04
