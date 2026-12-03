@@ -1,0 +1,85 @@
+"""Check a pull request's Protobuf schema against the latest release before its base.
+
+An incompatible change passes only when the pull request carries the
+breaking-change label and changes CHANGELOG.md (see VERSIONING.md). Anything
+else that stops the comparison fails: a release schema that cannot be built,
+or a current schema that does not compile.
+
+Run from the repository root with BASE_SHA, PR_NUMBER and GITHUB_REPOSITORY
+set, buf on PATH and gh authenticated.
+"""
+
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+LABEL = "breaking-change"
+MODULE = "t4scene/proto"
+ANNOTATED = 100  # buf's exit status when it reports file annotations
+
+
+def run(*args, check=False):
+    return subprocess.run(args, check=check, stdout=subprocess.PIPE, text=True)
+
+
+def main():
+    base, pr, repo = (os.environ[k] for k in ("BASE_SHA", "PR_NUMBER", "GITHUB_REPOSITORY"))
+    release = run(
+        "git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", base, check=True
+    ).stdout.strip()
+    with tempfile.TemporaryDirectory() as work:
+        baseline = Path(work) / "release.binpb"
+        # Build the release schema on its own: failing to fetch or compile it says
+        # nothing about compatibility, so it must never reach the label exception.
+        if run("buf", "build", f".git#tag={release},subdir={MODULE}", "-o", baseline).returncode:
+            raise SystemExit(f"::error::Could not build the {release} schema to compare against.")
+        result = run("buf", "breaking", "--against", baseline, "--error-format", "json")
+    if result.returncode == 0:
+        print(f"Compatible with {release}.")
+        return
+    if result.returncode != ANNOTATED:
+        raise SystemExit(
+            f"::error::The comparison with {release} failed (buf exit {result.returncode})."
+        )
+    # buf annotates compile errors with the same status, so only annotations that
+    # name a configured breaking rule show an incompatibility.
+    rules = run(
+        "buf", "config", "ls-breaking-rules", "--configured-only", "--format", "json", check=True
+    )
+    rules = {json.loads(line)["id"] for line in rules.stdout.splitlines()}
+    found = [json.loads(line) for line in result.stdout.splitlines()]
+    if not found or any(a["type"] not in rules for a in found):
+        report(found, "error")
+        raise SystemExit(f"::error::The schema could not be compared with {release}.")
+
+    labels = run("gh", "api", f"repos/{repo}/issues/{pr}/labels", "--jq", ".[].name", check=True)
+    labelled = LABEL in labels.stdout.splitlines()
+    changelog = run("git", "diff", "--quiet", base, "HEAD", "--", "CHANGELOG.md").returncode
+    if changelog not in (0, 1):
+        raise SystemExit("::error::Could not compare CHANGELOG.md with the base.")
+    report(found, "warning" if labelled and changelog else "error")
+    if not labelled:
+        raise SystemExit(
+            f"::error::Incompatible with {release}. If this is intended, label the pull request "
+            f"{LABEL} and record the change and its migration in CHANGELOG.md (see VERSIONING.md)."
+        )
+    if not changelog:
+        raise SystemExit(
+            f"::error::Labelled {LABEL}, but CHANGELOG.md is unchanged: "
+            "record the change and its migration."
+        )
+    print(f"::warning::Incompatible with {release}, as labelled; CHANGELOG.md records the change.")
+
+
+def report(annotations, level):
+    for a in annotations:
+        print(
+            f"::{level} file={a['path']},line={a['start_line']},col={a['start_column']}"
+            f"::{a['type']}: {a['message']}"
+        )
+
+
+if __name__ == "__main__":
+    main()

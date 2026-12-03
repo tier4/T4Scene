@@ -67,6 +67,17 @@ pre-commit install
 pre-commit run --all-files
 ```
 
+The Protobuf schema is checked with [buf](https://buf.build/docs/) 1.75.0
+([buf.yaml](buf.yaml)): lint, formatting and, on pull requests, compatibility
+with the latest release. The pre-commit hooks above build buf for lint and
+formatting. With buf on `PATH`, the same checks are:
+
+```bash
+buf lint
+buf format -w
+buf breaking --against ".git#tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*'),subdir=t4scene/proto"
+```
+
 The [CI workflow](https://github.com/tier4/T4Scene/blob/main/.github/workflows/ci.yml) runs static checks and tests and
 uploads JUnit test reports.
 

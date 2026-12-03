@@ -1,0 +1,23 @@
+# buf checks for the Protobuf wire contract (t4scene/proto). CI runs lint, the
+# format check and, on pull requests, the compatibility check against the
+# latest release; see README.md ("Check changes") to run them locally.
+version: v2
+modules:
+  - path: t4scene/proto
+lint:
+  use:
+    - STANDARD
+  except:
+    # Released names, which VERSIONING.md keeps: meeting these rules would
+    # rename the package or every enum value, which breaks generated bindings
+    # and the JSON form. New declarations follow the existing style.
+    - PACKAGE_DIRECTORY_MATCH # `t4scene.protobuf` lives in t4scene/proto
+    - PACKAGE_VERSION_SUFFIX # `t4scene.protobuf`, not `t4scene.protobuf.v1`
+    - ENUM_VALUE_PREFIX # `NumericArray.DType.FLOAT32`, not `D_TYPE_FLOAT32`
+    - ENUM_ZERO_VALUE_SUFFIX # `UNSPECIFIED` as the zero value
+breaking:
+  # The release covers the generated Python and C++ bindings as well as the
+  # wire, so a renamed or removed field breaks callers even when every number
+  # is kept. FILE is the category that reports those too.
+  use:
+    - FILE
