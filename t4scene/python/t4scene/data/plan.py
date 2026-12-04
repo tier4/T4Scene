@@ -47,10 +47,6 @@ class EgoPlan:
     scores: Array | None = None  # float [K]; a higher score is preferred.
     # The planner's turn decision; None means it made none, which differs from DISABLED.
     turn_indicator: TurnIndicator | None = None
-    # float [K,N,2]: planned velocity (m/s) and acceleration (m/s^2) at each pose,
-    # as x and y components in the same vehicle axes as the poses.
-    velocities: Array | None = None
-    accelerations: Array | None = None
 
     @classmethod
     def for_scene(
@@ -61,8 +57,6 @@ class EgoPlan:
         scores: Array | None = None,
         *,
         turn_indicator: TurnIndicator | None = None,
-        velocities: Array | None = None,
-        accelerations: Array | None = None,
     ) -> EgoPlan:
         """Key a planner's poses to ``scene`` and its decision anchor."""
         anchor = int(scene.timestamps_ns[scene.current_index])
@@ -73,8 +67,6 @@ class EgoPlan:
             poses,
             scores,
             turn_indicator,
-            velocities,
-            accelerations,
         )
 
     def is_for(self, scene: T4Scene) -> bool:
@@ -112,13 +104,6 @@ class EgoPlan:
             scores = _known_finite(self.scores, "plan scores")
             if scores.shape != poses.shape[:1]:
                 raise ValueError("plan scores must have one value per candidate")
-        for name in ("velocities", "accelerations"):
-            value = getattr(self, name)
-            if value is not None and _known_finite(value, f"plan {name}").shape != (
-                *poses.shape[:2],
-                2,
-            ):
-                raise ValueError(f"plan {name} must have shape [K,N,2], one row per pose")
 
     def to_proto(self, *, validate: bool = True) -> t4_scene_pb2.EgoPlan:
         """Create a Protobuf snapshot; tensors are copied to CPU without gradients."""

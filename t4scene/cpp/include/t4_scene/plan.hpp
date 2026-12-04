@@ -41,10 +41,6 @@ struct EgoPlan {
   // (unknown=0, disabled=1, left=2, right=3, hazard=4). Absent means it made
   // none, which differs from disabled.
   std::optional<int64_t> turn_indicator{};
-  // float64 [K,N,2]: planned velocity (m/s) and acceleration (m/s^2) at each
-  // pose, as x and y components in the same vehicle axes as the poses.
-  std::optional<Array<double>> velocities{};
-  std::optional<Array<double>> accelerations{};
 
   // Key a planner's poses to scene and its decision anchor.
   static EgoPlan for_scene(const T4Scene &scene, Array<double> poses,
@@ -91,14 +87,6 @@ struct EgoPlan {
     }
     require(!turn_indicator || (*turn_indicator >= 0 && *turn_indicator <= 4),
             "plan turn_indicator must be a public indicator value");
-    for (const auto *motion : {&velocities, &accelerations})
-      if (*motion) {
-        require((*motion)->shape() ==
-                    std::vector<uint64_t>{shape[0], shape[1], 2},
-                "plan velocities and accelerations must have shape [K,N,2]");
-        known_finite(**motion,
-                     "plan velocities and accelerations must be known and finite");
-      }
   }
 };
 

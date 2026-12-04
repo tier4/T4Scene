@@ -446,8 +446,6 @@ def _plans(scene):
                 100_000_000,
                 np.array([0.75, 0.25]),
                 turn_indicator=3,
-                velocities=np.full((2, 3, 2), 5.0),
-                accelerations=np.full((2, 3, 2), -0.25),
             ),
             EgoPlan("another-scene", -5, 1, poses[:1, :1]),
         ],
@@ -490,7 +488,6 @@ def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_pa
         "nan",
         "scores",
         "indicator",
-        "velocities",
         "twice",
     ],
 )
@@ -512,8 +509,6 @@ def test_both_decoders_reject_invalid_plans(cpp_exchange, rich_scene, tmp_path, 
         plan.poses.data = np.full((2, 3, 3), np.nan).tobytes()
     elif case == "indicator":
         plan.turn_indicator = 5
-    elif case == "velocities":
-        plan.velocities.shape[:] = [2, 2, 3]
     elif case == "scores":
         plan.scores.shape[:] = [1]
         plan.scores.data = np.zeros(1).tobytes()

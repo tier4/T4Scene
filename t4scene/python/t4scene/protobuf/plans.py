@@ -8,8 +8,7 @@ from t4scene.data.timestamps import as_int64
 from ._generated import t4_scene_pb2 as pb
 from .arrays import array_from_proto, array_to_proto, spec_for
 
-_LEADING = ("poses", "scores")
-_MOTION = ("velocities", "accelerations")
+_ARRAYS = ("poses", "scores")
 
 
 def _write_plan(plan: EgoPlan, target: pb.EgoPlan, validate: bool) -> None:
@@ -20,7 +19,7 @@ def _write_plan(plan: EgoPlan, target: pb.EgoPlan, validate: bool) -> None:
     target.scene_id = plan.scene_id
     target.timestamp_ns = as_int64(plan.timestamp_ns, "plan timestamp_ns")
     target.interval_ns = as_int64(plan.interval_ns, "plan interval_ns")
-    for name in _LEADING + _MOTION:
+    for name in _ARRAYS:
         value = getattr(plan, name)
         if value is not None:
             getattr(target, name).CopyFrom(
@@ -43,9 +42,8 @@ def _read_plan(message: pb.EgoPlan, validate: bool) -> EgoPlan:
         message.scene_id,
         message.timestamp_ns,
         message.interval_ns,
-        *map(array, _LEADING),
+        *map(array, _ARRAYS),
         _indicator(message.turn_indicator) if message.HasField("turn_indicator") else None,
-        *map(array, _MOTION),
     )
     if validate:
         plan.validate()

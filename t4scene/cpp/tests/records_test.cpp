@@ -464,11 +464,7 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
   };
   invalid([](EgoPlan &p) { p.scene_id.clear(); });
   invalid([](EgoPlan &p) { p.turn_indicator = 5; });
-  invalid([](EgoPlan &p) { p.velocities = Array<double>({2, 2, 3}); });
-  invalid([](EgoPlan &p) { p.accelerations = Array<double>({2, 1, 2}); });
   plan.turn_indicator = 2;
-  plan.velocities = Array<double>({2, 2, 2});
-  plan.accelerations = Array<double>({2, 2, 2});
   plan.validate();
   invalid([](EgoPlan &p) { p.interval_ns = 0; });
   invalid([](EgoPlan &p) {

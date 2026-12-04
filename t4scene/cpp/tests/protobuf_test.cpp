@@ -164,8 +164,6 @@ void check_plan_roundtrip() {
       {"drive/0002", 5000, 250,
        t4scene::Array<double>::from_values({1, 0, 0}, {1, 1, 3})});
   plans.plans[0].turn_indicator = 3;
-  plans.plans[0].velocities =
-      t4scene::Array<double>::from_values({5, 0, 6, 0.5}, {1, 2, 2});
   auto message = parse<wire::EgoPlans>(serialize(to_proto(plans)));
   const auto restored = from_proto(message);
   message.Clear(); // Decoded arrays must not depend on the message lifetime.
@@ -176,11 +174,8 @@ void check_plan_roundtrip() {
               first.interval_ns == 100 && first.poses.at(4) == 0.5 &&
               first.scores && first.scores->at(0) == 0.9,
           "plan fields round-trip");
-  require(first.turn_indicator == 3 && first.velocities &&
-              first.velocities->at(3) == 0.5 && !first.accelerations,
-          "the turn decision and planned motion round-trip");
-  require(!restored.plans[1].scores && !restored.plans[1].turn_indicator &&
-              !restored.plans[1].velocities,
+  require(first.turn_indicator == 3, "the turn decision round-trips");
+  require(!restored.plans[1].scores && !restored.plans[1].turn_indicator,
           "absent optional plan fields stay absent");
   require(!from_proto(to_proto(t4scene::EgoPlans{})).producer,
           "an absent producer stays absent");

@@ -323,11 +323,6 @@ message EgoPlan {
   // EgoSequence.turn_indicators: unknown=0, disabled=1, left=2, right=3, hazard=4.
   // Absent means the planner made no decision, which differs from disabled.
   optional int64 turn_indicator = 6;
-  // Optional float64 [K,N,2], finite, no masked elements: the planned velocity
-  // (m/s) and acceleration (m/s^2) at each pose, as x and y components in the
-  // same vehicle axes as the poses.
-  NumericArray velocities = 7;
-  NumericArray accelerations = 8;
 }
 // The plans of one planner, e.g. over one evaluation run.
 message EgoPlans {
