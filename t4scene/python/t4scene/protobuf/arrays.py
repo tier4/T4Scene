@@ -144,6 +144,8 @@ SPECS = {
     "EgoPlan": {
         "poses": _spec(_F64, (None, None, 3), allow_mask=False),
         "scores": _spec(_F64, (None,), allow_mask=False),
+        "velocities": _spec(_F64, (None, None, 2), allow_mask=False),
+        "accelerations": _spec(_F64, (None, None, 2), allow_mask=False),
     },
 }
 

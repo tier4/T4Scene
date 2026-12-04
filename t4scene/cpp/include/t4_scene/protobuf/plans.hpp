@@ -14,6 +14,15 @@ inline void write(const ::t4scene::EgoPlan &in, wire::EgoPlan &out) {
   if (in.scores) {
     write(*in.scores, *out.mutable_scores());
   }
+  if (in.turn_indicator) {
+    out.set_turn_indicator(*in.turn_indicator);
+  }
+  if (in.velocities) {
+    write(*in.velocities, *out.mutable_velocities());
+  }
+  if (in.accelerations) {
+    write(*in.accelerations, *out.mutable_accelerations());
+  }
 }
 inline ::t4scene::EgoPlan read(const wire::EgoPlan &in) {
   require(in.has_poses(), "plan poses must be present");
@@ -24,6 +33,15 @@ inline ::t4scene::EgoPlan read(const wire::EgoPlan &in) {
   out.poses = read_array<double>(in.poses());
   if (in.has_scores()) {
     out.scores = read_array<double>(in.scores());
+  }
+  if (in.has_turn_indicator()) {
+    out.turn_indicator = in.turn_indicator();
+  }
+  if (in.has_velocities()) {
+    out.velocities = read_array<double>(in.velocities());
+  }
+  if (in.has_accelerations()) {
+    out.accelerations = read_array<double>(in.accelerations());
   }
   return out;
 }

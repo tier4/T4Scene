@@ -163,6 +163,9 @@ void check_plan_roundtrip() {
   plans.plans.push_back(
       {"drive/0002", 5000, 250,
        t4scene::Array<double>::from_values({1, 0, 0}, {1, 1, 3})});
+  plans.plans[0].turn_indicator = 3;
+  plans.plans[0].velocities =
+      t4scene::Array<double>::from_values({5, 0, 6, 0.5}, {1, 2, 2});
   auto message = parse<wire::EgoPlans>(serialize(to_proto(plans)));
   const auto restored = from_proto(message);
   message.Clear(); // Decoded arrays must not depend on the message lifetime.
@@ -173,7 +176,12 @@ void check_plan_roundtrip() {
               first.interval_ns == 100 && first.poses.at(4) == 0.5 &&
               first.scores && first.scores->at(0) == 0.9,
           "plan fields round-trip");
-  require(!restored.plans[1].scores, "an absent score column stays absent");
+  require(first.turn_indicator == 3 && first.velocities &&
+              first.velocities->at(3) == 0.5 && !first.accelerations,
+          "the turn decision and planned motion round-trip");
+  require(!restored.plans[1].scores && !restored.plans[1].turn_indicator &&
+              !restored.plans[1].velocities,
+          "absent optional plan fields stay absent");
   require(!from_proto(to_proto(t4scene::EgoPlans{})).producer,
           "an absent producer stays absent");
 
@@ -192,11 +200,13 @@ void check_plan_roundtrip() {
   *narrow.mutable_poses() = to_array<float>({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3});
   auto unset = valid;
   unset.set_interval_ns(0);
+  auto indicator = valid;
+  indicator.set_turn_indicator(5);
   wire::EgoPlans twice;
   *twice.add_plans() = valid;
   *twice.add_plans() = valid;
   require(rejected(missing) && rejected(narrow) && rejected(unset) &&
-              rejected(twice),
+              rejected(indicator) && rejected(twice),
           "invalid plan wires are rejected");
 }
 

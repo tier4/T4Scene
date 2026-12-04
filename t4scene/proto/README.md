@@ -224,6 +224,16 @@ producer defines.
 Every pose and score is finite and known: a plan has no masked elements. To
 express a shorter plan, send fewer poses.
 
+A plan can also carry the planner's `turn_indicator` decision, with the values
+of `EgoSequence.turn_indicators`. An absent decision means the planner made
+none, which differs from `disabled`.
+
+Optional `velocities` and `accelerations`, float64 `[K,N,2]`, give the planned
+velocity in m/s and acceleration in m/s² at each pose, as x and y components in
+the same vehicle axes as the poses. A controller reads its speed targets from
+them. A plan has no free-form fields: values without a stated unit and frame
+stay with the model that produced them.
+
 `EgoPlans` holds the plans of one planner, for example over an evaluation run,
 with an optional free-form `producer` name. Each `(scene_id, timestamp_ns)` pair
 appears once.

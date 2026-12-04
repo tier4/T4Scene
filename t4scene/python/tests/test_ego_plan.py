@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from t4scene import SceneMetadata, T4Scene
+from t4scene.data.ego import TurnIndicator
 from t4scene.data.plan import EgoPlan, EgoPlans
 from t4scene.protobuf import t4_scene_pb2 as pb
 
@@ -61,10 +62,46 @@ def test_plans_round_trip_and_find_the_plan_of_a_scene(scene):
     np.testing.assert_array_equal(single.poses, first.poses)
 
 
+def test_a_plan_carries_a_turn_decision_and_its_planned_motion(scene):
+    plan = EgoPlan.for_scene(scene, _poses(), 100)
+    restored = EgoPlan.from_proto(plan.to_proto())
+    # No decision and no motion stay absent: not DISABLED, not zero speed.
+    assert restored.turn_indicator is None
+    assert restored.velocities is None and restored.accelerations is None
+
+    velocities = np.zeros((2, 4, 2))
+    velocities[..., 0] = 10.0
+    plan = EgoPlan.for_scene(
+        scene,
+        _poses(),
+        100,
+        turn_indicator=TurnIndicator.LEFT,
+        velocities=velocities,
+        accelerations=np.full((2, 4, 2), -0.5, dtype=np.float32),
+    )
+    restored = EgoPlan.from_proto(pb.EgoPlan.FromString(plan.to_proto().SerializeToString()))
+    assert restored.turn_indicator is TurnIndicator.LEFT
+    np.testing.assert_array_equal(restored.velocities, velocities)
+    np.testing.assert_array_equal(restored.accelerations, np.full((2, 4, 2), -0.5))
+    assert restored.accelerations.dtype == np.float64
+
+    message = plan.to_proto()
+    message.turn_indicator = 9
+    with pytest.raises(ValueError, match="turn_indicator"):
+        EgoPlan.from_proto(message)
+    assert EgoPlan.from_proto(message, validate=False).turn_indicator == 9
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
         (dict(scene_id=""), "scene_id"),
+        (dict(turn_indicator=7), "turn_indicator"),
+        (dict(turn_indicator=True), "turn_indicator"),
+        (dict(velocities=np.zeros((2, 4, 3))), r"velocities must have shape \[K,N,2\]"),
+        (dict(velocities=np.zeros((2, 3, 2))), r"velocities must have shape \[K,N,2\]"),
+        (dict(accelerations=np.zeros((1, 4, 2))), r"accelerations must have shape \[K,N,2\]"),
+        (dict(accelerations=np.full((2, 4, 2), np.inf)), "accelerations must be known and finite"),
         (dict(interval_ns=0), "interval_ns must be positive"),
         (dict(interval_ns=0.1), "interval_ns must be an integer"),
         (dict(timestamp_ns=True), "timestamp_ns must be an integer"),

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Sequence
 import numpy as np
 
 from .array_ops import Array, array_mask, validate_snapshot
+from .ego import TurnIndicator
 from .timestamps import as_int64
 
 if TYPE_CHECKING:
@@ -44,14 +45,37 @@ class EgoPlan:
     # the ego pose at timestamp_ns. Candidate 0 is the plan the planner selects.
     poses: Array
     scores: Array | None = None  # float [K]; a higher score is preferred.
+    # The planner's turn decision; None means it made none, which differs from DISABLED.
+    turn_indicator: TurnIndicator | None = None
+    # float [K,N,2]: planned velocity (m/s) and acceleration (m/s^2) at each pose,
+    # as x and y components in the same vehicle axes as the poses.
+    velocities: Array | None = None
+    accelerations: Array | None = None
 
     @classmethod
     def for_scene(
-        cls, scene: T4Scene, poses: Array, interval_ns: int, scores: Array | None = None
+        cls,
+        scene: T4Scene,
+        poses: Array,
+        interval_ns: int,
+        scores: Array | None = None,
+        *,
+        turn_indicator: TurnIndicator | None = None,
+        velocities: Array | None = None,
+        accelerations: Array | None = None,
     ) -> EgoPlan:
         """Key a planner's poses to ``scene`` and its decision anchor."""
         anchor = int(scene.timestamps_ns[scene.current_index])
-        return cls(scene.scene_metadata.scene_id, anchor, interval_ns, poses, scores)
+        return cls(
+            scene.scene_metadata.scene_id,
+            anchor,
+            interval_ns,
+            poses,
+            scores,
+            turn_indicator,
+            velocities,
+            accelerations,
+        )
 
     def is_for(self, scene: T4Scene) -> bool:
         """Whether this plan was made from ``scene`` at its decision anchor."""
@@ -67,6 +91,12 @@ class EgoPlan:
 
     @validate_snapshot
     def validate(self) -> None:
+        if self.turn_indicator is not None and (
+            isinstance(self.turn_indicator, (bool, np.bool_))
+            or not isinstance(self.turn_indicator, (int, np.integer))
+            or self.turn_indicator not in list(TurnIndicator)
+        ):
+            raise ValueError("plan turn_indicator must be a public TurnIndicator value")
         if not isinstance(self.scene_id, str) or not self.scene_id:
             raise ValueError("plan scene_id must be a nonempty string")
         timestamp_ns = as_int64(self.timestamp_ns, "plan timestamp_ns")
@@ -82,6 +112,13 @@ class EgoPlan:
             scores = _known_finite(self.scores, "plan scores")
             if scores.shape != poses.shape[:1]:
                 raise ValueError("plan scores must have one value per candidate")
+        for name in ("velocities", "accelerations"):
+            value = getattr(self, name)
+            if value is not None and _known_finite(value, f"plan {name}").shape != (
+                *poses.shape[:2],
+                2,
+            ):
+                raise ValueError(f"plan {name} must have shape [K,N,2], one row per pose")
 
     def to_proto(self, *, validate: bool = True) -> t4_scene_pb2.EgoPlan:
         """Create a Protobuf snapshot; tensors are copied to CPU without gradients."""
