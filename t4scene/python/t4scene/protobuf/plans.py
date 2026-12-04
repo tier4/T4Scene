@@ -1,0 +1,81 @@
+"""Exchange a planner's ego plans."""
+
+from t4scene.data.array_ops import contains_tensor, to_numpy
+from t4scene.data.plan import EgoPlan, EgoPlans
+from t4scene.data.timestamps import as_int64
+
+from ._generated import t4_scene_pb2 as pb
+from .arrays import array_from_proto, array_to_proto, spec_for
+
+_ARRAYS = ("poses", "scores")
+
+
+def _write_plan(plan: EgoPlan, target: pb.EgoPlan, validate: bool) -> None:
+    if contains_tensor(plan):
+        plan = to_numpy(plan, detach=True, copy_arrays=False)
+    if validate:
+        plan.validate()
+    target.scene_id = plan.scene_id
+    target.timestamp_ns = as_int64(plan.timestamp_ns, "plan timestamp_ns")
+    target.interval_ns = as_int64(plan.interval_ns, "plan interval_ns")
+    for name in _ARRAYS:
+        value = getattr(plan, name)
+        if value is not None:
+            getattr(target, name).CopyFrom(
+                array_to_proto(value, spec_for(target, name), f"EgoPlan.{name}")
+            )
+
+
+def _read_plan(message: pb.EgoPlan, validate: bool) -> EgoPlan:
+    if not message.HasField("poses"):
+        raise ValueError("plan poses must be present")
+    plan = EgoPlan(
+        message.scene_id,
+        message.timestamp_ns,
+        message.interval_ns,
+        *(
+            array_from_proto(getattr(message, name), spec_for(message, name), f"EgoPlan.{name}")
+            if message.HasField(name)
+            else None
+            for name in _ARRAYS
+        ),
+    )
+    if validate:
+        plan.validate()
+    return plan
+
+
+def plan_to_proto(plan: EgoPlan, *, validate: bool = True) -> pb.EgoPlan:
+    """Encode one plan. ``validate=False`` keeps only the wire dtype and shape checks."""
+    result = pb.EgoPlan()
+    _write_plan(plan, result, validate)
+    return result
+
+
+def plan_from_proto(message: pb.EgoPlan, *, validate: bool = True) -> EgoPlan:
+    """Decode one plan. ``validate=False`` keeps only the wire dtype and shape checks."""
+    return _read_plan(message, validate)
+
+
+def plans_to_proto(plans: EgoPlans, *, validate: bool = True) -> pb.EgoPlans:
+    """Encode the plans of one planner."""
+    if validate:
+        plans.validate()
+    result = pb.EgoPlans()
+    if plans.producer is not None:
+        result.producer = plans.producer
+    for plan in plans.plans:
+        # The collection check above already validated every plan.
+        _write_plan(plan, result.plans.add(), False)
+    return result
+
+
+def plans_from_proto(message: pb.EgoPlans, *, validate: bool = True) -> EgoPlans:
+    """Decode the plans of one planner."""
+    plans = EgoPlans(
+        [_read_plan(plan, False) for plan in message.plans],
+        message.producer if message.HasField("producer") else None,
+    )
+    if validate:
+        plans.validate()
+    return plans

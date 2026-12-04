@@ -1,6 +1,7 @@
 #include "t4_scene/protobuf/arrays.hpp"
 #include "t4_scene/protobuf/messages.hpp"
 #include "t4_scene/protobuf/model_data.hpp"
+#include "t4_scene/protobuf/plans.hpp"
 #include "t4_scene/protobuf/routes.hpp"
 #include "t4_scene/protobuf/scene.hpp"
 #include <algorithm>
@@ -152,6 +153,53 @@ void check_reanchor_roundtrip() {
           "a position covariance and its missing row must survive Protobuf");
 }
 
+void check_plan_roundtrip() {
+  t4scene::EgoPlans plans;
+  plans.producer = "planner 1.2";
+  plans.plans.push_back(
+      {"drive/0001", 1100, 100,
+       t4scene::Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3}),
+       t4scene::Array<double>::from_values({0.9}, {1})});
+  plans.plans.push_back(
+      {"drive/0002", 5000, 250,
+       t4scene::Array<double>::from_values({1, 0, 0}, {1, 1, 3})});
+  auto message = parse<wire::EgoPlans>(serialize(to_proto(plans)));
+  const auto restored = from_proto(message);
+  message.Clear(); // Decoded arrays must not depend on the message lifetime.
+  require(restored.producer == plans.producer && restored.plans.size() == 2,
+          "plans keep their producer and count");
+  const auto &first = restored.plans[0];
+  require(first.scene_id == "drive/0001" && first.timestamp_ns == 1100 &&
+              first.interval_ns == 100 && first.poses.at(4) == 0.5 &&
+              first.scores && first.scores->at(0) == 0.9,
+          "plan fields round-trip");
+  require(!restored.plans[1].scores, "an absent score column stays absent");
+  require(!from_proto(to_proto(t4scene::EgoPlans{})).producer,
+          "an absent producer stays absent");
+
+  const auto rejected = [](const auto &wire_message) {
+    try {
+      from_proto(wire_message);
+    } catch (const std::invalid_argument &) {
+      return true;
+    }
+    return false;
+  };
+  const auto valid = to_proto(plans.plans[0]);
+  auto missing = valid;
+  missing.clear_poses();
+  auto narrow = valid;
+  *narrow.mutable_poses() = to_array<float>({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3});
+  auto unset = valid;
+  unset.set_interval_ns(0);
+  wire::EgoPlans twice;
+  *twice.add_plans() = valid;
+  *twice.add_plans() = valid;
+  require(rejected(missing) && rejected(narrow) && rejected(unset) &&
+              rejected(twice),
+          "invalid plan wires are rejected");
+}
+
 int main(int argc, char **argv) {
   try {
     if (argc == 4 && std::string(argv[1]) == "scene") {
@@ -276,6 +324,7 @@ int main(int argc, char **argv) {
     require(rejected, "out-of-range route indices rejected");
     check_map_alignment_roundtrip();
     check_reanchor_roundtrip();
+    check_plan_roundtrip();
     return 0;
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

@@ -5,6 +5,15 @@ compatibility.
 
 ## Unreleased
 
+### Standalone SDK
+
+- A planner can return its trajectories as an `EgoPlan`: `[K,N,3]` candidate
+  poses in the vehicle axes of a Scene's decision anchor, keyed by `scene_id`
+  and the anchor time, with the pose spacing stated in the message. `EgoPlans`
+  holds the plans of one planner. Both are new Protobuf messages with Python
+  (`t4scene.data.plan`) and C++ (`<t4_scene/plan.hpp>`) records. Scenes are
+  unchanged. See the [plan contract](t4scene/proto/README.md#ego-plans).
+
 ## 0.1.0 - 2026-12-02
 
 ### Standalone SDK

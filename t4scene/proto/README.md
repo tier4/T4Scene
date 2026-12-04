@@ -198,3 +198,37 @@ C++ `route_at(scene, row_index)` in
 [`routes.hpp`](../cpp/include/t4_scene/protobuf/routes.hpp) returns a borrowed
 pointer, or null for an unavailable observation. Public frame views retain
 ownership while providing equivalent lookup.
+
+## Ego plans
+
+An `EgoPlan` is what a planner returns for one decision: one or more candidate
+trajectories of the ego vehicle. It is a message of its own, never part of a
+Scene. A planner, a simulator and a scorer can therefore exchange plans without
+agreeing on anything but this contract.
+
+A plan names the Scene it was made from with `scene_id` and `timestamp_ns`.
+`timestamp_ns` is that Scene's decision anchor, `timestamps_ns[current_index]`.
+The key holds no file path and no row index, so it stays valid when the Scene
+is stored elsewhere or sliced to another window around the same anchor.
+
+`poses` is float64 `[K,N,3]`: `K` candidates of `N` poses, each `x`, `y` in
+metres and `yaw` in radians. The axes are the vehicle axes of the ego pose at
+`timestamp_ns`, with x forward and y left. Reanchoring the Scene does not change
+them. Pose `n` (from zero) of every candidate is at
+`timestamp_ns + (n + 1) * interval_ns`: the anchor pose is not stored, and the
+first pose is one interval after it. `interval_ns` is positive and need not
+equal the Scene's step. Candidate 0 is the plan the planner selects. Optional
+`scores` float64 `[K]` rank the candidates, higher preferred, on a scale the
+producer defines.
+
+Every pose and score is finite and known: a plan has no masked elements. To
+express a shorter plan, send fewer poses.
+
+`EgoPlans` holds the plans of one planner, for example over an evaluation run,
+with an optional free-form `producer` name. Each `(scene_id, timestamp_ns)` pair
+appears once.
+
+Both SDKs validate these rules when encoding and decoding. See the
+[Python guide](../python/README.md#return-a-plan-for-a-scene) and
+[C++ guide](../cpp/README.md#choose-an-operation). What a plan is scored against,
+and by which metrics, belongs to the evaluating tool.

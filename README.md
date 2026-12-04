@@ -5,6 +5,7 @@ A planner, training pipeline or evaluation tool can work with the same vehicle
 motion, tracked objects, routes, traffic lights, maps and sensor observations.
 Applications supply the observations. T4Scene gives them a shared representation
 in memory and a Protobuf format for saving or transferring a snapshot.
+A planner returns its trajectories in the same format, keyed to the Scene it read.
 The `t4scene` SDK runs in standalone Python and C++ environments.
 The `t4scene_generation` package builds Scenes from ROS2 messages and bags.
 
