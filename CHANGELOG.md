@@ -5,6 +5,15 @@ compatibility.
 
 ## Unreleased
 
+### Standalone SDK
+
+- Time-ranged labels of a drive as their own message, `TagSet` (`TagInterval`,
+  `Tag`), kept in their own file instead of a Scene: a label update writes a new
+  set and leaves Scene files unchanged. `scene_tags(scene, scope)` projects the
+  intervals that meet a Scene, or hold its anchor, onto its `key:value` tags, in
+  Python (`t4scene.data.tag_set`) and C++ (`<t4_scene/tag_set.hpp>`). Scenes are
+  unchanged. See [tag sets](t4scene/proto/README.md#tag-sets).
+
 ## 0.1.0 - 2026-12-02
 
 ### Standalone SDK

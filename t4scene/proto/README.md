@@ -198,3 +198,27 @@ C++ `route_at(scene, row_index)` in
 [`routes.hpp`](../cpp/include/t4_scene/protobuf/routes.hpp) returns a borrowed
 pointer, or null for an unavailable observation. Public frame views retain
 ownership while providing equivalent lookup.
+
+## Tag sets
+
+A `TagSet` holds one source's labels of one drive: intervals on the recording clock,
+each with `key`/`value` tags, such as `lateral` / `turn_left`. It is a message of its
+own, kept in its own file, never part of a Scene. A labelling tool that is re-run,
+or whose vocabulary grows, writes a new set; Scene files and their content hashes
+stay as they are.
+
+An interval covers `[start_ns, end_ns)`; `end_ns == start_ns` is one instant. The
+optional `key_ns` marks the moment that defines it. Intervals may overlap and need
+no order, and one interval may span several Scenes, because the times are on the
+recording clock rather than Scene rows. The schema fixes the shape, not the
+vocabulary: `taxonomy_version` names the source's set of values. A key holds no
+`:`, and neither keys nor values have surrounding whitespace, so each pair is a
+valid `key:value` Scene tag. `vehicle_id` names the drive whose clock the times use.
+
+`scene_tags(scene, scope)` gives a Scene the `key:value` tags of the intervals that
+meet any of its times (`window`) or hold its decision anchor (`anchor`), first
+appearance first, each once. The caller chooses the set of the Scene's drive; the
+helper does not compare vehicle IDs. Python (`t4scene.data.tag_set`) and C++
+(`<t4_scene/tag_set.hpp>`, codec in `<t4_scene/protobuf/tag_sets.hpp>`) apply the
+same rules.
+
