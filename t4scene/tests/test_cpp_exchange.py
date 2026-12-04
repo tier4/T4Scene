@@ -12,6 +12,7 @@ from t4scene.data.camera import Camera, Cameras
 from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
 from t4scene.data.objects import CylinderAnnotations
+from t4scene.data.plan import EgoPlan, EgoPlans
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.ego import EgoShape
 from t4scene.protobuf import t4_scene_pb2 as pb
@@ -431,3 +432,98 @@ def test_tags_normalized_in_both_decoders(cpp_exchange, rich_scene, tmp_path):
     expected = T4Scene.from_proto(wire).scene_metadata.tags
     assert expected == ("road:wet", "season:winter")
     assert tuple(pb.T4Scene.FromString(output.read_bytes()).scene_metadata.tags) == expected
+
+
+def _plans(scene):
+    poses = np.zeros((2, 3, 3))
+    poses[..., 0] = [1.0, 2.0, 3.0]
+    poses[1, :, 1:] = [[0.1, 0.01], [0.2, 0.02], [0.3, 0.03]]
+    return EgoPlans(
+        [
+            EgoPlan.for_scene(
+                scene,
+                poses,
+                100_000_000,
+                np.array([0.75, 0.25]),
+                turn_indicator=3,
+                velocities=np.full((2, 3, 2), 5.0),
+                accelerations=np.full((2, 3, 2), -0.25),
+            ),
+            EgoPlan("another-scene", -5, 1, poses[:1, :1]),
+        ],
+        producer="planner 1.2",
+    )
+
+
+def test_plans_roundtrip_through_cpp(cpp_exchange, rich_scene, tmp_path):
+    wire = _plans(rich_scene).to_proto()
+    source, output = tmp_path / "plans.pb", tmp_path / "output.pb"
+    source.write_bytes(wire.SerializeToString())
+    subprocess.run([cpp_exchange, "--plans", str(source), str(output)], check=True)
+    actual = pb.EgoPlans.FromString(output.read_bytes())
+    assert actual == wire
+    assert EgoPlans.from_proto(actual).find(rich_scene).scores.tolist() == [0.75, 0.25]
+
+
+def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_path):
+    scene_file, plans_file = tmp_path / "native.pb", tmp_path / "plans.pb"
+    subprocess.run([cpp_exchange, "--make", str(scene_file)], check=True)
+    subprocess.run([cpp_exchange, "--plans", "--make", str(plans_file)], check=True)
+    scene = T4Scene.from_proto(pb.T4Scene.FromString(scene_file.read_bytes()))
+    plans = EgoPlans.from_proto(pb.EgoPlans.FromString(plans_file.read_bytes()))
+    plan = plans.find(scene)
+    assert plans.producer == "native-planner" and plan is not None
+    assert (plan.timestamp_ns, plan.interval_ns) == (200, 100)
+    assert plan.timestamps_ns.tolist() == [300, 400]
+    np.testing.assert_array_equal(plan.poses, [[[1, 0, 0], [2, 0.5, 0.1]]])
+    assert plan.scores is None
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "interval",
+        "scene_id",
+        "poses_missing",
+        "shape",
+        "dtype",
+        "nan",
+        "scores",
+        "indicator",
+        "velocities",
+        "twice",
+    ],
+)
+def test_both_decoders_reject_invalid_plans(cpp_exchange, rich_scene, tmp_path, case):
+    wire = _plans(rich_scene).to_proto()
+    plan = wire.plans[0]
+    if case == "interval":
+        plan.interval_ns = 0
+    elif case == "scene_id":
+        plan.scene_id = ""
+    elif case == "poses_missing":
+        plan.ClearField("poses")
+    elif case == "shape":
+        plan.poses.shape[:] = [2, 9]
+    elif case == "dtype":
+        plan.poses.dtype = pb.NumericArray.FLOAT32
+        plan.poses.data = np.zeros((2, 3, 3), dtype="<f4").tobytes()
+    elif case == "nan":
+        plan.poses.data = np.full((2, 3, 3), np.nan).tobytes()
+    elif case == "indicator":
+        plan.turn_indicator = 5
+    elif case == "velocities":
+        plan.velocities.shape[:] = [2, 2, 3]
+    elif case == "scores":
+        plan.scores.shape[:] = [1]
+        plan.scores.data = np.zeros(1).tobytes()
+    else:
+        wire.plans[1].CopyFrom(plan)
+    with pytest.raises(ValueError):
+        EgoPlans.from_proto(wire)
+    source = tmp_path / "invalid.pb"
+    source.write_bytes(wire.SerializeToString())
+    result = subprocess.run(
+        [cpp_exchange, "--plans", source, tmp_path / "out"], capture_output=True
+    )
+    assert result.returncode != 0 and result.stderr

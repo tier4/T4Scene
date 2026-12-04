@@ -3,6 +3,7 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <t4_scene/plan.hpp>
 #include <t4_scene/requirements.hpp>
 #include <t4_scene/scene.hpp>
 
@@ -422,6 +423,74 @@ void start_poses_are_rigid_transforms_or_missing() {
   rejects<std::invalid_argument>(
       [&] { SceneRequirements{{"start"}}.validate(scene); });
 }
+
+void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
+  T4Scene scene;
+  scene.scene_metadata.scene_id = "drive/0001";
+  scene.timestamps_ns = Array<int64_t>::from_values({1000, 1100, 1200}, {3});
+  scene.current_index = 1;
+  // Two candidates of two poses: x, y, yaw in the anchor's vehicle axes.
+  auto plan = EgoPlan::for_scene(
+      scene,
+      Array<double>::from_values({1, 0, 0, 2, 0, 0, 1, 0.5, 0.1, 2, 1, 0.2},
+                                 {2, 2, 3}),
+      100, Array<double>::from_values({0.9, 0.1}, {2}));
+  plan.validate();
+  check(plan.scene_id == "drive/0001" && plan.timestamp_ns == 1100,
+        "plan is keyed to the Scene anchor");
+  const auto times = plan.timestamps_ns();
+  check(times.shape() == std::vector<uint64_t>{2} && times.at(0) == 1200 &&
+            times.at(1) == 1300,
+        "the first pose is one interval after the anchor");
+  check(plan.is_for(scene), "plan belongs to its Scene");
+  auto moved = scene;
+  moved.current_index = 2;
+  auto other = scene;
+  other.scene_metadata.scene_id = "drive/0002";
+  check(!plan.is_for(moved) && !plan.is_for(other),
+        "another anchor or Scene has no plan");
+
+  EgoPlans plans{{plan}, "planner 1.2"};
+  plans.validate();
+  check(plans.find(scene) == &plans.plans[0] && plans.find(other) == nullptr,
+        "plans are found by Scene anchor");
+  plans.plans.push_back(plan);
+  rejects<std::invalid_argument>([&] { plans.validate(); });
+
+  const auto invalid = [&](auto edit) {
+    auto changed = plan;
+    edit(changed);
+    rejects<std::invalid_argument>([&] { changed.validate(); });
+  };
+  invalid([](EgoPlan &p) { p.scene_id.clear(); });
+  invalid([](EgoPlan &p) { p.turn_indicator = 5; });
+  invalid([](EgoPlan &p) { p.velocities = Array<double>({2, 2, 3}); });
+  invalid([](EgoPlan &p) { p.accelerations = Array<double>({2, 1, 2}); });
+  plan.turn_indicator = 2;
+  plan.velocities = Array<double>({2, 2, 2});
+  plan.accelerations = Array<double>({2, 2, 2});
+  plan.validate();
+  invalid([](EgoPlan &p) { p.interval_ns = 0; });
+  invalid([](EgoPlan &p) {
+    p.timestamp_ns = std::numeric_limits<int64_t>::max() - 150;
+  });
+  invalid([](EgoPlan &p) { p.poses = Array<double>({2, 2, 2}); });
+  invalid([](EgoPlan &p) { p.poses = Array<double>({0, 2, 3}); });
+  invalid([](EgoPlan &p) { p.poses = Array<double>({2, 0, 3}); });
+  invalid([](EgoPlan &p) {
+    p.poses = p.poses.clone();
+    p.poses.set(0, std::numeric_limits<double>::quiet_NaN());
+  });
+  invalid([](EgoPlan &p) {
+    p.poses = p.poses.clone();
+    p.poses.set_mask(std::vector<uint8_t>(12, 1));
+  });
+  invalid([](EgoPlan &p) { p.scores = Array<double>({3}); });
+  invalid([](EgoPlan &p) {
+    p.scores = Array<double>::from_values(
+        {1, std::numeric_limits<double>::infinity()}, {2});
+  });
+}
 } // namespace
 
 int main() {
@@ -436,6 +505,7 @@ int main() {
     goals_are_rigid_transforms_or_missing();
     position_covariances_are_symmetric_and_rotate_with_the_scene();
     start_poses_are_rigid_transforms_or_missing();
+    a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses();
     std::cout
         << "Native data ownership, selection and validation scenarios passed\n";
     return 0;

@@ -299,3 +299,38 @@ message ModelDataValue {
 message ModelData {
   map<string, ModelDataValue> entries = 1;
 }
+
+// A planner's output for one decision: candidate ego trajectories from a
+// Scene's decision anchor. Exchanged on its own; a Scene never contains one.
+// (scene_id, timestamp_ns) names the Scene the planner read and its anchor, so
+// neither a file path nor a row index is part of the key.
+message EgoPlan {
+  string scene_id = 1; // Nonempty SceneMetadata.scene_id of that Scene.
+  int64 timestamp_ns = 2; // Its anchor time, timestamps_ns[current_index].
+  // Positive pose spacing in ns. Pose n is at timestamp_ns + (n + 1) * interval_ns,
+  // which must fit int64. The anchor pose itself is not stored.
+  int64 interval_ns = 3;
+  // float64 [K,N,3], K >= 1 candidates of N >= 1 poses, finite, no masked elements.
+  // Each pose is x, y in metres and yaw in radians, in the vehicle axes of the
+  // ego pose at timestamp_ns (x forward, y left). The values therefore do not
+  // change when the Scene is sliced or its axes are moved.
+  // Candidate 0 is the plan the planner selects.
+  NumericArray poses = 4;
+  // Optional float64 [K], finite, no masked elements. A higher score is
+  // preferred. The scale belongs to the producer.
+  NumericArray scores = 5;
+  // Optional turn-indicator decision for this plan, with the values of
+  // EgoSequence.turn_indicators: unknown=0, disabled=1, left=2, right=3, hazard=4.
+  // Absent means the planner made no decision, which differs from disabled.
+  optional int64 turn_indicator = 6;
+  // Optional float64 [K,N,2], finite, no masked elements: the planned velocity
+  // (m/s) and acceleration (m/s^2) at each pose, as x and y components in the
+  // same vehicle axes as the poses.
+  NumericArray velocities = 7;
+  NumericArray accelerations = 8;
+}
+// The plans of one planner, e.g. over one evaluation run.
+message EgoPlans {
+  repeated EgoPlan plans = 1; // (scene_id, timestamp_ns) pairs are unique.
+  optional string producer = 2; // Free-form planner identity, e.g. name and version.
+}

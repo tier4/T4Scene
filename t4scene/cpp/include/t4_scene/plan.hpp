@@ -1,0 +1,131 @@
+#pragma once
+
+// A planner's output: candidate ego trajectories from a Scene's decision anchor.
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <t4_scene/scene_types.hpp>
+#include <utility>
+#include <vector>
+
+namespace t4scene {
+namespace plan_detail {
+inline void require(bool ok, const char *message) {
+  if (!ok)
+    throw std::invalid_argument(message);
+}
+inline void known_finite(const Array<double> &values, const char *message) {
+  for (std::size_t i = 0; i < values.size(); ++i)
+    require(!values.masked(i) && std::isfinite(values.data()[i]), message);
+}
+} // namespace plan_detail
+
+// scene_id and timestamp_ns name the Scene the planner read and its decision
+// anchor, timestamps_ns[current_index]. Pose n of every candidate is at
+// timestamp_ns + (n + 1) * interval_ns; the anchor pose is not stored. The
+// poses do not change when the Scene is sliced or reanchored.
+struct EgoPlan {
+  std::string scene_id{};
+  int64_t timestamp_ns{};
+  int64_t interval_ns{};
+  // float64 [K,N,3]: x, y in metres and yaw in radians, in the vehicle axes of
+  // the ego pose at timestamp_ns. Candidate 0 is the plan the planner selects.
+  Array<double> poses{};
+  // float64 [K]; a higher score is preferred.
+  std::optional<Array<double>> scores{};
+  // The planner's turn decision, with the values of EgoSequence.turn_indicators
+  // (unknown=0, disabled=1, left=2, right=3, hazard=4). Absent means it made
+  // none, which differs from disabled.
+  std::optional<int64_t> turn_indicator{};
+  // float64 [K,N,2]: planned velocity (m/s) and acceleration (m/s^2) at each
+  // pose, as x and y components in the same vehicle axes as the poses.
+  std::optional<Array<double>> velocities{};
+  std::optional<Array<double>> accelerations{};
+
+  // Key a planner's poses to scene and its decision anchor.
+  static EgoPlan for_scene(const T4Scene &scene, Array<double> poses,
+                           int64_t interval_ns,
+                           std::optional<Array<double>> scores = std::nullopt) {
+    EgoPlan plan;
+    plan.scene_id = scene.scene_metadata.scene_id;
+    plan.timestamp_ns = scene.timestamps_ns.at(scene.current_index);
+    plan.interval_ns = interval_ns;
+    plan.poses = std::move(poses);
+    plan.scores = std::move(scores);
+    return plan;
+  }
+  // Whether this plan was made from scene at its decision anchor.
+  bool is_for(const T4Scene &scene) const {
+    return scene_id == scene.scene_metadata.scene_id &&
+           scene.current_index < scene.timestamps_ns.size() &&
+           timestamp_ns == scene.timestamps_ns.at(scene.current_index);
+  }
+  // int64 [N]: the time of each pose on the Scene's clock. Requires a valid plan.
+  Array<int64_t> timestamps_ns() const {
+    validate();
+    Array<int64_t> times({poses.shape()[1]});
+    for (std::size_t n = 0; n < times.size(); ++n)
+      times.mutable_data()[n] = timestamp_ns + int64_t(n + 1) * interval_ns;
+    return times;
+  }
+  void validate() const {
+    using namespace plan_detail;
+    require(!scene_id.empty(), "plan scene_id must be a nonempty string");
+    require(interval_ns > 0, "plan interval_ns must be positive");
+    const auto &shape = poses.shape();
+    require(shape.size() == 3 && shape[0] > 0 && shape[1] > 0 && shape[2] == 3,
+            "plan poses must have shape [K,N,3] with K >= 1 and N >= 1");
+    known_finite(poses, "plan poses must be known and finite");
+    const auto limit = std::numeric_limits<int64_t>::max();
+    require(shape[1] <= uint64_t(limit / interval_ns) &&
+                timestamp_ns <= limit - int64_t(shape[1]) * interval_ns,
+            "plan pose times must fit in int64");
+    if (scores) {
+      require(scores->shape() == std::vector<uint64_t>{shape[0]},
+              "plan scores must have one value per candidate");
+      known_finite(*scores, "plan scores must be known and finite");
+    }
+    require(!turn_indicator || (*turn_indicator >= 0 && *turn_indicator <= 4),
+            "plan turn_indicator must be a public indicator value");
+    for (const auto *motion : {&velocities, &accelerations})
+      if (*motion) {
+        require((*motion)->shape() ==
+                    std::vector<uint64_t>{shape[0], shape[1], 2},
+                "plan velocities and accelerations must have shape [K,N,2]");
+        known_finite(**motion,
+                     "plan velocities and accelerations must be known and finite");
+      }
+  }
+};
+
+// The plans of one planner, each for a different Scene anchor.
+struct EgoPlans {
+  std::vector<EgoPlan> plans{};
+  // Free-form planner identity, e.g. name and version.
+  std::optional<std::string> producer{};
+
+  // The plan made from scene at its decision anchor; null if there is none.
+  // The pointer is borrowed from this object. A linear scan: for many lookups,
+  // index the plans once by (scene_id, timestamp_ns).
+  const EgoPlan *find(const T4Scene &scene) const {
+    for (const auto &plan : plans)
+      if (plan.is_for(scene))
+        return &plan;
+    return nullptr;
+  }
+  void validate() const {
+    std::set<std::pair<std::string, int64_t>> keys;
+    for (const auto &plan : plans) {
+      plan.validate();
+      plan_detail::require(
+          keys.emplace(plan.scene_id, plan.timestamp_ns).second,
+          "plans must have one plan per Scene anchor");
+    }
+  }
+};
+
+} // namespace t4scene

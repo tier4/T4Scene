@@ -1,0 +1,84 @@
+#pragma once
+
+// Exchange a planner's ego plans.
+#include <t4_scene/plan.hpp>
+#include <t4_scene/protobuf/scene.hpp>
+
+namespace t4scene::protobuf {
+namespace record_io {
+inline void write(const ::t4scene::EgoPlan &in, wire::EgoPlan &out) {
+  out.set_scene_id(in.scene_id);
+  out.set_timestamp_ns(in.timestamp_ns);
+  out.set_interval_ns(in.interval_ns);
+  write(in.poses, *out.mutable_poses());
+  if (in.scores) {
+    write(*in.scores, *out.mutable_scores());
+  }
+  if (in.turn_indicator) {
+    out.set_turn_indicator(*in.turn_indicator);
+  }
+  if (in.velocities) {
+    write(*in.velocities, *out.mutable_velocities());
+  }
+  if (in.accelerations) {
+    write(*in.accelerations, *out.mutable_accelerations());
+  }
+}
+inline ::t4scene::EgoPlan read(const wire::EgoPlan &in) {
+  require(in.has_poses(), "plan poses must be present");
+  ::t4scene::EgoPlan out;
+  out.scene_id = in.scene_id();
+  out.timestamp_ns = in.timestamp_ns();
+  out.interval_ns = in.interval_ns();
+  out.poses = read_array<double>(in.poses());
+  if (in.has_scores()) {
+    out.scores = read_array<double>(in.scores());
+  }
+  if (in.has_turn_indicator()) {
+    out.turn_indicator = in.turn_indicator();
+  }
+  if (in.has_velocities()) {
+    out.velocities = read_array<double>(in.velocities());
+  }
+  if (in.has_accelerations()) {
+    out.accelerations = read_array<double>(in.accelerations());
+  }
+  return out;
+}
+} // namespace record_io
+
+// Explicit snapshots, validated on both sides. Decoded arrays own their storage.
+inline wire::EgoPlan to_proto(const ::t4scene::EgoPlan &plan) {
+  plan.validate();
+  wire::EgoPlan message;
+  record_io::write(plan, message);
+  return message;
+}
+inline ::t4scene::EgoPlan from_proto(const wire::EgoPlan &message) {
+  auto plan = record_io::read(message);
+  plan.validate();
+  return plan;
+}
+inline wire::EgoPlans to_proto(const ::t4scene::EgoPlans &plans) {
+  plans.validate();
+  wire::EgoPlans message;
+  if (plans.producer) {
+    message.set_producer(*plans.producer);
+  }
+  for (const auto &plan : plans.plans) {
+    record_io::write(plan, *message.add_plans());
+  }
+  return message;
+}
+inline ::t4scene::EgoPlans from_proto(const wire::EgoPlans &message) {
+  ::t4scene::EgoPlans plans;
+  if (message.has_producer()) {
+    plans.producer = message.producer();
+  }
+  for (const auto &plan : message.plans()) {
+    plans.plans.push_back(record_io::read(plan));
+  }
+  plans.validate();
+  return plans;
+}
+} // namespace t4scene::protobuf

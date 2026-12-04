@@ -113,6 +113,7 @@ configuration.
 | Work in ego or local coordinates | `scene.reanchor()` uses the current ego pose when available. Supply `scene.reanchor(t4scene::Pose2D{x, y, yaw})` for an explicit origin in metres and radians. The result retains the same timestamps and current row. |
 | Align map geometry, find a lane's lights, or send maps between workers | Follow the [C++ map guide](maps.md) for the headers, encoding choice and resource lifetime. |
 | Validate Scene data | Call `scene.validate()` for structural checks. Use [consumer requirements](#declare-the-scene-inputs-a-consumer-needs) for required blocks and frame counts. |
+| Return or read a planner's trajectories | Include `<t4_scene/plan.hpp>`. `EgoPlan::for_scene(scene, poses, interval_ns)` keys `[K,N,3]` poses to the Scene's decision anchor, and `EgoPlans::find(scene)` returns the plan made from a Scene. Encode with `to_proto` in `<t4_scene/protobuf/plans.hpp>`. See the [plan contract](../proto/README.md#ego-plans) and the [plan example](tests/records_test.cpp). |
 | Work with xtensor | Include `<t4_scene/xtensor.hpp>` in a consumer with xtensor installed. See [borrowing, copying and adapting arrays](tests/xtensor_test.cpp). |
 | Generate a Scene from ROS2 | Use the [ROS2 Scene generator](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/cpp/README.md) for bags and live message buffers. |
 
