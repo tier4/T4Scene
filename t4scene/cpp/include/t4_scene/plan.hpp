@@ -1,6 +1,8 @@
 #pragma once
 
-// A planner's output: candidate ego trajectories from a Scene's decision anchor.
+// A planner's output: candidate ego trajectories from a Scene's decision
+// anchor.
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -22,7 +24,25 @@ inline void known_finite(const Array<double> &values, const char *message) {
   for (std::size_t i = 0; i < values.size(); ++i)
     require(!values.masked(i) && std::isfinite(values.data()[i]), message);
 }
+inline bool lower_hex(const std::string &text, std::size_t size) {
+  if (text.size() != size)
+    return false;
+  for (char c : text)
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+      return false;
+  return true;
+}
 } // namespace plan_detail
+
+// The Scene fields a planner may state it read, by T4Scene field name.
+inline const std::vector<std::string> &plan_inputs() {
+  static const std::vector<std::string> names{
+      "ego",       "annotations",    "map",
+      "routes",    "traffic_lights", "cameras",
+      "lidar",     "goal_poses_3d",  "start_poses_3d",
+      "model_data"};
+  return names;
+}
 
 // scene_id and timestamp_ns name the Scene the planner read and its decision
 // anchor, timestamps_ns[current_index]. Pose n of every candidate is at
@@ -41,6 +61,9 @@ struct EgoPlan {
   // (unknown=0, disabled=1, left=2, right=3, hazard=4). Absent means it made
   // none, which differs from disabled.
   std::optional<int64_t> turn_indicator{};
+  // SHA-256 (64 lowercase hex) of the stored Scene the plan was made from, as
+  // read.
+  std::optional<std::string> scene_sha256{};
 
   // Key a planner's poses to scene and its decision anchor.
   static EgoPlan for_scene(const T4Scene &scene, Array<double> poses,
@@ -60,7 +83,8 @@ struct EgoPlan {
            scene.current_index < scene.timestamps_ns.size() &&
            timestamp_ns == scene.timestamps_ns.at(scene.current_index);
   }
-  // int64 [N]: the time of each pose on the Scene's clock. Requires a valid plan.
+  // int64 [N]: the time of each pose on the Scene's clock. Requires a valid
+  // plan.
   Array<int64_t> timestamps_ns() const {
     validate();
     Array<int64_t> times({poses.shape()[1]});
@@ -87,14 +111,44 @@ struct EgoPlan {
     }
     require(!turn_indicator || (*turn_indicator >= 0 && *turn_indicator <= 4),
             "plan turn_indicator must be a public indicator value");
+    require(!scene_sha256 || lower_hex(*scene_sha256, 64),
+            "plan scene_sha256 must be 64 lowercase hex characters");
+  }
+};
+
+// What made a set of plans. Every field states one thing; none is free-form
+// text.
+struct PlanSource {
+  std::string name{}; // Method name, the same across its revisions.
+  std::optional<std::string>
+      revision{}; // The model or code revision that made the plans.
+  std::optional<std::string> training_data{}; // What it was trained on.
+  // The Scene fields the planner read (from plan_inputs()), each once; empty:
+  // not stated.
+  std::vector<std::string> inputs{};
+  std::optional<uint64_t> parameters{}; // The model's number of parameters.
+
+  void validate() const {
+    using plan_detail::require;
+    require(!name.empty(), "plan source name must be a nonempty string");
+    require(!revision || !revision->empty(),
+            "plan source revision must be a nonempty string");
+    require(!training_data || !training_data->empty(),
+            "plan source training_data must be a nonempty string");
+    std::set<std::string> seen;
+    for (const auto &input : inputs) {
+      const auto &known = plan_inputs();
+      require(std::find(known.begin(), known.end(), input) != known.end(),
+              "plan source inputs must be T4Scene input field names");
+      require(seen.insert(input).second, "plan source inputs must not repeat");
+    }
   }
 };
 
 // The plans of one planner, each for a different Scene anchor.
 struct EgoPlans {
   std::vector<EgoPlan> plans{};
-  // Free-form planner identity, e.g. name and version.
-  std::optional<std::string> producer{};
+  std::optional<PlanSource> source{}; // What made the plans.
 
   // The plan made from scene at its decision anchor; null if there is none.
   // The pointer is borrowed from this object. A linear scan: for many lookups,
@@ -106,6 +160,8 @@ struct EgoPlans {
     return nullptr;
   }
   void validate() const {
+    if (source)
+      source->validate();
     std::set<std::pair<std::string, int64_t>> keys;
     for (const auto &plan : plans) {
       plan.validate();

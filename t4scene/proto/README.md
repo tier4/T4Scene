@@ -232,9 +232,16 @@ A plan holds no velocity or acceleration: a consumer derives them from the poses
 and `interval_ns`. It has no free-form fields either: model-private values stay
 with the model that produced them.
 
-`EgoPlans` holds the plans of one planner, for example over an evaluation run,
-with an optional free-form `producer` name. Each `(scene_id, timestamp_ns)` pair
-appears once.
+`EgoPlans` holds the plans of one planner, for example over an evaluation run.
+Each `(scene_id, timestamp_ns)` pair appears once. Its optional `PlanSource`
+states what made the plans, each as a typed field: the method `name`, the model
+or code `revision`, the `training_data`, the Scene fields the planner read
+(`inputs`, by T4Scene field name, each once), and the model's `parameters`. Two
+plan files can then be compared without asking their authors.
+
+A plan can also carry `scene_sha256`, the SHA-256 of the stored Scene it was made
+from. Scenes are written again when their producer is fixed; a scorer that holds
+the Scene's digest refuses a plan made from another version of it.
 
 Both SDKs validate these rules when encoding and decoding. See the
 [Python guide](../python/README.md#return-a-plan-for-a-scene) and

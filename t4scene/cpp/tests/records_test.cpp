@@ -114,7 +114,8 @@ void consumer_requirements_check_block_and_frame_coverage() {
   scene.goal_poses_3d.emplace(std::vector<uint64_t>{3, 4, 4});
   goal.validate(scene);
   rejects<std::invalid_argument>([] { SceneRequirements{{"routes"}}; });
-  rejects<std::invalid_argument>([] { SceneRequirements{{}, {"goal_poses_3d"}}; });
+  rejects<std::invalid_argument>(
+      [] { SceneRequirements{{}, {"goal_poses_3d"}}; });
   rejects<std::invalid_argument>([] { SceneRequirements{{}, {}, -1, 0}; });
   rejects<std::invalid_argument>([] { SceneRequirements{{}, {}, 0, -1}; });
 }
@@ -258,10 +259,8 @@ void validation_distinguishes_invalid_missing_and_empty() {
 void goals_are_rigid_transforms_or_missing() {
   auto scene = make_scene();
   const auto nan = std::numeric_limits<double>::quiet_NaN();
-  const Transform3D pose{0.6, -0.8, 0, 1,
-                         0.8,  0.6, 0, 2,
-                           0,    0, 1, 0,
-                           0,    0, 0, 1};
+  const Transform3D pose{0.6, -0.8, 0, 1, 0.8, 0.6, 0, 2,
+                         0,   0,    1, 0, 0,   0,   0, 1};
   std::vector<double> goals(pose.begin(), pose.end());
   goals.insert(goals.end(), pose.begin(), pose.end());
   goals.resize(3 * pose.size(), nan);
@@ -354,7 +353,8 @@ void position_covariances_are_symmetric_and_rotate_with_the_scene() {
   // The rule's tolerance is on the smallest eigenvalue, 1e-9 * (1 + trace),
   // as in the Python SDK: -8e-10 passes, -1e-5 beside a unit variance fails.
   auto with_first = [&](std::vector<double> first) {
-    first.insert(first.end(), {1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1});
+    first.insert(first.end(),
+                 {1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1});
     auto edited = scene;
     edited.ego->position_covariances_3d =
         Array<double>::from_values(std::move(first), {3, 3, 3});
@@ -450,7 +450,8 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
   check(!plan.is_for(moved) && !plan.is_for(other),
         "another anchor or Scene has no plan");
 
-  EgoPlans plans{{plan}, "planner 1.2"};
+  EgoPlans plans{
+      {plan}, PlanSource{"planner", "1.2", std::nullopt, {"ego", "lidar"}, 25}};
   plans.validate();
   check(plans.find(scene) == &plans.plans[0] && plans.find(other) == nullptr,
         "plans are found by Scene anchor");
@@ -486,6 +487,24 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
     p.scores = Array<double>::from_values(
         {1, std::numeric_limits<double>::infinity()}, {2});
   });
+  invalid([](EgoPlan &p) { p.scene_sha256 = std::string(64, 'A'); });
+  invalid([](EgoPlan &p) { p.scene_sha256 = std::string(63, 'a'); });
+  plan.scene_sha256 = std::string(64, 'a');
+  plan.validate();
+
+  const auto invalid_source = [&](auto edit) {
+    EgoPlans changed{{plan}, PlanSource{"planner"}};
+    edit(*changed.source);
+    rejects<std::invalid_argument>([&] { changed.validate(); });
+  };
+  invalid_source([](PlanSource &s) { s.name.clear(); });
+  invalid_source([](PlanSource &s) { s.revision = ""; });
+  invalid_source([](PlanSource &s) { s.training_data = ""; });
+  invalid_source([](PlanSource &s) { s.inputs = {"radar"}; });
+  invalid_source([](PlanSource &s) { s.inputs = {"map", "map"}; });
+  PlanSource every{"planner"};
+  every.inputs = plan_inputs();
+  every.validate();
 }
 } // namespace
 

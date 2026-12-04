@@ -51,7 +51,7 @@ void exchange_plans(const std::string &input, const char *output) {
   EgoPlans plans;
   if (input == "--make") {
     T4Scene scene = native_scene();
-    plans.producer = "native-planner";
+    plans.source = PlanSource{"native-planner"};
     plans.plans.push_back(EgoPlan::for_scene(
         scene, Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3}),
         100));

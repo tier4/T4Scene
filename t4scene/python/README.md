@@ -174,7 +174,7 @@ read. Continue with the Scene above, whose current row is at 1 s.
 
 ```python
 import numpy as np
-from t4scene.data.plan import EgoPlan, EgoPlans
+from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
 
 # Two candidates of three poses: x, y in metres and yaw in radians, in the
 # vehicle axes of the current ego pose. Candidate 0 is the selected plan.
@@ -183,7 +183,7 @@ poses[..., 0] = [2.5, 5.0, 7.5]
 plan = EgoPlan.for_scene(scene, poses, interval_ns=500_000_000, scores=np.array([0.8, 0.2]))
 print(plan.timestamps_ns)  # [1500000000 2000000000 2500000000]
 
-plans = EgoPlans([plan], producer="my-planner 1.0")
+plans = EgoPlans([plan], PlanSource("my-planner", revision="1.0", inputs=("ego", "map", "routes")))
 Path("plans.pb").write_bytes(plans.to_proto().SerializeToString())
 restored = EgoPlans.from_proto(t4_scene_pb2.EgoPlans.FromString(Path("plans.pb").read_bytes()))
 assert restored.find(scene).is_for(scene)

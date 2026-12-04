@@ -12,7 +12,7 @@ from t4scene.data.camera import Camera, Cameras
 from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
 from t4scene.data.objects import CylinderAnnotations
-from t4scene.data.plan import EgoPlan, EgoPlans
+from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.ego import EgoShape
 from t4scene.protobuf import t4_scene_pb2 as pb
@@ -446,10 +446,11 @@ def _plans(scene):
                 100_000_000,
                 np.array([0.75, 0.25]),
                 turn_indicator=3,
+                scene_sha256="ab" * 32,
             ),
             EgoPlan("another-scene", -5, 1, poses[:1, :1]),
         ],
-        producer="planner 1.2",
+        source=PlanSource("planner", "1.2", "lists/2026-12/train", ("ego", "map"), 25),
     )
 
 
@@ -470,7 +471,7 @@ def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_pa
     scene = T4Scene.from_proto(pb.T4Scene.FromString(scene_file.read_bytes()))
     plans = EgoPlans.from_proto(pb.EgoPlans.FromString(plans_file.read_bytes()))
     plan = plans.find(scene)
-    assert plans.producer == "native-planner" and plan is not None
+    assert plans.source == PlanSource("native-planner") and plan is not None
     assert (plan.timestamp_ns, plan.interval_ns) == (200, 100)
     assert plan.timestamps_ns.tolist() == [300, 400]
     np.testing.assert_array_equal(plan.poses, [[[1, 0, 0], [2, 0.5, 0.1]]])
@@ -488,6 +489,8 @@ def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_pa
         "nan",
         "scores",
         "indicator",
+        "digest",
+        "source_input",
         "twice",
     ],
 )
@@ -512,6 +515,10 @@ def test_both_decoders_reject_invalid_plans(cpp_exchange, rich_scene, tmp_path, 
     elif case == "scores":
         plan.scores.shape[:] = [1]
         plan.scores.data = np.zeros(1).tobytes()
+    elif case == "digest":
+        plan.scene_sha256 = "not a digest"
+    elif case == "source_input":
+        wire.source.inputs.append("radar")
     else:
         wire.plans[1].CopyFrom(plan)
     with pytest.raises(ValueError):
