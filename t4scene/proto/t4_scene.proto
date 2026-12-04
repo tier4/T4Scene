@@ -123,6 +123,13 @@ message BoxAnnotations {
   StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
   NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
   NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
+  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // labels[i] is the object's class (a tracker's classification probability, an
+  // auto-labeler's score). Absent: the producer stated none, as for human labels.
+  NumericArray label_probabilities = 9;
+  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // the object exists. Absent: the producer stated none.
+  NumericArray existence_probabilities = 10;
 }
 message CylinderAnnotations {
   NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
@@ -133,6 +140,13 @@ message CylinderAnnotations {
   StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
   NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
   NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
+  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // labels[i] is the object's class (a tracker's classification probability, an
+  // auto-labeler's score). Absent: the producer stated none, as for human labels.
+  NumericArray label_probabilities = 9;
+  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // the object exists. Absent: the producer stated none.
+  NumericArray existence_probabilities = 10;
 }
 message PolygonAnnotations {
   NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
@@ -146,6 +160,13 @@ message PolygonAnnotations {
   NumericArray offsets = 9; // int64 [N+1], known vertex boundaries.
   NumericArray footprint_available = 10; // bool [N], known; false requires zero vertices.
   NumericArray heights = 11; // float64 [N], object-axis height, metres; not a 3D mesh.
+  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // labels[i] is the object's class (a tracker's classification probability, an
+  // auto-labeler's score). Absent: the producer stated none, as for human labels.
+  NumericArray label_probabilities = 12;
+  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // the object exists. Absent: the producer stated none.
+  NumericArray existence_probabilities = 13;
 }
 message Annotations {
   BoxAnnotations boxes = 1;

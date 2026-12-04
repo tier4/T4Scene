@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from enum import IntEnum
 from typing import TYPE_CHECKING, Sequence
 
@@ -67,6 +67,10 @@ class ObjectAttributes:
         None  # [N] stable source IDs; None per row if identity is unavailable.
     )
     orientations: Array | None = None  # [N,4]: object -> Frame quaternion, x/y/z/w
+    # [N] in [0,1], masked where unknown: the producer's probability that labels[i] is the
+    # object's class, and that the object exists. None: the producer stated none.
+    label_probabilities: Array | None = field(default=None, kw_only=True)
+    existence_probabilities: Array | None = field(default=None, kw_only=True)
 
     @validate_snapshot
     def validate(self) -> None:
@@ -79,8 +83,20 @@ class ObjectAttributes:
             ("accelerations", (2,)),
             ("labels", ()),
             ("orientations", (4,)),
+            ("label_probabilities", ()),
+            ("existence_probabilities", ()),
         ):
             validate_shape(getattr(self, name), (count, *tail), name)
+        for name in ("label_probabilities", "existence_probabilities"):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            values = np.ma.asarray(value)
+            if values.dtype.kind != "f":
+                raise ValueError(f"{name} must be floating point")
+            known = values.compressed()
+            if not (np.isfinite(known).all() and (known >= 0).all() and (known <= 1).all()):
+                raise ValueError(f"{name} must lie in [0, 1] where known")
         if self.orientations is not None:
             values = np.ma.asarray(self.orientations)
             mask = array_mask(values)

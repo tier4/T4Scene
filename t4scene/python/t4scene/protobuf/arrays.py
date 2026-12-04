@@ -65,6 +65,8 @@ _ANNOTATIONS = {
     "accelerations": _spec(_F64, (None, 2)),
     "labels": _spec(_I64, (None,)),
     "orientations": _spec(_F64, (None, 4)),
+    "label_probabilities": _spec(_F64, (None,)),
+    "existence_probabilities": _spec(_F64, (None,)),
 }
 # The wire contract of every NumericArray and ArrayRows field, keyed by the
 # enclosing message. It mirrors the field comments in proto/t4_scene.proto;

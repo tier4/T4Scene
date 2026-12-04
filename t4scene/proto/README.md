@@ -80,6 +80,19 @@ Both groups use a float64 `dimensions[N,3]` column for width, length and
 height in object axes, in metres. Cylinders preserve both reported horizontal
 extents, which can differ.
 
+## Object confidence
+
+Annotations are often a tracker's or an auto-labeler's output rather than human
+labels. Every group can carry how sure its producer is of each object, as two
+optional float64 `[N]` columns in [0, 1]:
+
+- `label_probabilities`: the probability that `labels[i]` is the object's class
+  (a tracker's classification probability, an auto-labeler's score);
+- `existence_probabilities`: the probability that the object exists.
+
+A masked value is unknown. An absent column means the producer stated none, as
+for human labels. Both columns follow selection and slicing with their objects.
+
 ## Canonical ego motion
 
 `poses_3d`, `velocities_3d`, `accelerations_3d` and `angular_velocities_3d`

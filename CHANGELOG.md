@@ -5,6 +5,13 @@ compatibility.
 
 ## Unreleased
 
+### Standalone SDK
+
+- Annotation groups can carry each object's `label_probabilities` and
+  `existence_probabilities` (optional float64 `[N]` in [0, 1]), so a tracker's or
+  an auto-labeler's confidence travels with its boxes. Existing Scenes remain
+  readable. See [Object confidence](t4scene/proto/README.md#object-confidence).
+
 ## 0.1.0 - 2026-12-02
 
 ### Standalone SDK

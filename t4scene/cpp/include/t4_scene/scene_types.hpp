@@ -9,7 +9,9 @@
 #include <unordered_map>
 #include <vector>
 
-namespace lanelet { class LaneletMap; }
+namespace lanelet {
+class LaneletMap;
+}
 
 namespace t4scene {
 
@@ -97,6 +99,12 @@ struct BoxAnnotations {
   std::optional<Array<double>> orientations{};
   // float64 [N,3], width/length/height in object axes, metres.
   std::optional<Array<double>> dimensions{};
+  // float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // labels[i] is the object's class; absent: the producer stated none.
+  std::optional<Array<double>> label_probabilities{};
+  // float64 [N] in [0,1]; masked: unknown. The producer's probability that the
+  // object exists; absent: the producer stated none.
+  std::optional<Array<double>> existence_probabilities{};
 };
 
 struct CylinderAnnotations {
@@ -116,6 +124,12 @@ struct CylinderAnnotations {
   std::optional<Array<double>> orientations{};
   // float64 [N,3], width/length/height in object axes, metres.
   std::optional<Array<double>> dimensions{};
+  // float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // labels[i] is the object's class; absent: the producer stated none.
+  std::optional<Array<double>> label_probabilities{};
+  // float64 [N] in [0,1]; masked: unknown. The producer's probability that the
+  // object exists; absent: the producer stated none.
+  std::optional<Array<double>> existence_probabilities{};
 };
 
 struct PolygonAnnotations {
@@ -142,6 +156,12 @@ struct PolygonAnnotations {
   std::optional<Array<bool>> footprint_available{};
   // float64 [N], object-axis height, metres; not a 3D mesh.
   std::optional<Array<double>> heights{};
+  // float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // labels[i] is the object's class; absent: the producer stated none.
+  std::optional<Array<double>> label_probabilities{};
+  // float64 [N] in [0,1]; masked: unknown. The producer's probability that the
+  // object exists; absent: the producer stated none.
+  std::optional<Array<double>> existence_probabilities{};
 };
 
 struct Annotations {

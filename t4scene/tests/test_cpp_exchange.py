@@ -65,6 +65,14 @@ def rich_scene(packed_scene):
         np.repeat(covariance[None], 5, axis=0), mask=False
     )
     scene.ego.position_covariances_3d.mask[2] = True
+    # A producer's confidence per object, one value unknown.
+    boxes = scene.annotations.values.boxes
+    boxes.label_probabilities = np.ma.array(
+        np.linspace(0.4, 1.0, len(boxes)), mask=np.arange(len(boxes)) == 1
+    )
+    boxes.existence_probabilities = np.full(len(boxes), 0.7)
+    polygons = scene.annotations.values.polygons
+    polygons.label_probabilities = np.ones(len(polygons))
     scene.map = MapReference(
         sha256="a" * 64,
         map_id="",

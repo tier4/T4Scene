@@ -113,7 +113,8 @@ void consumer_requirements_check_block_and_frame_coverage() {
   scene.goal_poses_3d.emplace(std::vector<uint64_t>{3, 4, 4});
   goal.validate(scene);
   rejects<std::invalid_argument>([] { SceneRequirements{{"routes"}}; });
-  rejects<std::invalid_argument>([] { SceneRequirements{{}, {"goal_poses_3d"}}; });
+  rejects<std::invalid_argument>(
+      [] { SceneRequirements{{}, {"goal_poses_3d"}}; });
   rejects<std::invalid_argument>([] { SceneRequirements{{}, {}, -1, 0}; });
   rejects<std::invalid_argument>([] { SceneRequirements{{}, {}, 0, -1}; });
 }
@@ -257,10 +258,8 @@ void validation_distinguishes_invalid_missing_and_empty() {
 void goals_are_rigid_transforms_or_missing() {
   auto scene = make_scene();
   const auto nan = std::numeric_limits<double>::quiet_NaN();
-  const Transform3D pose{0.6, -0.8, 0, 1,
-                         0.8,  0.6, 0, 2,
-                           0,    0, 1, 0,
-                           0,    0, 0, 1};
+  const Transform3D pose{0.6, -0.8, 0, 1, 0.8, 0.6, 0, 2,
+                         0,   0,    1, 0, 0,   0,   0, 1};
   std::vector<double> goals(pose.begin(), pose.end());
   goals.insert(goals.end(), pose.begin(), pose.end());
   goals.resize(3 * pose.size(), nan);
@@ -353,7 +352,8 @@ void position_covariances_are_symmetric_and_rotate_with_the_scene() {
   // The rule's tolerance is on the smallest eigenvalue, 1e-9 * (1 + trace),
   // as in the Python SDK: -8e-10 passes, -1e-5 beside a unit variance fails.
   auto with_first = [&](std::vector<double> first) {
-    first.insert(first.end(), {1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1});
+    first.insert(first.end(),
+                 {1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1});
     auto edited = scene;
     edited.ego->position_covariances_3d =
         Array<double>::from_values(std::move(first), {3, 3, 3});
@@ -422,6 +422,31 @@ void start_poses_are_rigid_transforms_or_missing() {
   rejects<std::invalid_argument>(
       [&] { SceneRequirements{{"start"}}.validate(scene); });
 }
+
+void object_probabilities_are_ranged_and_sliced_with_their_objects() {
+  BoxAnnotations boxes;
+  boxes.positions = Array<double>({3, 3});
+  boxes.label_probabilities = Array<double>::from_values({0.9, 0.4, 1.0}, {3});
+  boxes.label_probabilities->set_mask(std::vector<uint8_t>{0, 1, 0});
+  boxes.existence_probabilities =
+      Array<double>::from_values({0.7, 0.7, 0.6}, {3});
+  scene_detail::check_objects(boxes);
+  const auto last = scene_detail::cut_columns(boxes, 2, 1);
+  check(last.label_probabilities->at(0) == 1.0 &&
+            last.existence_probabilities->at(0) == 0.6,
+        "probabilities are sliced with their objects");
+  for (double bad : {1.5, -0.1, std::numeric_limits<double>::quiet_NaN()}) {
+    auto changed = boxes;
+    changed.existence_probabilities =
+        Array<double>::from_values({0.7, bad, 0.6}, {3});
+    rejects<std::invalid_argument>(
+        [&] { scene_detail::check_objects(changed); });
+  }
+  auto short_column = boxes;
+  short_column.label_probabilities = Array<double>({2});
+  rejects<std::invalid_argument>(
+      [&] { scene_detail::check_objects(short_column); });
+}
 } // namespace
 
 int main() {
@@ -436,6 +461,7 @@ int main() {
     goals_are_rigid_transforms_or_missing();
     position_covariances_are_symmetric_and_rotate_with_the_scene();
     start_poses_are_rigid_transforms_or_missing();
+    object_probabilities_are_ranged_and_sliced_with_their_objects();
     std::cout
         << "Native data ownership, selection and validation scenarios passed\n";
     return 0;

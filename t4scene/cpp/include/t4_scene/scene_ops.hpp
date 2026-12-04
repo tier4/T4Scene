@@ -136,6 +136,8 @@ void check_columns(const Group &value, std::size_t count) {
   check_column(value.accelerations, count, {2});
   check_column(value.labels, count);
   check_column(value.orientations, count, {4});
+  check_column(value.label_probabilities, count);
+  check_column(value.existence_probabilities, count);
   if constexpr (std::is_same_v<Group, PolygonAnnotations>) {
     check_column(value.heights, count);
     check_column(value.footprint_available, count);
@@ -152,6 +154,9 @@ Group cut_columns(const Group &value, std::size_t first, std::size_t count) {
   out.accelerations = cut(value.accelerations, first, count);
   out.labels = cut(value.labels, first, count);
   out.orientations = cut(value.orientations, first, count);
+  out.label_probabilities = cut(value.label_probabilities, first, count);
+  out.existence_probabilities =
+      cut(value.existence_probabilities, first, count);
   if (value.track_ids) {
     require(first <= value.track_ids->size() &&
                 count <= value.track_ids->size() - first,
@@ -194,6 +199,8 @@ template <typename Group> void check_objects(const Group &group) {
   const auto n = object_count(group);
   check_columns(group, n);
   check_range<int64_t>(group.labels, 0, 12);
+  check_range<double>(group.label_probabilities, 0.0, 1.0);
+  check_range<double>(group.existence_probabilities, 0.0, 1.0);
   if (group.orientations) {
     for (std::size_t i = 0; i < n; ++i) {
       double squared = 0;
@@ -497,7 +504,8 @@ inline void check_ids(const Annotations &objects,
 }
 } // namespace scene_detail
 
-// Validate the shared physical data contract independently of consumer profiles.
+// Validate the shared physical data contract independently of consumer
+// profiles.
 inline void T4Scene::validate() const {
   using namespace scene_detail;
   const auto count = size();
