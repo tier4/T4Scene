@@ -260,7 +260,7 @@ message Camera {
   Vector3 camera2ego_translation = 4; // Metres in ego axes.
   Matrix3x3 intrinsics = 5; // Calibrated to image's resolution.
   NumericArray distortion = 6; // float64 [D], source camera-model coefficients.
-  optional int64 timestamp_ns = 7; // Image reference time; may differ from Scene anchor.
+  optional int64 timestamp_ns = 7; // Image reference time; may differ from Scene anchor; absent: unknown.
   // Optional objects corrected to this image's reference time, in ego axes.
   Annotations annotations = 8;
 }
