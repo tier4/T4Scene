@@ -75,6 +75,8 @@ message SceneMetadata {
   optional string recording_id = 2;
   // Sample-level key:value labels; split at first colon, allow multiple values per key.
   repeated string tags = 3;
+  // Nonempty when set: the vehicle that recorded the Scene, as its source names it.
+  optional string vehicle_id = 4;
 }
 message EgoShape {
   optional double length = 1; // metres
@@ -130,6 +132,9 @@ message BoxAnnotations {
   // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
   // the object exists. Absent: the producer stated none.
   NumericArray existence_probabilities = 10;
+  // Optional [N]: the source's own class name for each object, verbatim (labels holds
+  // the public category); a missing row means unknown.
+  StringColumn class_names = 11;
 }
 message CylinderAnnotations {
   NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
@@ -147,6 +152,9 @@ message CylinderAnnotations {
   // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
   // the object exists. Absent: the producer stated none.
   NumericArray existence_probabilities = 10;
+  // Optional [N]: the source's own class name for each object, verbatim (labels holds
+  // the public category); a missing row means unknown.
+  StringColumn class_names = 11;
 }
 message PolygonAnnotations {
   NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
@@ -167,6 +175,9 @@ message PolygonAnnotations {
   // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
   // the object exists. Absent: the producer stated none.
   NumericArray existence_probabilities = 13;
+  // Optional [N]: the source's own class name for each object, verbatim (labels holds
+  // the public category); a missing row means unknown.
+  StringColumn class_names = 14;
 }
 message Annotations {
   BoxAnnotations boxes = 1;
@@ -181,6 +192,15 @@ message AnnotationSequence {
   NumericArray cylinder_offsets = 4; // int64 [T+1].
   NumericArray polygon_offsets = 5; // int64 [T+1], time-to-object boundaries, not vertex boundaries.
   NumericArray timestamps_ns = 6; // int64 [T], batch times; mask unknown times.
+  // Who made the annotations. They differ in what they may use: online output is
+  // causal, made without later observations; an auto-labeler sees the whole recording.
+  enum Source {
+    SOURCE_UNSPECIFIED = 0; // Not stated.
+    HUMAN = 1; // Annotated by people.
+    ONLINE = 2; // The vehicle's own perception output, recorded while driving.
+    AUTO_LABEL = 3; // An offline auto-labeling model's output.
+  }
+  Source source = 7;
 }
 message T4Scene {
   SceneMetadata scene_metadata = 1;

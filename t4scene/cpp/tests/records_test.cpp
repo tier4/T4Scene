@@ -447,6 +447,38 @@ void object_probabilities_are_ranged_and_sliced_with_their_objects() {
   rejects<std::invalid_argument>(
       [&] { scene_detail::check_objects(short_column); });
 }
+
+void scene_provenance_is_checked_and_follows_slices() {
+  BoxAnnotations boxes;
+  boxes.positions = Array<double>({2, 3});
+  boxes.class_names =
+      std::vector<std::optional<std::string>>{"vehicle.car", std::nullopt};
+  scene_detail::check_objects(boxes);
+  const auto second = scene_detail::cut_columns(boxes, 1, 1);
+  check(second.class_names && second.class_names->size() == 1 &&
+            !second.class_names->at(0),
+        "class names are sliced with their objects");
+  auto empty_name = boxes;
+  empty_name.class_names->at(0) = std::string();
+  rejects<std::invalid_argument>(
+      [&] { scene_detail::check_objects(empty_name); });
+  auto short_names = boxes;
+  short_names.class_names->pop_back();
+  rejects<std::invalid_argument>(
+      [&] { scene_detail::check_objects(short_names); });
+
+  auto scene = make_scene();
+  scene.scene_metadata.vehicle_id = "vehicle-7";
+  scene.annotations.emplace();
+  scene.annotations->available =
+      Array<bool>::from_values({true, true, true}, {3});
+  scene.annotations->source = AnnotationSource::Online;
+  scene.validate();
+  const auto sliced = scene.slice_time(0, 2);
+  check(sliced.annotations->source == AnnotationSource::Online &&
+            sliced.scene_metadata.vehicle_id == std::string("vehicle-7"),
+        "the annotation source and vehicle follow a slice");
+}
 } // namespace
 
 int main() {
@@ -462,6 +494,7 @@ int main() {
     position_covariances_are_symmetric_and_rotate_with_the_scene();
     start_poses_are_rigid_transforms_or_missing();
     object_probabilities_are_ranged_and_sliced_with_their_objects();
+    scene_provenance_is_checked_and_follows_slices();
     std::cout
         << "Native data ownership, selection and validation scenarios passed\n";
     return 0;

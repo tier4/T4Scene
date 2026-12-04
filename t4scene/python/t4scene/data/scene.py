@@ -8,7 +8,7 @@ Temporary fill values must not be written back as valid public observations.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from operator import index as integer_index
 from typing import TYPE_CHECKING, Sequence
 
@@ -49,9 +49,15 @@ class SceneMetadata:
     scene_id: str  # Sample identity within the source.
     recording_id: str | None = None  # Recording boundary identity; never joins separate recordings.
     tags: tuple[str, ...] = ()  # Sample-level key:value labels; same key may have multiple values.
+    # The vehicle that recorded the Scene, as its source names it.
+    vehicle_id: str | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         self.tags = normalize_tags(self.tags)
+        if self.vehicle_id is not None and (
+            not isinstance(self.vehicle_id, str) or not self.vehicle_id
+        ):
+            raise ValueError("scene vehicle_id must be a nonempty string")
 
 
 @dataclass(slots=True)

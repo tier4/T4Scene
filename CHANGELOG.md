@@ -11,6 +11,11 @@ compatibility.
   `existence_probabilities` (optional float64 `[N]` in [0, 1]), so a tracker's or
   an auto-labeler's confidence travels with its boxes. Existing Scenes remain
   readable. See [Object confidence](t4scene/proto/README.md#object-confidence).
+- A Scene can state who made its annotations (`AnnotationSequence.source`:
+  human, online perception output, or an offline auto-labeler), each object's
+  source class name (`class_names`, beside the public `labels`), and the vehicle
+  that recorded it (`SceneMetadata.vehicle_id`). See
+  [Annotation source and classes](t4scene/proto/README.md#annotation-source-and-classes).
 
 ## 0.1.0 - 2026-12-02
 

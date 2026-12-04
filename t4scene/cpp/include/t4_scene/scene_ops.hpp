@@ -164,6 +164,13 @@ Group cut_columns(const Group &value, std::size_t first, std::size_t count) {
     out.track_ids.emplace(value.track_ids->begin() + first,
                           value.track_ids->begin() + first + count);
   }
+  if (value.class_names) {
+    require(first <= value.class_names->size() &&
+                count <= value.class_names->size() - first,
+            "class name slice out of bounds");
+    out.class_names.emplace(value.class_names->begin() + first,
+                            value.class_names->begin() + first + count);
+  }
   if constexpr (std::is_same_v<Group, PolygonAnnotations>) {
     out.heights = cut(value.heights, first, count);
     out.footprint_available = cut(value.footprint_available, first, count);
@@ -218,6 +225,12 @@ template <typename Group> void check_objects(const Group &group) {
   }
   if (group.track_ids)
     require(group.track_ids->size() == n, "track ID count mismatch");
+  if (group.class_names) {
+    require(group.class_names->size() == n, "class name count mismatch");
+    for (const auto &name : *group.class_names)
+      require(!name || !name->empty(),
+              "class names must be nonempty when known");
+  }
 }
 using Vertex = std::array<long double, 2>;
 inline long double cross(const Vertex &a, const Vertex &b, const Vertex &c) {
@@ -564,6 +577,9 @@ inline void T4Scene::validate() const {
     check_column(s.timestamps_ns, count);
     require(!s.values.timestamp_ns,
             "packed annotations cannot have a batch timestamp");
+    require(s.source >= AnnotationSource::Unspecified &&
+                s.source <= AnnotationSource::AutoLabel,
+            "unknown annotation source");
     check_annotations(s.values);
     check_group(s.values.boxes, s.box_offsets, s.available);
     check_group(s.values.cylinders, s.cylinder_offsets, s.available);
@@ -691,6 +707,7 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
       s.cylinder_offsets = rebase(*annotations->cylinder_offsets, start, count);
     if (annotations->polygon_offsets)
       s.polygon_offsets = rebase(*annotations->polygon_offsets, start, count);
+    s.source = annotations->source;
   }
   if (traffic_lights) {
     auto &s = out.traffic_lights.emplace();

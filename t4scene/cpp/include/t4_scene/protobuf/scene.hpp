@@ -178,6 +178,9 @@ inline void write(const ::t4scene::SceneMetadata &in,
   if (in.recording_id) {
     out.set_recording_id(*in.recording_id);
   }
+  if (in.vehicle_id) {
+    out.set_vehicle_id(*in.vehicle_id);
+  }
   for (const auto &item : scene_detail::normalized_tags(in.tags))
     out.add_tags(item);
 }
@@ -186,6 +189,9 @@ inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   out.scene_id = in.scene_id();
   if (in.has_recording_id()) {
     out.recording_id = in.recording_id();
+  }
+  if (in.has_vehicle_id()) {
+    out.vehicle_id = in.vehicle_id();
   }
   for (const auto &item : in.tags())
     out.tags.push_back(item);
@@ -369,6 +375,9 @@ inline void write(const ::t4scene::BoxAnnotations &in,
   if (in.existence_probabilities) {
     write(*in.existence_probabilities, *out.mutable_existence_probabilities());
   }
+  if (in.class_names) {
+    write(*in.class_names, *out.mutable_class_names());
+  }
 }
 inline ::t4scene::BoxAnnotations read(const wire::BoxAnnotations &in) {
   ::t4scene::BoxAnnotations out;
@@ -402,6 +411,9 @@ inline ::t4scene::BoxAnnotations read(const wire::BoxAnnotations &in) {
   if (in.has_existence_probabilities()) {
     out.existence_probabilities =
         read_array<double>(in.existence_probabilities());
+  }
+  if (in.has_class_names()) {
+    out.class_names = read(in.class_names());
   }
   return out;
 }
@@ -438,6 +450,9 @@ inline void write(const ::t4scene::CylinderAnnotations &in,
   if (in.existence_probabilities) {
     write(*in.existence_probabilities, *out.mutable_existence_probabilities());
   }
+  if (in.class_names) {
+    write(*in.class_names, *out.mutable_class_names());
+  }
 }
 inline ::t4scene::CylinderAnnotations
 read(const wire::CylinderAnnotations &in) {
@@ -472,6 +487,9 @@ read(const wire::CylinderAnnotations &in) {
   if (in.has_existence_probabilities()) {
     out.existence_probabilities =
         read_array<double>(in.existence_probabilities());
+  }
+  if (in.has_class_names()) {
+    out.class_names = read(in.class_names());
   }
   return out;
 }
@@ -517,6 +535,9 @@ inline void write(const ::t4scene::PolygonAnnotations &in,
   if (in.existence_probabilities) {
     write(*in.existence_probabilities, *out.mutable_existence_probabilities());
   }
+  if (in.class_names) {
+    write(*in.class_names, *out.mutable_class_names());
+  }
 }
 inline ::t4scene::PolygonAnnotations read(const wire::PolygonAnnotations &in) {
   ::t4scene::PolygonAnnotations out;
@@ -559,6 +580,9 @@ inline ::t4scene::PolygonAnnotations read(const wire::PolygonAnnotations &in) {
   if (in.has_existence_probabilities()) {
     out.existence_probabilities =
         read_array<double>(in.existence_probabilities());
+  }
+  if (in.has_class_names()) {
+    out.class_names = read(in.class_names());
   }
   return out;
 }
@@ -610,6 +634,7 @@ inline void write(const ::t4scene::AnnotationSequence &in,
   if (in.timestamps_ns) {
     write(*in.timestamps_ns, *out.mutable_timestamps_ns());
   }
+  out.set_source(static_cast<wire::AnnotationSequence::Source>(in.source));
 }
 inline ::t4scene::AnnotationSequence read(const wire::AnnotationSequence &in) {
   ::t4scene::AnnotationSequence out;
@@ -629,6 +654,9 @@ inline ::t4scene::AnnotationSequence read(const wire::AnnotationSequence &in) {
   if (in.has_timestamps_ns()) {
     out.timestamps_ns = read_array<int64_t>(in.timestamps_ns());
   }
+  require(wire::AnnotationSequence::Source_IsValid(in.source()),
+          "unknown annotation source");
+  out.source = static_cast<::t4scene::AnnotationSource>(in.source());
   return out;
 }
 inline void write(const ::t4scene::MapData &in, wire::MapReference &out,

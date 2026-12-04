@@ -22,6 +22,9 @@ using Matrix3x3 = std::array<double, 9>;
 using Pose2D = std::array<double, 3>; // x and y in metres, yaw in radians.
 using Transform3D = std::array<double, 16>;
 enum class MapScope { Unspecified, Full, Local };
+// Who made a Scene's annotations: people; the vehicle's own perception output,
+// recorded while driving (causal); or an offline auto-labeling model.
+enum class AnnotationSource { Unspecified, Human, Online, AutoLabel };
 using ModelDataValue = std::variant<NumericArray, std::string>;
 using ModelData = std::unordered_map<std::string, ModelDataValue>;
 using SliceModelData = std::function<std::optional<ModelData>(
@@ -38,6 +41,9 @@ struct SceneMetadata {
   std::string scene_id{};
   std::optional<std::string> recording_id{};
   std::vector<std::string> tags{};
+  // Nonempty when set: the vehicle that recorded the Scene, as its source names
+  // it.
+  std::optional<std::string> vehicle_id{};
 };
 
 struct EgoShape {
@@ -105,6 +111,9 @@ struct BoxAnnotations {
   // float64 [N] in [0,1]; masked: unknown. The producer's probability that the
   // object exists; absent: the producer stated none.
   std::optional<Array<double>> existence_probabilities{};
+  // [N]: the source's own class name for each object, verbatim; nullopt row:
+  // unknown.
+  std::optional<std::vector<std::optional<std::string>>> class_names{};
 };
 
 struct CylinderAnnotations {
@@ -130,6 +139,9 @@ struct CylinderAnnotations {
   // float64 [N] in [0,1]; masked: unknown. The producer's probability that the
   // object exists; absent: the producer stated none.
   std::optional<Array<double>> existence_probabilities{};
+  // [N]: the source's own class name for each object, verbatim; nullopt row:
+  // unknown.
+  std::optional<std::vector<std::optional<std::string>>> class_names{};
 };
 
 struct PolygonAnnotations {
@@ -162,6 +174,9 @@ struct PolygonAnnotations {
   // float64 [N] in [0,1]; masked: unknown. The producer's probability that the
   // object exists; absent: the producer stated none.
   std::optional<Array<double>> existence_probabilities{};
+  // [N]: the source's own class name for each object, verbatim; nullopt row:
+  // unknown.
+  std::optional<std::vector<std::optional<std::string>>> class_names{};
 };
 
 struct Annotations {
@@ -183,6 +198,8 @@ struct AnnotationSequence {
   std::optional<Array<int64_t>> cylinder_offsets{};
   // int64 [T+1], time-to-object boundaries, not vertex boundaries.
   std::optional<Array<int64_t>> polygon_offsets{};
+  // Who made the annotations; Unspecified: not stated.
+  AnnotationSource source = AnnotationSource::Unspecified;
   // int64 [T], batch times; mask unknown times.
   std::optional<Array<int64_t>> timestamps_ns{};
 };

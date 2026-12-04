@@ -73,6 +73,10 @@ def rich_scene(packed_scene):
     boxes.existence_probabilities = np.full(len(boxes), 0.7)
     polygons = scene.annotations.values.polygons
     polygons.label_probabilities = np.ones(len(polygons))
+    # Who annotated, each object's source class (one unknown), and the recording vehicle.
+    boxes.class_names = tuple(None if i == 2 else f"class-{i}" for i in range(len(boxes)))
+    scene.annotations.source = "online"
+    scene.scene_metadata.vehicle_id = "vehicle-7"
     scene.map = MapReference(
         sha256="a" * 64,
         map_id="",
