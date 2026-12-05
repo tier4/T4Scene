@@ -64,6 +64,8 @@ def to_proto(
     metadata.tags.extend(normalize_tags(scene.scene_metadata.tags))
     if scene.scene_metadata.recording_id is not None:
         metadata.recording_id = scene.scene_metadata.recording_id
+    if scene.scene_metadata.vehicle_id is not None:
+        metadata.vehicle_id = scene.scene_metadata.vehicle_id
     write_block(scene, result, exclude=excluded)
     if scene.ego is not None:
         write_block(scene.ego, result.ego)
@@ -214,6 +216,7 @@ def from_proto(
             scene_id=metadata.scene_id,
             recording_id=metadata.recording_id if metadata.HasField("recording_id") else None,
             tags=tuple(metadata.tags),
+            vehicle_id=metadata.vehicle_id if metadata.HasField("vehicle_id") else None,
         ),
         current_index=message.current_index if current_index is None else current_index,
         model_data=model_data_from_proto(message.model_data)

@@ -80,6 +80,38 @@ Both groups use a float64 `dimensions[N,3]` column for width, length and
 height in object axes, in metres. Cylinders preserve both reported horizontal
 extents, which can differ.
 
+## Object confidence
+
+Annotations are often a tracker's or an auto-labeler's output rather than human
+labels. Every group can carry how sure its producer is of each object, as two
+optional float64 `[N]` columns in [0, 1]:
+
+- `label_probabilities`: the probability that `labels[i]` is the object's class
+  (a tracker's classification probability, an auto-labeler's score);
+- `existence_probabilities`: the probability that the object exists.
+
+A masked value is unknown. An absent column means the producer stated none, as
+for human labels. Both columns follow selection and slicing with their objects.
+
+## Annotation source and classes
+
+`AnnotationSequence.source` states who made a Scene's annotations:
+
+- `HUMAN`: people annotated them;
+- `ONLINE`: the vehicle's own perception output, recorded while driving;
+- `AUTO_LABEL`: an offline auto-labeling model's output.
+
+The kinds differ in what they may use. Online output is causal, made without
+later observations, while an auto-labeler sees the whole recording.
+`SOURCE_UNSPECIFIED` means the source is not stated.
+
+`labels` holds a public `ObjectCategory`. A source's own class is often finer,
+for example `construction_vehicle`, so each group can also carry `class_names`:
+the source's class name for each object, verbatim. A missing row is unknown.
+
+`SceneMetadata.vehicle_id` optionally names the vehicle that recorded the Scene,
+as its source names it. It is the vehicle key that tag sets use.
+
 ## Canonical ego motion
 
 `poses_3d`, `velocities_3d`, `accelerations_3d` and `angular_velocities_3d`
