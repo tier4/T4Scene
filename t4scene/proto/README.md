@@ -158,6 +158,14 @@ A component time identifies the time represented by its value. It can differ
 from the Scene reference time. Selection or a coordinate transform alone does
 not change it. Masked component times mean unknown; zero is valid.
 
+A producer leaves a component time unknown when the source cannot vouch for it,
+rather than writing a value it knows to be wrong. For example, a camera's
+`timestamp_ns` is absent when the recording gives several different images of
+that camera the same time: the image is still that row's image, but its time is
+not known. A consumer that needs an image's time (to project points or objects
+into it, to compensate motion, or to join other data by time) skips that use for
+the image. It does not substitute the Scene reference time.
+
 Numeric arrays carry dtype, shape and C-order little-endian bytes. Field
 comments specify required dtypes/shapes. Codecs reject lossy casts, malformed
 byte lengths, invalid Boolean bytes and masked structural values. Fixed-size
