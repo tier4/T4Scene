@@ -59,29 +59,61 @@ uint64_t distance(int64_t a, int64_t b) {
 // visible to a later decision even when the earlier decision used its
 // predecessor.
 template <class T> using View = std::vector<const Sample<T> *>;
+using TimeSpan = std::pair<int64_t, int64_t>;
+
 template <class T>
 View<T> eligible(const Samples<T> &rows, bool monotonic, Visibility visibility,
                  int64_t anchor, std::optional<int64_t> received_through,
-                 bool one_per_stamp = true) {
+                 bool one_per_stamp = true, bool sorted = false,
+                 std::optional<TimeSpan> span = {}) {
+  const auto visible = [&](const auto &row) {
+    return (!received_through || row.received <= *received_through) &&
+           (visibility == Visibility::All ||
+            (row.measured <= anchor &&
+             (visibility != Visibility::AtAnchor || row.received <= anchor)));
+  };
+  const auto before = [](const auto &row, int64_t t) { return row.measured < t; };
+  const auto after = [](int64_t t, const auto &row) { return t < row.measured; };
+  const auto stop = sorted && visibility != Visibility::All
+                        ? std::upper_bound(rows.begin(), rows.end(), anchor, after)
+                        : rows.end();
+  auto first = rows.begin(), last = stop;
+  if (sorted && span) {
+    first = std::lower_bound(first, last, span->first, before);
+    last = std::upper_bound(first, last, span->second, after);
+    // Keep both interpolation endpoints, even if either lies outside the grid.
+    // Include all equally stamped arrivals for the same duplicate resolution.
+    for (auto i = first; i != rows.begin();) {
+      if (visible(*--i)) {
+        first = std::lower_bound(rows.begin(), i, i->measured, before);
+        break;
+      }
+    }
+    for (auto i = last; i != stop; ++i) {
+      if (visible(*i)) {
+        last = std::upper_bound(i, stop, i->measured, after);
+        break;
+      }
+    }
+  }
+
   View<T> selected;
-  selected.reserve(rows.size());
-  for (const auto &r : rows)
-    if ((!received_through || r.received <= *received_through) &&
-        (visibility == Visibility::All ||
-         (r.measured <= anchor &&
-          (visibility != Visibility::AtAnchor || r.received <= anchor))))
-      selected.push_back(&r);
+  selected.reserve(static_cast<size_t>(last - first));
+  for (auto i = first; i != last; ++i)
+    if (visible(*i))
+      selected.push_back(&*i);
   if (!monotonic) {
-    std::stable_sort(selected.begin(), selected.end(),
-                     [](const auto &a, const auto &b) {
-                       return std::tie(a->measured, a->received) <
-                              std::tie(b->measured, b->received);
-                     });
+    const auto earlier = [](const auto *a, const auto *b) {
+      return std::tie(a->measured, a->received) <
+             std::tie(b->measured, b->received);
+    };
+    if (!sorted)
+      std::stable_sort(selected.begin(), selected.end(), earlier);
     if (!one_per_stamp)
       return selected;
     // Keep the last eligible arrival at each duplicate stamp.
     auto end = std::unique(selected.rbegin(), selected.rend(),
-                           [](const auto &a, const auto &b) {
+                           [](const auto *a, const auto *b) {
                              return a->measured == b->measured;
                            });
     selected.erase(selected.begin(), end.base());
@@ -93,6 +125,17 @@ int64_t latest_tolerated_stamp(int64_t time, const Rule &rule) {
       std::min(rule.tolerance_ns, rule.limit_ns.value_or(rule.tolerance_ns));
   return std::min(time, std::numeric_limits<int64_t>::max() - tolerance) +
          tolerance;
+}
+TimeSpan support_span(int64_t first, int64_t last, const Rule &rule) {
+  if (rule.method == Method::Previous || rule.method == Method::PreviousPerGroup)
+    last = latest_tolerated_stamp(last, rule);
+  if (rule.method == Method::PreviousPerGroup) {
+    const auto earliest = std::numeric_limits<int64_t>::min();
+    first = rule.limit_ns
+                ? std::max(first, earliest + *rule.limit_ns) - *rule.limit_ns
+                : earliest;
+  }
+  return {first, last};
 }
 template <class T>
 std::optional<Sample<T>> select(const View<T> &rows, int64_t time,
@@ -263,20 +306,39 @@ Accel read_acceleration(const geometry_msgs::msg::AccelWithCovarianceStamped &m,
     throw std::invalid_argument("invalid acceleration");
   return a;
 }
+template <class MotionAt>
 Samples<Vec> rotate_accelerations(const View<Accel> &input,
-                                  const View<Motion> &motion,
-                                  const Rule &rule) {
+                                  const MotionAt &motion_at, int64_t first,
+                                  int64_t last) {
+  const auto begin = std::lower_bound(
+      input.begin(), input.end(), first,
+      [](const auto *sample, int64_t t) { return sample->measured < t; });
+  const auto end = std::upper_bound(
+      begin, input.end(), last,
+      [](int64_t t, const auto *sample) { return t < sample->measured; });
   Samples<Vec> output;
-  for (const auto *s : input) {
-    Vec value = s->value.vector;
-    if (s->value.body) {
-      auto odom = select(motion, s->measured, rule);
+  output.reserve(static_cast<size_t>(end - begin) + 2);
+  const auto append = [&](const Sample<Accel> &sample) {
+    Vec value = sample.value.vector;
+    if (sample.value.body) {
+      auto odom = motion_at(sample.measured);
       if (!odom)
-        continue;
+        return false;
       value = odom->value.rotation * value;
     }
-    output.push_back({s->measured, s->received, value});
-  }
+    output.push_back({sample.measured, sample.received, value});
+    return true;
+  };
+  // Selection can distinguish a missing interpolation endpoint from a distant
+  // one. Keep the nearest usable sample on either side of the requested grid.
+  for (auto it = begin; it != input.begin();)
+    if (append(**--it))
+      break;
+  for (auto it = begin; it != end; ++it)
+    append(**it);
+  for (auto it = end; it != input.end(); ++it)
+    if (append(**it))
+      break;
   return output;
 }
 struct ReceiptCutoffs {
@@ -293,23 +355,31 @@ std::vector<const Msg *>
 select_rows(const T4Scene &scene,
             const Samples<std::shared_ptr<const Msg>> &rows, const Input &input,
             const Config &config, int64_t anchor, const ReceiptCutoffs &cutoffs,
-            bool measurement_order = true) {
+            bool measurement_order = true, bool sorted = false) {
   // Receipt-ordered route samples use their receipt time as the selection key.
   const bool by_receipt = input.rule.method == Method::LatestReceived;
   const auto visibility = by_receipt ? Visibility::All : config.visibility;
   const bool monotonic = measurement_order && !by_receipt && config.monotonic;
   const bool split =
       cutoffs.separate_future(visibility, scene.current_index, scene.size());
-  const auto past =
-      eligible(rows, monotonic, visibility, anchor, cutoffs.inputs);
-  const auto future =
-      split ? eligible(rows, monotonic, Visibility::All, anchor, cutoffs.future)
-            : View<std::shared_ptr<const Msg>>{};
   const auto rule = by_receipt ? Rule{Method::Previous, {}, {}} : input.rule;
   std::optional<int64_t> current_receipt_cutoff;
   if (by_receipt && config.window &&
       config.visibility == Visibility::DecisionSnapshot)
     current_receipt_cutoff = cutoffs.inputs;
+  const auto first = scene.timestamps_ns.at(0);
+  const auto last = scene.timestamps_ns.at(scene.size() - 1);
+  const auto input_end = split ? anchor : last;
+  const auto past = eligible(
+      rows, monotonic, visibility, anchor, cutoffs.inputs, true, sorted,
+      support_span(std::min(first, current_receipt_cutoff.value_or(first)),
+                   std::max(input_end, current_receipt_cutoff.value_or(input_end)),
+                   rule));
+  const auto future =
+      split ? eligible(rows, monotonic, Visibility::All, anchor, cutoffs.future,
+                       true, sorted,
+                       support_span(scene.timestamps_ns.at(scene.current_index + 1), last, rule))
+            : View<std::shared_ptr<const Msg>>{};
   std::vector<const Msg *> selected;
   selected.reserve(scene.size());
   for (size_t i = 0; i < scene.size(); ++i) {
@@ -326,9 +396,10 @@ template <class Msg>
 const Msg *
 pack_selected(T4Scene &scene, const Samples<std::shared_ptr<const Msg>> &rows,
               const Input &input, const Config &config, int64_t anchor,
-              const ReceiptCutoffs &cutoffs, bool measurement_order = true) {
+              const ReceiptCutoffs &cutoffs, bool measurement_order = true,
+              bool sorted = false) {
   const auto selected = select_rows(scene, rows, input, config, anchor, cutoffs,
-                                    measurement_order);
+                                    measurement_order, sorted);
   pack(scene, selected);
   return selected.at(scene.current_index);
 }
@@ -340,18 +411,23 @@ using Lights = autoware_perception_msgs::msg::TrafficLightGroupArray;
 void pack_lights(T4Scene &scene,
                  const Samples<std::shared_ptr<const Lights>> &rows,
                  const Input &input, const Config &config, int64_t anchor,
-                 const ReceiptCutoffs &cutoffs) {
+                 const ReceiptCutoffs &cutoffs, bool sorted) {
   if (input.rule.method != Method::PreviousPerGroup) {
-    pack_selected(scene, rows, input, config, anchor, cutoffs, false);
+    pack_selected(scene, rows, input, config, anchor, cutoffs, false, sorted);
     return;
   }
-  const auto past =
-      eligible(rows, false, config.visibility, anchor, cutoffs.inputs, false);
   const bool split = cutoffs.separate_future(config.visibility,
                                              scene.current_index, scene.size());
-  const auto future = split ? eligible(rows, false, Visibility::All, anchor,
-                                       cutoffs.future, false)
-                            : View<std::shared_ptr<const Lights>>{};
+  const auto last = scene.timestamps_ns.at(scene.size() - 1);
+  const auto past = eligible(
+      rows, false, config.visibility, anchor, cutoffs.inputs, false, sorted,
+      support_span(scene.timestamps_ns.at(0), split ? anchor : last, input.rule));
+  const auto future =
+      split ? eligible(rows, false, Visibility::All, anchor, cutoffs.future,
+                       false, sorted,
+                       support_span(scene.timestamps_ns.at(scene.current_index + 1),
+                                    last, input.rule))
+            : View<std::shared_ptr<const Lights>>{};
   std::vector<std::vector<const Lights *>> selected(scene.size());
   for (size_t i = 0; i < scene.size(); ++i) {
     const auto &view = split && i > scene.current_index ? future : past;
@@ -386,6 +462,7 @@ struct SceneBuilder::Impl {
       traffic_lights;
   Samples<std::shared_ptr<const RouteObservation>> route;
   Samples<Accel> acceleration;
+  bool recording_sorted = false;
   std::optional<int64_t> discarded_before;
   std::optional<std::chrono::steady_clock::time_point> last_odometry_warning;
 
@@ -418,6 +495,7 @@ struct SceneBuilder::Impl {
                                   measured <= rows.back().measured;
       if (!before_cutoff && !non_increasing) {
         rows.push_back({measured, received, std::move(value)});
+        recording_sorted = false;
         return true;
       }
       if (config.monotonic && topic == config.odometry.topic) {
@@ -486,20 +564,33 @@ struct SceneBuilder::Impl {
     const auto n = grid.count;
     const auto anchor = grid_time(grid.first, grid.current, grid.step);
     const auto visibility = config.visibility;
-    const auto past_motion =
-        eligible(motion, config.monotonic, visibility, anchor, cutoffs.inputs);
-    const auto past_steer = eligible(steering, config.monotonic, visibility,
-                                     anchor, cutoffs.inputs);
     const bool separate_future =
         cutoffs.separate_future(visibility, grid.current, n);
+    const auto last = grid_time(grid.first, n - 1, grid.step);
+    const auto past_end = separate_future ? anchor : last;
+    const auto future_first =
+        separate_future ? grid_time(grid.first, grid.current + 1, grid.step) : last;
+    const auto past_motion = eligible(
+        motion, config.monotonic, visibility, anchor, cutoffs.inputs, true,
+        recording_sorted, support_span(grid.first, past_end, config.odometry.rule));
     const auto future_motion =
-        separate_future ? eligible(motion, config.monotonic, Visibility::All,
-                                   anchor, cutoffs.future)
-                        : View<Motion>{};
+        separate_future
+            ? eligible(motion, config.monotonic, Visibility::All, anchor,
+                       cutoffs.future, true, recording_sorted,
+                       support_span(future_first, last, config.odometry.rule))
+            : View<Motion>{};
+    const auto past_steer =
+        config.steering
+            ? eligible(steering, config.monotonic, visibility, anchor,
+                       cutoffs.inputs, true, recording_sorted,
+                       support_span(grid.first, past_end, config.steering->rule))
+            : View<double>{};
     const auto future_steer =
-        separate_future ? eligible(steering, config.monotonic, Visibility::All,
-                                   anchor, cutoffs.future)
-                        : View<double>{};
+        config.steering && separate_future
+            ? eligible(steering, config.monotonic, Visibility::All, anchor,
+                       cutoffs.future, true, recording_sorted,
+                       support_span(future_first, last, config.steering->rule))
+            : View<double>{};
     scene.current_index = grid.current;
     scene.timestamps_ns = Array<int64_t>({n});
     auto &ego = scene.ego.emplace();
@@ -557,37 +648,53 @@ struct SceneBuilder::Impl {
     }
     if (auto it = config.additional.find("indicator");
         it != config.additional.end())
-      pack_selected(scene, indicator, it->second, config, anchor, cutoffs);
+      pack_selected(scene, indicator, it->second, config, anchor, cutoffs,
+                    true, recording_sorted);
     if (auto it = config.additional.find("annotations");
         it != config.additional.end() &&
         (include_annotations || outputs)) {
       const auto tracks =
-          select_rows(scene, annotations, it->second, config, anchor, cutoffs);
+          select_rows(scene, annotations, it->second, config, anchor, cutoffs, true, recording_sorted);
       pack_tracks(scene, tracks, include_annotations, config.window,
                   outputs ? &batch : nullptr);
     }
     if (auto it = config.additional.find("traffic_lights");
         it != config.additional.end())
-      pack_lights(scene, traffic_lights, it->second, config, anchor, cutoffs);
+      pack_lights(scene, traffic_lights, it->second, config, anchor, cutoffs,
+                  recording_sorted);
     if (auto it = config.additional.find("route");
         it != config.additional.end()) {
       const auto *selected =
-          pack_selected(scene, route, it->second, config, anchor, cutoffs);
+          pack_selected(scene, route, it->second, config, anchor, cutoffs,
+                        true, recording_sorted);
       if (active_route && selected)
         *active_route = selected->source;
     }
     if (auto it = config.additional.find("acceleration");
         it != config.additional.end()) {
       auto aligned = [&](Visibility visibility, const View<Motion> &odometry,
-                         std::optional<int64_t> through) {
+                         std::optional<int64_t> through, int64_t first,
+                         int64_t last) {
         auto samples = eligible(acceleration, config.monotonic, visibility,
-                                anchor, through);
-        return rotate_accelerations(samples, odometry, config.odometry.rule);
+                                anchor, through, true, recording_sorted);
+        const auto motion_at = [&](int64_t time) {
+          if (!recording_sorted)
+            return select(odometry, time, config.odometry.rule);
+          // Body-acceleration selection can need an odometry endpoint outside
+          // the Scene grid. Look it up against the same receipt cutoff.
+          const auto support = eligible(
+              motion, config.monotonic, visibility, anchor, through, true,
+              true, support_span(time, time, config.odometry.rule));
+          return select(support, time, config.odometry.rule);
+        };
+        const auto span = support_span(first, last, it->second.rule);
+        return rotate_accelerations(samples, motion_at, span.first, span.second);
       };
-      auto past = aligned(visibility, past_motion, cutoffs.inputs);
-      auto future = separate_future ? aligned(Visibility::All, future_motion,
-                                              cutoffs.future)
-                                    : Samples<Vec>{};
+      auto past = aligned(visibility, past_motion, cutoffs.inputs, grid.first, past_end);
+      auto future =
+          separate_future ? aligned(Visibility::All, future_motion, cutoffs.future,
+                                    future_first, last)
+                          : Samples<Vec>{};
       auto past_view = eligible(past, true, Visibility::All, anchor, {});
       auto future_view = eligible(future, true, Visibility::All, anchor, {});
       auto &acc = ego.accelerations_3d.emplace(std::vector<uint64_t>{n, 3});
@@ -633,6 +740,24 @@ std::unique_ptr<SceneBuilder> SceneBuilder::from_yaml(const std::string &yaml,
       std::make_unique<Impl>(parse_config(yaml), std::move(expansion))));
 }
 SceneBuilder::~SceneBuilder() = default;
+
+void SceneBuilder::prepare_recording() {
+  const auto sort = [](auto &rows) {
+    const auto earlier = [](const auto &a, const auto &b) {
+      return std::tie(a.measured, a.received) < std::tie(b.measured, b.received);
+    };
+    if (!std::is_sorted(rows.begin(), rows.end(), earlier))
+      std::stable_sort(rows.begin(), rows.end(), earlier);
+  };
+  sort(impl_->motion);
+  sort(impl_->steering);
+  sort(impl_->indicator);
+  sort(impl_->annotations);
+  sort(impl_->traffic_lights);
+  sort(impl_->route);
+  sort(impl_->acceleration);
+  impl_->recording_sorted = true;
+}
 bool SceneBuilder::ingest(const nav_msgs::msg::Odometry &msg,
                           int64_t received) {
   return impl_->admit(impl_->motion, impl_->config.odometry.topic, received,
@@ -863,6 +988,12 @@ WindowWithRoute SceneBuilder::build_recorded_window_with_route_impl(
           [](const auto &row, int64_t t) { return row.measured < t; });
       if (sample != motion.end() && sample->measured == anchor)
         received_through = sample->received;
+    } else if (impl_->recording_sorted) {
+      const auto end = std::upper_bound(
+          motion.begin(), motion.end(), anchor,
+          [](int64_t t, const auto &row) { return t < row.measured; });
+      if (end != motion.begin() && std::prev(end)->measured == anchor)
+        received_through = std::prev(end)->received;
     } else {
       for (const auto &sample : motion)
         if (sample.measured == anchor &&
@@ -1019,6 +1150,7 @@ void SceneBuilder::discard_before(int64_t cutoff) {
   if (impl_->discarded_before && cutoff <= *impl_->discarded_before)
     return;
   impl_->discarded_before = cutoff;
+  impl_->recording_sorted = false;
   auto drop = [&](auto &rows) {
     rows.erase(
         std::remove_if(rows.begin(), rows.end(),

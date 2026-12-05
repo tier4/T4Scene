@@ -170,6 +170,7 @@ std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
     auto message = reader.read_next();
     readers.at(message->topic_name)(*builder, *message);
   }
+  builder->prepare_recording();
   return builder;
 }
 } // namespace t4scene::ros2::generation

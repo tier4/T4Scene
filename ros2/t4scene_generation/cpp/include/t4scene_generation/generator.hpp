@@ -189,6 +189,10 @@ private:
                            std::optional<int64_t> end,
                            bool include_annotations,
                            PerceptionOutputs *outputs) const;
+  friend std::unique_ptr<SceneBuilder>
+  open_bag(const std::filesystem::path &, const std::filesystem::path &,
+           BoxExpansion);
+  void prepare_recording();
   struct Impl;
   explicit SceneBuilder(std::unique_ptr<Impl> impl);
   std::unique_ptr<Impl> impl_;
