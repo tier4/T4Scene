@@ -385,3 +385,25 @@ message EgoPlans {
   repeated EgoPlan plans = 1; // (scene_id, timestamp_ns) pairs are unique.
   PlanSource source = 2; // Optional: what made the plans.
 }
+// Time-ranged labels of a drive, kept and exchanged apart from Scenes, so a label
+// update never rewrites a Scene. A reader projects the intervals that meet a Scene
+// onto its SceneMetadata.tags.
+message Tag {
+  string key = 1; // Nonempty, no ':', no surrounding spaces.
+  string value = 2; // Nonempty, no surrounding spaces; its vocabulary is the source's.
+}
+// [start_ns, end_ns) on the recording clock, as Scene timestamps; end_ns == start_ns
+// is one instant.
+message TagInterval {
+  int64 start_ns = 1;
+  int64 end_ns = 2; // >= start_ns.
+  optional int64 key_ns = 3; // The moment that defines the interval, within it.
+  repeated Tag tags = 4; // Nonempty; a (key, value) pair at most once.
+}
+message TagSet {
+  string source = 1; // Nonempty: the labelling tool or process.
+  string taxonomy_version = 2; // Nonempty: the vocabulary of the values.
+  optional string producer = 3; // The tool version that wrote the set.
+  string vehicle_id = 4; // Nonempty: the drive whose clock the times use.
+  repeated TagInterval intervals = 5;
+}
