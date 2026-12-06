@@ -126,6 +126,7 @@ Both sets accept `ego`, `annotations`, `map`, `route`, `traffic_lights`, `camera
 `lidar`, `goal`, `start` and `model_data`. Required fields take precedence on
 overlap. `route` checks `scene.routes`. `goal` checks `scene.goal_poses_3d` and
 `start` checks `scene.start_poses_3d`.
+`t4scene.requirements.FIELD_MEMBERS` is that table: each field name and the `T4Scene` member that holds it.
 The frame minima default to zero and exclude the current row.
 Missing required blocks or insufficient rows raise `ValueError`.
 A present block can contain masked values or empty observations. Consumers
