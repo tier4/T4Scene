@@ -198,11 +198,11 @@ def _rebuild(native):
 def load_autoware_osm(payload: bytes, projector_info=None):
     """Load an original Autoware Lanelet2 map; return ``(map, has_elevation)``.
 
-    Coordinates follow Autoware's loader. A node's ``local_x``/``local_y`` tags
-    override its projected position, and ``ele`` is the height. Other nodes are
-    projected from ``lat``/``lon`` by ``projector_type`` of ``projector_info``
-    (MGRS, TransverseMercator, UTM, LocalCartesian). Without a projector or
-    with ``Local``, every node needs local tags.
+    Coordinates follow Autoware's map loader. With the ``Local`` projector, or
+    without projector information, each node's ``local_x``/``local_y`` tags are
+    its position. With MGRS, TransverseMercator, UTM or LocalCartesian the node
+    is projected from ``lat``/``lon`` and the local tags are ignored. ``ele`` is
+    the height.
     """
     import lanelet2
 
@@ -239,10 +239,10 @@ def load_autoware_osm(payload: bytes, projector_info=None):
     for node in root.findall("node"):
         values = tags[int(node.attrib["id"])]
         z = float(values.get("ele", 0))
-        if "local_x" in values and "local_y" in values:
+        if projector is None:
+            if "local_x" not in values or "local_y" not in values:
+                raise ValueError("A local map needs local_x/local_y on every OSM node")
             xy = float(values["local_x"]), float(values["local_y"])
-        elif projector is None:
-            raise ValueError("Without a projector every OSM node needs local_x/local_y")
         else:
             latitude, longitude = float(node.attrib["lat"]), float(node.attrib["lon"])
             if kind == "MGRS" and not (-80 <= latitude < 84 and -180 <= longitude <= 180):

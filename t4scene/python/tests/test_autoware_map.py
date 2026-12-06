@@ -69,6 +69,8 @@ def test_local_tags_without_projector_info():
 def test_missing_local_tags_without_projector_info_is_rejected():
     with pytest.raises(ValueError, match="local_x/local_y"):
         load_autoware_map(_osm(local={1, 2}))
+    with pytest.raises(ValueError, match="local_x/local_y"):
+        load_autoware_map(_osm(), {"projector_type": "Local"})
     with pytest.raises(ValueError, match="Unsupported"):
         load_autoware_map(_osm(), {"projector_type": "Nope"})
     with pytest.raises(ValueError, match="map_origin"):
@@ -87,11 +89,15 @@ def test_mgrs_uses_utm_coordinates_within_the_grid_cell():
     assert abs(_points(data)[2][0] - _points(data)[1][0] - 10) < 1e-3
 
 
-def test_local_tags_override_projection_per_node():
-    data = load_autoware_map(_osm(local={1}), {"projector_type": "MGRS"})
-    points = _points(data)
-    assert points[1][:2] == (1000.0, 2001.0)
-    assert points[2][0] < 100_000
+def test_projected_maps_ignore_local_tags():
+    for kind in ("MGRS", "Local"):
+        info = {"projector_type": kind}
+        if kind == "Local":
+            assert _points(load_autoware_map(_osm(local=True), info))[1][:2] == (1000.0, 2001.0)
+            continue
+        points = _points(load_autoware_map(_osm(local=True), info))
+        assert points == _points(load_autoware_map(_osm(), info))
+        assert points[2][0] < 100_000
 
 
 def test_transverse_mercator_about_the_map_origin():

@@ -26,8 +26,9 @@ def load_autoware_map(osm, projector_info=None) -> MapData:
     from ``map_projector_info.yaml``, with ``projector_type`` MGRS,
     TransverseMercator, UTM, LocalCartesian or Local and, where needed,
     ``map_origin`` with ``latitude``, ``longitude`` and optional ``altitude``.
-    Node ``local_x``/``local_y`` tags override projected coordinates. Without
-    projector information every node needs them. Autoware regulatory elements
+    With ``Local``, or without projector information, node ``local_x`` and
+    ``local_y`` tags give the position; other projectors project ``lat`` and
+    ``lon`` and ignore those tags, as Autoware does. Autoware regulatory elements
     are registered and a custom ``centerline`` is kept as parsed.
 
     The result has ``scope="full"`` and ``has_elevation`` set only if every node has
