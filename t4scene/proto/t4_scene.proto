@@ -78,6 +78,9 @@ message SceneMetadata {
   // Nonempty when set: the vehicle that recorded the Scene, as its source names it.
   optional string vehicle_id = 4;
 }
+// Vehicle dimensions. Offsets are along the vehicle x axis from base_link, the
+// origin of the ego vehicle frame: on the ground plane, longitudinally at the
+// vehicle's reference point (for an Autoware vehicle, below the rear-axle centre).
 message EgoShape {
   optional double length = 1; // metres
   optional double width = 2;

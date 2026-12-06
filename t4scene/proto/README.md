@@ -114,6 +114,15 @@ as its source names it. It is the vehicle key that tag sets use.
 
 ## Canonical ego motion
 
+The ego vehicle frame is `base_link`. Its origin lies on the ground plane, longitudinally at
+the vehicle's reference point (for an Autoware vehicle, below the centre of the rear axle),
+with x forward, y left and z up. Ego poses map this frame into Scene axes, so a pose's height
+is that of the ground under the vehicle, not of an axle or of the body. `EgoShape` offsets are
+distances along x from `base_link`: `base_link_to_front` to the front bumper and
+`base_link_to_rear_axle` to the rear axle (positive when `base_link` is ahead of it; zero for an
+Autoware vehicle). The body box is centred `base_link_to_front - length / 2` ahead of
+`base_link`.
+
 `poses_3d`, `velocities_3d`, `accelerations_3d` and `angular_velocities_3d`
 are the stored pose/motion columns. Spatial vectors use Scene axes. Python
 planar, longitudinal and vehicle-axis properties are derived, not serialized

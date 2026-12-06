@@ -41,7 +41,12 @@ class TurnIndicator(IntEnum):
 
 @dataclass(slots=True)
 class EgoShape:
-    """Available vehicle dimensions in metres; offsets refer to base_link."""
+    """Available vehicle dimensions in metres.
+
+    Offsets are along the vehicle x axis from base_link, the origin of the ego vehicle frame:
+    on the ground plane, longitudinally at the vehicle's reference point (for an Autoware
+    vehicle, below the rear-axle centre).
+    """
 
     length: float | None = None  # Body length, m.
     width: float | None = None  # Body width, m.
