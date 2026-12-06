@@ -31,6 +31,10 @@ compatibility.
   intervals that meet a Scene, or hold its anchor, onto its `key:value` tags, in
   Python (`t4scene.data.tag_set`) and C++ (`<t4_scene/tag_set.hpp>`). Scenes are
   unchanged. See [tag sets](t4scene/proto/README.md#tag-sets).
+- Python's `load_autoware_map(osm, projector_info)` loads an original Autoware
+  Lanelet2 map, projected as Autoware does (MGRS, TransverseMercator, UTM,
+  LocalCartesian, or `local_x`/`local_y` for a local map), into `MapData`. `MapResourceStore.export_map` then produces the
+  `MapResource`. See the [Python map guide](t4scene/python/maps.md#load-an-autoware-lanelet2-map).
 
 ## 0.1.0 - 2026-12-02
 
