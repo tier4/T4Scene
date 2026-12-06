@@ -3,19 +3,44 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from collections import OrderedDict
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary, WeakSet
 
 from t4scene.data.array_ops import contains_tensor, to_numpy
 from t4scene.data.map import MapData, MapReference
-from t4scene.protobuf._lanelet import load_osm, osm_bytes
+from t4scene.protobuf._lanelet import load_autoware_osm, load_osm, osm_bytes
 
 from ._generated import t4_scene_pb2 as pb
 from .arrays import read_numeric, write_numeric
 
 if TYPE_CHECKING:
     from lanelet2.core import LaneletMap
+
+
+def load_autoware_map(osm, projector_info=None) -> MapData:
+    """Load an original Autoware Lanelet2 map as it is loaded by Autoware.
+
+    ``osm`` is the OSM file's bytes or path. ``projector_info`` is the mapping read
+    from ``map_projector_info.yaml``, with ``projector_type`` MGRS,
+    TransverseMercator, UTM, LocalCartesian or Local and, where needed,
+    ``map_origin`` with ``latitude``, ``longitude`` and optional ``altitude``.
+    Node ``local_x``/``local_y`` tags override projected coordinates. Without
+    projector information every node needs them. Autoware regulatory elements
+    are registered and a custom ``centerline`` is kept as parsed.
+
+    The result has ``scope="full"`` and ``has_elevation`` set only if every node has
+    ``ele``. It carries no map registration: set ``map_id`` and the origins that
+    place the map in your world frame. Pass it to ``MapResourceStore.export_map``
+    to produce a resource.
+    """
+    if isinstance(osm, (str, os.PathLike)):
+        with open(osm, "rb") as file:
+            osm = file.read()
+    native, elevation = load_autoware_osm(bytes(osm), projector_info)
+    return MapData(native, scope="full", has_elevation=elevation)
+
 
 _SCOPE = {"full": pb.MapReference.FULL, "local": pb.MapReference.LOCAL}
 _METADATA_ARRAYS = ("global_origin", "global_origin_3d")
