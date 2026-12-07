@@ -3,7 +3,9 @@
 The auxiliary Mercator projection exists only to preserve topology while native
 OSM parsing/writing runs. Exact local coordinates are carried in node tags; this
 module accepts only encoded resource bytes, with no file-path, projection
-selection or geometry-selection API.
+selection or geometry-selection API. Lanelet2 alone reads and writes standard
+primitives; a map using rules that Lanelet2 does not ship needs those rules registered
+before decoding (see ``t4scene.autoware``).
 """
 
 from __future__ import annotations
@@ -34,16 +36,6 @@ def _auxiliary_gps(projector, xyz):
     ):
         raise ValueError("Map coordinates exceed auxiliary Mercator projection precision")
     return gps
-
-
-def _register_extensions():
-    """Register Autoware regulatory elements (simple-lanelet2 ships them in-process).
-
-    Stock Lanelet2 rejects their rule names, so a map using them fails to load
-    without this. Importing the module is the registration; there is no shared
-    library to locate.
-    """
-    import autoware_lanelet2_extension_python.regulatory_elements  # noqa: F401
 
 
 def osm_bytes(native: LaneletMap) -> bytes:
@@ -103,30 +95,15 @@ def load_osm(payload: bytes) -> LaneletMap:
     import lanelet2
 
     root = ET.fromstring(payload)
-    coordinates = {
-        int(node.attrib["id"]): {
-            tag.attrib["k"]: tag.attrib["v"]
-            for tag in node.findall("tag")
-            if tag.attrib["k"] in {"local_x", "local_y", "ele"}
-        }
-        for node in root.findall("node")
-    }
+    tags = node_tags(root)
     if any(
         not all(name in values for name in ("local_x", "local_y", "ele"))
-        for values in coordinates.values()
+        for values in tags.values()
     ):
         raise ValueError("LOCAL_METERS requires local_x/local_y/ele on every OSM node")
-    projector = lanelet2.projection.MercatorProjector(lanelet2.io.Origin(0, 0))
-    # Parsing assembles and aligns geometry before point coordinates can be
-    # restored. Auxiliary GPS therefore represents the actual local geometry.
-    for node in root.findall("node"):
-        values = coordinates[int(node.attrib["id"])]
-        gps = _auxiliary_gps(
-            projector,
-            (float(values["local_x"]), float(values["local_y"]), float(values["ele"])),
-        )
-        node.set("lat", repr(gps.lat))
-        node.set("lon", repr(gps.lon))
+    coordinates = {
+        id: (float(v["local_x"]), float(v["local_y"]), float(v["ele"])) for id, v in tags.items()
+    }
 
     centerlines = {}
     for relation in root.findall("relation"):
@@ -145,7 +122,39 @@ def load_osm(payload: bytes) -> LaneletMap:
         )
         relation.remove(direction)
 
-    _register_extensions()
+    native = load_local(root, coordinates)
+    for lane_id, (line_id, inverted) in centerlines.items():
+        line = native.lineStringLayer[line_id]
+        native.laneletLayer[lane_id].centerline = (
+            line.invert() if line.inverted() != inverted else line
+        )
+    return rebuild(native)
+
+
+def node_tags(root):
+    return {
+        int(node.attrib["id"]): {
+            tag.attrib["k"]: tag.attrib["v"]
+            for tag in node.findall("tag")
+            if tag.attrib["k"] in {"local_x", "local_y", "ele"}
+        }
+        for node in root.findall("node")
+    }
+
+
+def load_local(root, coordinates):
+    """Load an OSM tree whose nodes have exact ``{id: (x, y, z)}`` local coordinates.
+
+    Parsing assembles and aligns geometry before point coordinates can be
+    restored. Auxiliary GPS therefore represents the actual local geometry.
+    """
+    import lanelet2
+
+    projector = lanelet2.projection.MercatorProjector(lanelet2.io.Origin(0, 0))
+    for node in root.findall("node"):
+        gps = _auxiliary_gps(projector, coordinates[int(node.attrib["id"])])
+        node.set("lat", repr(gps.lat))
+        node.set("lon", repr(gps.lon))
     with TemporaryDirectory(prefix="t4scene-local-osm-") as directory:
         path = Path(directory) / "map.osm"
         path.write_bytes(ET.tostring(root, encoding="utf-8"))
@@ -153,20 +162,16 @@ def load_osm(payload: bytes) -> LaneletMap:
     if errors:
         raise ValueError(f"Lanelet2 map could not be loaded completely: {errors[:3]}")
     for point in native.pointLayer:
-        values = coordinates[point.id]
-        point.x, point.y, point.z = (
-            float(values["local_x"]),
-            float(values["local_y"]),
-            float(values["ele"]),
-        )
+        point.x, point.y, point.z = coordinates[point.id]
     for lane in native.laneletLayer:
         lane.resetCache()
-    for lane_id, (line_id, inverted) in centerlines.items():
-        line = native.lineStringLayer[line_id]
-        native.laneletLayer[lane_id].centerline = (
-            line.invert() if line.inverted() != inverted else line
-        )
-    # Rebuild native spatial indices after restoring exact point coordinates.
+    return native
+
+
+def rebuild(native):
+    """Rebuild native spatial indices after restoring exact point coordinates."""
+    import lanelet2
+
     rebuilt = lanelet2.core.LaneletMap()
     for name in (
         "pointLayer",
