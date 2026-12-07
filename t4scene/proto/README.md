@@ -316,14 +316,19 @@ and by which metrics, belongs to the evaluating tool.
 
 `SceneMetadata.tags` (field 5) holds structured key/value pairs. Field 3 is
 reserved. Both SDKs migrate its v0.1.0 binary strings into whole-sample tags
-when reading an old Scene. Entries in `sample` apply
-to the whole sample. Each entry in `intervals` carries its own pairs and
-recording-clock range `[start_ns, end_ns)`. Equal endpoints represent one
-instant. An optional `key_ns` marks a representative time within the range.
-For a lane change from 10 s to 15 s, the producer can mark the lane crossing
-at 13 s. For an instant, a supplied `key_ns` must equal both endpoints.
-The SDK's `scene_tags` query uses the endpoints and returns whole-sample labels plus the
-intervals overlapping the requested window or containing its anchor.
+when reading an old Scene. Each entry uses the recording clock:
+
+| Tag timing | Applies to |
+| --- | --- |
+| Omitted | The entire Scene |
+| `at_ns` | One exact instant, including zero |
+| `interval` | The half-open range `[start_ns, end_ns)`, with `end_ns > start_ns` |
+
+An interval may declare a representative `key_ns` within its bounds. For a lane
+change from 10 s to 15 s this can mark a lane crossing at 13 s. A label for just
+the crossing can use `at_ns` directly. The `scene_tags` query returns distinct
+key/value labels that apply at the anchor or anywhere in the window, including
+instants between grid rows. A standalone `TagSet` carries the same list of tags.
 
 Keys and values are free-form strings. `SceneMetadata.tag_taxonomy.version`
 identifies a vocabulary such as `team/driving-events@2`. Its optional

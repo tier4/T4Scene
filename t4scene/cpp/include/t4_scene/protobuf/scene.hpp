@@ -198,8 +198,8 @@ inline void write(const ::t4scene::SceneMetadata &in,
     if (in.tag_taxonomy->description)
       taxonomy->set_description(*in.tag_taxonomy->description);
   }
-  if (!in.tags.sample.empty() || !in.tags.intervals.empty())
-    *out.mutable_tags() = to_proto(in.tags);
+  for (const auto &tag : in.tags)
+    write_tag(tag, *out.add_tags());
 }
 inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   ::t4scene::SceneMetadata out;
@@ -238,14 +238,15 @@ inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
       legacy.push_back(label);
     }
   }
-  require(!in.has_tags() || legacy.empty(), "mixed legacy and structured tags");
-  if (in.has_tags())
-    out.tags = from_proto(in.tags());
-  else {
+  require(in.tags().empty() || legacy.empty(),
+          "mixed legacy and structured tags");
+  if (!in.tags().empty()) {
+    for (const auto &tag : in.tags())
+      out.tags.push_back(read_tag(tag));
+  } else {
     for (const auto &item : scene_detail::normalized_tags(legacy)) {
       auto split = item.find(':');
-      out.tags.sample.emplace_back(item.substr(0, split),
-                                   item.substr(split + 1));
+      out.tags.push_back({item.substr(0, split), item.substr(split + 1)});
     }
   }
   return out;

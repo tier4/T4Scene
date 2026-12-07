@@ -441,7 +441,7 @@ int main(int argc, char **argv) {
               window.ego->tire_steering_angles->at(36) == 0.25,
           "rows before the first admitted steering measurement must be missing");
     SceneMetadata invalid_tags{"invalid"};
-    invalid_tags.tags.sample.emplace_back("", "invalid");
+    invalid_tags.tags.push_back({"", "invalid"});
     const auto rejects_invalid_tag = [](auto &&operation) {
       try {
         operation();

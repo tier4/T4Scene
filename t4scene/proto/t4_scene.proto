@@ -25,7 +25,7 @@ message SceneMetadata {
   optional string recording_id = 2;
   // Nonempty when set: the vehicle that recorded the Scene, as its source names it.
   optional string vehicle_id = 4;
-  TagSet tags = 5;
+  repeated Tag tags = 5;
   LabelTaxonomy label_taxonomy = 6; // Object label vocabulary. Default: t4scene/perception-labels@1.
   TagTaxonomy tag_taxonomy = 7; // Unset for free-form key/value tags.
 }
@@ -200,18 +200,21 @@ message ModelData {
   map<string, ModelDataValue> entries = 1;
 }
 
-// Semantic labels applying to this sample or to intervals on its recording clock.
+// A recording-clock label. Omit timing when the label applies to the whole Scene.
 message Tag {
   string key = 1;
   string value = 2;
+  oneof timing {
+    int64 at_ns = 3; // A single instant, including zero.
+    TagInterval interval = 4;
+  }
 }
 message TagInterval {
-  int64 start_ns = 1; // Inclusive start on the recording clock, in nanoseconds.
-  int64 end_ns = 2; // Exclusive end. Equal endpoints represent one instant.
-  repeated Tag tags = 3;
-  optional int64 key_ns = 4; // Representative instant within the interval.
+  int64 start_ns = 1; // Inclusive.
+  int64 end_ns = 2; // Exclusive, strictly greater than start_ns.
+  optional int64 key_ns = 3; // Representative instant within the interval.
 }
+// Standalone exchange of the same tags used directly in SceneMetadata.
 message TagSet {
-  repeated Tag sample = 1; // Key/value labels that apply to the entire Scene.
-  repeated TagInterval intervals = 2;
+  repeated Tag tags = 1;
 }

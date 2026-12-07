@@ -531,32 +531,29 @@ void tag_sets_project_their_intervals_onto_a_scene() {
   T4Scene scene;
   scene.timestamps_ns = Array<int64_t>::from_values({8, 9, 10, 11, 12}, {5});
   scene.current_index = 2;
-  TagSet tags;
-  tags.intervals.push_back(
-      {0, 10, {{"lateral", "follow_lane"}, {"event", "cruising"}}});
-  tags.intervals.push_back({10, 18, {{"lateral", "turn_left"}}});
-  tags.intervals.push_back({11, 11, {{"event", "stopped"}}});
-  tags.intervals.push_back({20, 30, {{"lateral", "follow_lane"}}});
-  tags.validate();
+  TagSet tags{{"lateral", "follow_lane", TagInterval{0, 10}},
+              {"event", "cruising", TagInterval{0, 10}},
+              {"lateral", "turn_left", TagInterval{10, 18}},
+              {"event", "stopped", int64_t{11}},
+              {"lateral", "follow_lane", TagInterval{20, 30}}};
+  validate_tags(tags);
   const std::vector<std::string> window{"lateral:follow_lane", "event:cruising",
                                         "lateral:turn_left", "event:stopped"};
-  check(tags.scene_tags(scene) == window,
+  check(scene_tags(tags, scene) == window,
         "a window gets every interval it meets");
   // Half open: the anchor at 10 is in the turn, not the lane before it.
-  check(tags.scene_tags(scene, TagScope::Anchor) ==
+  check(scene_tags(tags, scene, TagScope::Anchor) ==
             std::vector<std::string>{"lateral:turn_left"},
         "the anchor gets the intervals holding it");
   auto invalid = [&](auto edit) {
     auto changed = tags;
     edit(changed);
-    rejects<std::invalid_argument>([&] { changed.validate(); });
+    rejects<std::invalid_argument>([&] { validate_tags(changed); });
   };
-  invalid([](TagSet &t) { t.intervals[0].end_ns = -1; });
-  invalid([](TagSet &t) { t.intervals[0].tags.clear(); });
-  invalid([](TagSet &t) { t.intervals[0].tags[0].first = "lat:eral"; });
-  invalid([](TagSet &t) { t.intervals[0].tags[0].second = " turn"; });
-  invalid(
-      [](TagSet &t) { t.intervals[0].tags.push_back(t.intervals[0].tags[0]); });
+  invalid([](TagSet &t) { std::get<TagInterval>(t[0].timing).end_ns = 0; });
+  invalid([](TagSet &t) { t[0].key = "lat:eral"; });
+  invalid([](TagSet &t) { t[0].value = " turn"; });
+  invalid([](TagSet &t) { t.push_back(t[0]); });
 }
 } // namespace
 

@@ -7,45 +7,45 @@
 namespace t4scene::protobuf {
 namespace wire = ::t4scene::protobuf;
 
-// Explicit snapshots, validated on both sides.
+inline void write_tag(const ::t4scene::Tag &tag, wire::Tag &out) {
+  out.Clear();
+  out.set_key(tag.key);
+  out.set_value(tag.value);
+  if (const auto *at = std::get_if<int64_t>(&tag.timing))
+    out.set_at_ns(*at);
+  else if (const auto *span =
+               std::get_if<::t4scene::TagInterval>(&tag.timing)) {
+    auto *interval = out.mutable_interval();
+    interval->set_start_ns(span->start_ns);
+    interval->set_end_ns(span->end_ns);
+    if (span->key_ns)
+      interval->set_key_ns(*span->key_ns);
+  }
+}
+inline ::t4scene::Tag read_tag(const wire::Tag &in) {
+  ::t4scene::Tag tag{in.key(), in.value()};
+  if (in.timing_case() == wire::Tag::kAtNs)
+    tag.timing = in.at_ns();
+  else if (in.has_interval()) {
+    const auto &i = in.interval();
+    tag.timing = ::t4scene::TagInterval{
+        i.start_ns(), i.end_ns(),
+        i.has_key_ns() ? std::optional{i.key_ns()} : std::nullopt};
+  }
+  return tag;
+}
 inline wire::TagSet to_proto(const ::t4scene::TagSet &tags) {
-  tags.validate();
+  validate_tags(tags);
   wire::TagSet out;
-  for (const auto &[key, value] : tags.sample) {
-    auto *tag = out.add_sample();
-    tag->set_key(key);
-    tag->set_value(value);
-  }
-  for (const auto &interval : tags.intervals) {
-    auto *record = out.add_intervals();
-    record->set_start_ns(interval.start_ns);
-    record->set_end_ns(interval.end_ns);
-    if (interval.key_ns)
-      record->set_key_ns(*interval.key_ns);
-    for (const auto &tag : interval.tags) {
-      auto *item = record->add_tags();
-      item->set_key(tag.first);
-      item->set_value(tag.second);
-    }
-  }
+  for (const auto &tag : tags)
+    write_tag(tag, *out.add_tags());
   return out;
 }
-
 inline ::t4scene::TagSet from_proto(const wire::TagSet &in) {
   ::t4scene::TagSet out;
-  for (const auto &tag : in.sample())
-    out.sample.emplace_back(tag.key(), tag.value());
-  for (const auto &record : in.intervals()) {
-    ::t4scene::TagInterval interval;
-    interval.start_ns = record.start_ns();
-    interval.end_ns = record.end_ns();
-    if (record.has_key_ns())
-      interval.key_ns = record.key_ns();
-    for (const auto &tag : record.tags())
-      interval.tags.emplace_back(tag.key(), tag.value());
-    out.intervals.push_back(std::move(interval));
-  }
-  out.validate();
+  for (const auto &tag : in.tags())
+    out.push_back(read_tag(tag));
+  validate_tags(out);
   return out;
 }
 } // namespace t4scene::protobuf

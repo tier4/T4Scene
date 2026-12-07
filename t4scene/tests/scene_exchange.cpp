@@ -87,11 +87,12 @@ int tag_modes(int argc, char **argv) {
     if (scope != "window" && scope != "anchor")
       throw std::invalid_argument("scope must be window or anchor");
     scene.scene_metadata.tags = {};
-    for (const auto &label : tags.scene_tags(
-             scene, scope == "window" ? TagScope::Window : TagScope::Anchor)) {
+    for (const auto &label :
+         scene_tags(tags, scene,
+                    scope == "window" ? TagScope::Window : TagScope::Anchor)) {
       auto split = label.find(':');
-      scene.scene_metadata.tags.sample.emplace_back(label.substr(0, split),
-                                                    label.substr(split + 1));
+      scene.scene_metadata.tags.push_back(
+          {label.substr(0, split), label.substr(split + 1)});
     }
     write_file(argv[4], codec::serialize(codec::to_proto(scene)));
     return 0;

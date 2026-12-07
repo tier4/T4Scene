@@ -211,6 +211,22 @@ The collection uses `(scene_id, timestamp_ns)` as its key. Keep separate collect
 sources that can reuse a key. Tensor encoding takes a detached CPU snapshot.
 See the [wire contract](../proto/README.md#ego-plans) and [plan examples](tests/test_ego_plan.py).
 
+## Label a Scene
+
+Store labels in `scene.scene_metadata.tags`. The same key and value can apply to
+the entire Scene, a recording-clock instant, or a half-open interval.
+
+```python
+from t4scene.data.tag_set import Tag, TagInterval, scene_tags
+
+scene.scene_metadata.tags = [
+    Tag("road_type", "urban"),
+    Tag("event", "lane_crossing", at_ns=12_000_000_000),
+    Tag("maneuver", "lane_change", interval=TagInterval(10_000_000_000, 15_000_000_000)),
+]
+active = scene_tags(scene.scene_metadata.tags, scene, scope="anchor")
+```
+
 ## Choose an operation
 
 | I want to… | Use |

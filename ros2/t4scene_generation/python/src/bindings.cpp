@@ -47,13 +47,23 @@ SceneMetadata metadata(const py::object &value) {
         taxonomy.attr("version").cast<std::string>(),
         taxonomy.attr("mapping").cast<std::map<int64_t, std::string>>()};
   }
-  const auto tags = value.attr("tags");
-  out.tags.sample = tags.attr("sample").cast<std::vector<t4scene::Tag>>();
-  for (const auto &i : tags.attr("intervals"))
-    out.tags.intervals.push_back(
-        {i.attr("start_ns").cast<int64_t>(), i.attr("end_ns").cast<int64_t>(),
-         i.attr("tags").cast<std::vector<t4scene::Tag>>(),
-         i.attr("key_ns").cast<std::optional<int64_t>>()});
+  for (const auto &item : value.attr("tags")) {
+    t4scene::Tag tag{item.attr("key").cast<std::string>(),
+                     item.attr("value").cast<std::string>()};
+    const auto at = item.attr("at_ns");
+    const auto span = item.attr("interval");
+    if (!at.is_none() && !span.is_none())
+      throw std::invalid_argument(
+          "tag at_ns and interval are mutually exclusive");
+    if (!at.is_none())
+      tag.timing = at.cast<int64_t>();
+    else if (!span.is_none())
+      tag.timing = t4scene::TagInterval{
+          span.attr("start_ns").cast<int64_t>(),
+          span.attr("end_ns").cast<int64_t>(),
+          span.attr("key_ns").cast<std::optional<int64_t>>()};
+    out.tags.push_back(std::move(tag));
+  }
   return out;
 }
 py::bytes snapshot(const T4Scene &scene) {

@@ -8,7 +8,8 @@ from operator import index
 import numpy as np
 from google.protobuf.unknown_fields import UnknownFieldSet
 
-from t4scene.data.tag_set import TagSet, TagTaxonomy
+from t4scene.data.tag_set import TagTaxonomy, legacy_tags
+from .tag_sets import read_tags, write_tags
 from t4scene.data.output import SceneOutput
 from t4scene.data.ego import EgoSequence
 from t4scene.data.objects import ObjectAnnotationSequence, LabelTaxonomy
@@ -70,9 +71,7 @@ def to_proto(
         metadata.label_taxonomy.mapping.update(taxonomy.mapping)
     if scene.scene_metadata.tag_taxonomy is not None:
         write_block(scene.scene_metadata.tag_taxonomy, metadata.tag_taxonomy)
-    tags = scene.scene_metadata.tags
-    if tags.sample or tags.intervals:
-        metadata.tags.CopyFrom(tags.to_proto(validate=validate))
+    write_tags(scene.scene_metadata.tags, metadata.tags)
     if scene.output is not None:
         result.output.CopyFrom(scene.output.to_proto(validate=False))
     if scene.scene_metadata.recording_id is not None:
@@ -174,11 +173,11 @@ def _read_metadata_tags(metadata):
         for field in UnknownFieldSet(metadata)
         if field.field_number == 3 and field.wire_type == 2
     )
-    if metadata.HasField("tags"):
+    if metadata.tags:
         if legacy:
             raise ValueError("mixed legacy and structured tags")
-        return TagSet.from_proto(metadata.tags)
-    return TagSet.from_legacy(legacy)
+        return read_tags(metadata.tags)
+    return legacy_tags(legacy)
 
 
 def from_proto(

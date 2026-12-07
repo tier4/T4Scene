@@ -110,6 +110,11 @@ optional planning decision with the current input timestamp. Assign it to `scene
 `t4scene::protobuf::to_proto(output)` from `<t4_scene/protobuf/scene.hpp>`
 to exchange it separately.
 
+Store tags directly in `scene.scene_metadata.tags`. A `Tag` carries its key and
+value, and its timing can hold `std::monostate` (entire Scene), an `int64_t`
+instant, or a `TagInterval`. Query the tags active at the current timestamp with
+`scene_tags(scene.scene_metadata.tags, scene, TagScope::Anchor)`.
+
 ## Choose an operation
 
 | I want to… | Use |

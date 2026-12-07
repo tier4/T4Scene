@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from t4scene import SceneMetadata, T4Scene
-from t4scene.data.tag_set import TagInterval, TagSet, TagTaxonomy
+from t4scene.data.tag_set import Tag, TagInterval, TagSet, TagTaxonomy
 from t4scene.protobuf import t4_scene_pb2 as pb
 
 S = 1_000_000_000
@@ -12,12 +12,13 @@ S = 1_000_000_000
 
 def drive():
     return TagSet(
-        intervals=[
-            TagInterval(0, 10 * S, (("lateral", "follow_lane"), ("event", "cruising")), key_ns=0),
-            TagInterval(10 * S, 18 * S, (("lateral", "turn_left"),)),
-            TagInterval(18 * S, 30 * S, (("lateral", "follow_lane"),)),
-            TagInterval(25 * S, 25 * S, (("event", "stopped"),), key_ns=25 * S),  # one instant
-        ],
+        [
+            Tag("lateral", "follow_lane", interval=TagInterval(0, 10 * S, key_ns=0)),
+            Tag("event", "cruising", interval=TagInterval(0, 10 * S)),
+            Tag("lateral", "turn_left", interval=TagInterval(10 * S, 18 * S)),
+            Tag("lateral", "follow_lane", interval=TagInterval(18 * S, 30 * S)),
+            Tag("event", "stopped", at_ns=25 * S),
+        ]
     )
 
 
@@ -45,43 +46,51 @@ def test_a_scene_gets_the_tags_of_the_intervals_it_meets():
         tags.scene_tags(window, scope="row")
 
 
+def test_window_includes_an_off_grid_instant_but_anchor_requires_an_exact_match():
+    tags = TagSet([Tag("weather", "rain"), Tag("event", "crossing", at_ns=5)])
+    sample = T4Scene(SceneMetadata("clip"), np.array([0, 10]), current_index=0)
+    assert tags.scene_tags(sample) == ("weather:rain", "event:crossing")
+    assert tags.scene_tags(sample, scope="anchor") == ("weather:rain",)
+
+
 def test_a_tag_set_round_trips_as_its_own_message():
     tags = drive()
     restored = TagSet.from_proto(pb.TagSet.FromString(tags.to_proto().SerializeToString()))
     assert restored == tags
-    tags.sample = (("weather", "rain"),)
+    tags.tags.extend([Tag("weather", "rain"), Tag("event", "start", at_ns=0)])
     window = scene(0, 15, 9)
-    window.scene_metadata.tags = tags
-    assert T4Scene.from_proto(window.to_proto()).scene_metadata.tags == tags
+    window.scene_metadata.tags = tags.tags
+    wire = window.to_proto()
+    assert [t.WhichOneof("timing") for t in wire.scene_metadata.tags[-2:]] == [None, "at_ns"]
+    assert T4Scene.from_proto(wire).scene_metadata.tags == tags.tags
 
 
 @pytest.mark.parametrize(
-    ("interval", "message"),
+    ("tags", "message"),
     [
-        (TagInterval(5, 4, (("k", "v"),)), "precede"),
-        (TagInterval(0, 4, ()), "at least one tag"),
-        (TagInterval(0, 4, (("k:x", "v"),)), "':'"),
-        (TagInterval(0, 4, (("k", " v"),)), "surrounding spaces"),
-        (TagInterval(0, 4, (("k", ""),)), "nonempty"),
-        (TagInterval(0, 4, (("k", "v"), ("k", "v"))), "listed twice"),
-        (TagInterval(0, 4, (("k", "v"),), key_ns=-1), "key_ns"),
-        (TagInterval(0, 4, (("k", "v"),), key_ns=4), "key_ns"),
-        (TagInterval(4, 4, (("k", "v"),), key_ns=3), "key_ns"),
-        (TagInterval(0.5, 4, (("k", "v"),)), "integer"),
+        ([Tag("k", "v", interval=TagInterval(5, 4))], "greater"),
+        ([Tag("k", "v", interval=TagInterval(4, 4))], "greater"),
+        ([Tag("k:x", "v")], "':'"),
+        ([Tag("k", " v")], "surrounding spaces"),
+        ([Tag("k", "")], "nonempty"),
+        ([Tag("k", "v"), Tag("k", "v")], "listed twice"),
+        ([Tag("k", "v", interval=TagInterval(0, 4, key_ns=-1))], "key_ns"),
+        ([Tag("k", "v", interval=TagInterval(0, 4, key_ns=4))], "key_ns"),
+        ([Tag("k", "v", at_ns=0, interval=TagInterval(0, 4))], "mutually exclusive"),
+        ([Tag("k", "v", at_ns=0.5)], "integer"),
     ],
 )
-def test_an_invalid_interval_is_refused(interval, message):
-    tags = TagSet(intervals=[interval])
+def test_invalid_tags_are_refused(tags, message):
     with pytest.raises(ValueError, match=message):
-        tags.validate()
+        TagSet(tags).validate()
 
 
 def test_invalid_interval_on_wire():
     message = drive().to_proto()
-    message.intervals[0].end_ns = -1
-    with pytest.raises(ValueError, match="precede"):
+    message.tags[0].interval.end_ns = -1
+    with pytest.raises(ValueError, match="greater"):
         TagSet.from_proto(message)
-    assert TagSet.from_proto(message, validate=False).intervals[0].end_ns == -1
+    assert TagSet.from_proto(message, validate=False).tags[0].interval.end_ns == -1
 
 
 @pytest.mark.parametrize(

@@ -1,44 +1,49 @@
-"""Exchange time-ranged tag sets."""
+"""Encode tag records embedded in metadata or exchanged as a standalone collection."""
 
-from t4scene.data.tag_set import TagInterval, TagSet
+from t4scene.data.tag_set import Tag, TagInterval, TagSet
 from t4scene.data.timestamps import as_int64
-
 from ._generated import t4_scene_pb2 as pb
 
 
+def write_tags(tags, target):
+    for tag in tags:
+        item = target.add(key=tag.key, value=tag.value)
+        if tag.at_ns is not None:
+            if tag.interval is not None:
+                raise ValueError("tag at_ns and interval are mutually exclusive")
+            item.at_ns = as_int64(tag.at_ns, "tag at_ns")
+        elif tag.interval is not None:
+            interval = tag.interval
+            item.interval.start_ns = as_int64(interval.start_ns, "tag interval start_ns")
+            item.interval.end_ns = as_int64(interval.end_ns, "tag interval end_ns")
+            if interval.key_ns is not None:
+                item.interval.key_ns = as_int64(interval.key_ns, "tag interval key_ns")
+
+
+def read_tags(records):
+    tags = []
+    for item in records:
+        timing = item.WhichOneof("timing")
+        interval = None
+        if timing == "interval":
+            value = item.interval
+            interval = TagInterval(
+                value.start_ns, value.end_ns, value.key_ns if value.HasField("key_ns") else None
+            )
+        tags.append(Tag(item.key, item.value, item.at_ns if timing == "at_ns" else None, interval))
+    return tags
+
+
 def tag_set_to_proto(tags: TagSet, *, validate: bool = True) -> pb.TagSet:
-    """Encode a tag set. ``validate=False`` skips the semantic checks."""
     if validate:
         tags.validate()
     result = pb.TagSet()
-    for key, value in tags.sample:
-        result.sample.add(key=key, value=value)
-    for interval in tags.intervals:
-        record = result.intervals.add(
-            start_ns=as_int64(interval.start_ns, "tag interval start_ns"),
-            end_ns=as_int64(interval.end_ns, "tag interval end_ns"),
-        )
-        if interval.key_ns is not None:
-            record.key_ns = as_int64(interval.key_ns, "tag interval key_ns")
-        for key, value in interval.tags:
-            record.tags.add(key=key, value=value)
+    write_tags(tags.tags, result.tags)
     return result
 
 
 def tag_set_from_proto(message: pb.TagSet, *, validate: bool = True) -> TagSet:
-    """Decode a tag set. ``validate=False`` skips the semantic checks."""
-    tags = TagSet(
-        tuple((tag.key, tag.value) for tag in message.sample),
-        [
-            TagInterval(
-                record.start_ns,
-                record.end_ns,
-                tuple((tag.key, tag.value) for tag in record.tags),
-                record.key_ns if record.HasField("key_ns") else None,
-            )
-            for record in message.intervals
-        ],
-    )
+    result = TagSet(read_tags(message.tags))
     if validate:
-        tags.validate()
-    return tags
+        result.validate()
+    return result

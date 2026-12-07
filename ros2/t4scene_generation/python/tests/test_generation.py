@@ -760,12 +760,13 @@ class InstalledGenerationTest(unittest.TestCase):
             builder.ingest(odometry(i), i * STEP)
         self.assertEqual(builder.window_anchors(2 * STEP), [0, STEP, 4 * STEP])
         from t4scene import SceneMetadata
-        from t4scene.data.tag_set import TagInterval, TagSet
+        from t4scene.data.tag_set import Tag, TagInterval
 
-        tags = TagSet(
-            sample=(("weather", "rain"),),
-            intervals=[TagInterval(0, 2 * STEP, (("maneuver", "turn"),), key_ns=STEP)],
-        )
+        tags = [
+            Tag("weather", "rain"),
+            Tag("maneuver", "turn", interval=TagInterval(0, 2 * STEP, key_ns=STEP)),
+            Tag("event", "boundary", at_ns=0),
+        ]
         meta = SceneMetadata("train", recording_id="bag-1", tags=tags)
         scene = builder.build_window(STEP, meta)
         self.assertEqual(scene.scene_metadata, meta)

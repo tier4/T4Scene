@@ -8,7 +8,9 @@
 #include <string>
 #include <t4_scene/array.hpp>
 #include <t4_scene/planning_output.hpp>
+#include <tuple>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 namespace lanelet {
@@ -40,28 +42,20 @@ struct T4Frame;
 // distinguish absence from a present empty collection or a known zero.
 
 struct T4Scene;
-using Tag = std::pair<std::string, std::string>;
 enum class TagScope { Window, Anchor };
 struct TagInterval {
   int64_t start_ns{}, end_ns{};
-  std::vector<Tag> tags{};
   std::optional<int64_t> key_ns{};
-  bool contains(int64_t time) const {
-    return start_ns == end_ns ? time == start_ns
-                              : start_ns <= time && time < end_ns;
-  }
-  bool meets(int64_t first, int64_t last) const {
-    return start_ns <= last &&
-           (start_ns == end_ns ? first <= start_ns : end_ns > first);
+  bool operator<(const TagInterval &other) const {
+    return std::tie(start_ns, end_ns, key_ns) <
+           std::tie(other.start_ns, other.end_ns, other.key_ns);
   }
 };
-struct TagSet {
-  std::vector<Tag> sample{};
-  std::vector<TagInterval> intervals{};
-  void validate() const;
-  std::vector<std::string> scene_tags(const T4Scene &,
-                                      TagScope = TagScope::Window) const;
+struct Tag {
+  std::string key, value;
+  std::variant<std::monostate, int64_t, TagInterval> timing{};
 };
+using TagSet = std::vector<Tag>;
 struct TagTaxonomy {
   std::string version;
   std::optional<std::string> description{};

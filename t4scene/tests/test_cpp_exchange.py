@@ -16,7 +16,7 @@ from t4scene.data.map import MapReference
 from t4scene.data.objects import CylinderObjects, Objects
 from t4scene import SceneOutput, SceneOutputs, PlanningOutput
 from t4scene.data.perception import PerceptionOutput
-from t4scene.data.tag_set import TagInterval, TagSet, TagTaxonomy
+from t4scene.data.tag_set import Tag, TagInterval, TagSet, TagTaxonomy, scene_tags
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.ego import EgoShape
 from t4scene.protobuf import common_pb2, output_pb2
@@ -396,7 +396,7 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
         }
         wire.scene_metadata.ClearField("tags")
         if case == "mixed-tags":
-            wire.scene_metadata.tags.SetInParent()
+            wire.scene_metadata.tags.add(key="weather", value="rain")
         wire.scene_metadata.MergeFromString(legacy[case])
     with pytest.raises(ValueError):
         T4Scene.from_proto(wire)
@@ -476,13 +476,13 @@ def test_tags_normalized_in_both_decoders(cpp_exchange, rich_scene, tmp_path):
         migrated.to_proto().scene_metadata,
         pb.T4Scene.FromString(output.read_bytes()).scene_metadata,
     ):
-        assert metadata.HasField("tags")
+        assert metadata.tags
         clean = pb.SceneMetadata()
         clean.CopyFrom(metadata)
         clean.DiscardUnknownFields()
         assert clean == metadata
     expected = migrated.scene_metadata.tags
-    assert expected.sample == (("road", "wet"), ("season", "winter"))
+    assert expected == [Tag("road", "wet"), Tag("season", "winter")]
     assert (
         T4Scene.from_proto(pb.T4Scene.FromString(output.read_bytes())).scene_metadata.tags
         == expected
@@ -608,12 +608,15 @@ S = 1_000_000_000
 
 def _tag_set():
     return TagSet(
-        intervals=[
-            TagInterval(0, 25, (("lateral", "follow_lane"), ("event", "cruising")), key_ns=0),
-            TagInterval(25, 45, (("lateral", "turn_left"),)),
-            TagInterval(30, 30, (("event", "stopped"),), key_ns=30),
-            TagInterval(45, 90, (("lateral", "follow_lane"),)),
-        ],
+        [
+            Tag("weather", "rain"),
+            Tag("lateral", "follow_lane", interval=TagInterval(0, 25, key_ns=0)),
+            Tag("event", "cruising", interval=TagInterval(0, 25)),
+            Tag("lateral", "turn_left", interval=TagInterval(25, 45)),
+            Tag("event", "stopped", at_ns=30),
+            Tag("event", "start", at_ns=0),
+            Tag("lateral", "follow_lane", interval=TagInterval(45, 90)),
+        ]
     )
 
 
@@ -635,23 +638,28 @@ def test_both_sdks_project_the_same_scene_tags(cpp_exchange, rich_scene, tmp_pat
     paths[1].write_bytes(rich_scene.to_proto().SerializeToString())
     subprocess.run([cpp_exchange, "--project", *map(str, paths), scope], check=True)
     projected = pb.T4Scene.FromString(paths[2].read_bytes())
-    assert T4Scene.from_proto(projected).scene_metadata.tags.scene_tags(rich_scene) == expected
+    assert scene_tags(T4Scene.from_proto(projected).scene_metadata.tags, rich_scene) == expected
 
 
-@pytest.mark.parametrize("case", ["order", "key-at-end", "colon", "space", "twice"])
+@pytest.mark.parametrize(
+    "case", ["order", "empty-interval", "key-at-end", "colon", "space", "twice"]
+)
 def test_both_decoders_reject_invalid_tag_sets(cpp_exchange, tmp_path, case):
     wire = _tag_set().to_proto()
-    interval = wire.intervals[0]
+    tag = wire.tags[1]
+    interval = tag.interval
     if case == "order":
         interval.end_ns = -1
+    elif case == "empty-interval":
+        interval.end_ns = interval.start_ns
     elif case == "key-at-end":
         interval.key_ns = interval.end_ns
     elif case == "colon":
-        interval.tags[0].key = "lat:eral"
+        tag.key = "lat:eral"
     elif case == "space":
-        interval.tags[0].value = "turn\u00a0"
+        tag.value = "turn\u00a0"
     elif case == "twice":
-        interval.tags.add(key="lateral", value="follow_lane")
+        wire.tags.add().CopyFrom(tag)
     with pytest.raises(ValueError):
         TagSet.from_proto(wire)
     source = tmp_path / "invalid.pb"

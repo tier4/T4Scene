@@ -1,9 +1,9 @@
-"""Whole-sample and recording-clock interval labels on Scene metadata."""
+"""Scene labels with optional recording-clock instants or time intervals."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal, Sequence
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
@@ -26,53 +26,77 @@ def _label(value, name):
     return value
 
 
-def _validate_pairs(tags):
-    seen = set()
-    for pair in tags:
-        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
-            raise ValueError("tags must be (key, value) pairs")
-        key, value = pair
-        if ":" in _label(key, "tag key"):
-            raise ValueError("a tag key must not contain ':'")
-        _label(value, "tag value")
-        if (key, value) in seen:
-            raise ValueError(f"tag {key}:{value} is listed twice in one interval")
-        seen.add((key, value))
-
-
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class TagInterval:
-    """Labels of ``[start_ns, end_ns)`` on the recording clock; ``end_ns == start_ns`` is
-    one instant. Optional ``key_ns`` marks a representative instant in that range."""
+    """Half-open recording-clock interval with an optional representative instant."""
 
     start_ns: int
     end_ns: int
-    tags: Sequence[tuple[str, str]]
     key_ns: int | None = None
 
     def validate(self) -> None:
         start = as_int64(self.start_ns, "tag interval start_ns")
         end = as_int64(self.end_ns, "tag interval end_ns")
-        if end < start:
-            raise ValueError("tag interval end_ns must not precede start_ns")
-        if self.key_ns is not None and not self.contains(
-            as_int64(self.key_ns, "tag interval key_ns")
+        if end <= start:
+            raise ValueError("tag interval end_ns must be greater than start_ns")
+        if (
+            self.key_ns is not None
+            and not start <= as_int64(self.key_ns, "tag interval key_ns") < end
         ):
             raise ValueError("tag interval key_ns must fall within the interval")
-        if not self.tags:
-            raise ValueError("a tag interval needs at least one tag")
-        _validate_pairs(self.tags)
 
-    def contains(self, time_ns: int) -> bool:
-        if self.end_ns == self.start_ns:
-            return time_ns == self.start_ns
-        return self.start_ns <= time_ns < self.end_ns
+
+@dataclass(frozen=True, slots=True)
+class Tag:
+    key: str
+    value: str
+    at_ns: int | None = None
+    interval: TagInterval | None = None
+
+    def validate(self):
+        if ":" in _label(self.key, "tag key"):
+            raise ValueError("a tag key must not contain ':'")
+        _label(self.value, "tag value")
+        if self.at_ns is not None:
+            as_int64(self.at_ns, "tag at_ns")
+            if self.interval is not None:
+                raise ValueError("tag at_ns and interval are mutually exclusive")
+        if self.interval is not None:
+            self.interval.validate()
 
     def meets(self, first_ns: int, last_ns: int) -> bool:
-        """Whether the interval shares a time with ``[first_ns, last_ns]``."""
-        if self.end_ns == self.start_ns:
-            return first_ns <= self.start_ns <= last_ns
-        return self.start_ns <= last_ns and self.end_ns > first_ns
+        if self.at_ns is not None:
+            return first_ns <= self.at_ns <= last_ns
+        if self.interval is not None:
+            return self.interval.start_ns <= last_ns and self.interval.end_ns > first_ns
+        return True
+
+
+def validate_tags(tags):
+    seen = set()
+    for tag in tags:
+        if not isinstance(tag, Tag):
+            raise ValueError("tags must contain Tag records")
+        tag.validate()
+        if tag in seen:
+            raise ValueError("tag listed twice with the same timing")
+        seen.add(tag)
+
+
+def legacy_tags(strings):
+    return [Tag(*label.split(":", 1)) for label in normalize_tags(strings)]
+
+
+def scene_tags(tags, scene: T4Scene, *, scope: Scope = "window") -> tuple[str, ...]:
+    """Distinct key:value strings applying anywhere in the window or at its anchor."""
+    times = np.asarray(scene.timestamps_ns)
+    if scope == "window":
+        first, last = int(times[0]), int(times[-1])
+    elif scope == "anchor":
+        first = last = int(times[scene.current_index])
+    else:
+        raise ValueError("scope must be 'window' or 'anchor'")
+    return normalize_tags([f"{tag.key}:{tag.value}" for tag in tags if tag.meets(first, last)])
 
 
 @dataclass(slots=True)
@@ -88,35 +112,15 @@ class TagTaxonomy:
 
 @dataclass(slots=True)
 class TagSet:
-    """Semantic labels for the whole sample and optional recording-clock intervals."""
+    """A collection for exchanging tags independently of Scene metadata."""
 
-    sample: Sequence[tuple[str, str]] = ()
-    intervals: Sequence[TagInterval] = field(default_factory=list)
-
-    @classmethod
-    def from_legacy(cls, strings):
-        return cls(tuple(tuple(label.split(":", 1)) for label in normalize_tags(strings)))
+    tags: list[Tag] = field(default_factory=list)
 
     def validate(self):
-        _validate_pairs(self.sample)
-        for interval in self.intervals:
-            interval.validate()
+        validate_tags(self.tags)
 
     def scene_tags(self, scene: T4Scene, *, scope: Scope = "window") -> tuple[str, ...]:
-        """``key:value`` tags of the intervals that meet the Scene (``window``) or hold its
-        anchor (``anchor``), in first appearance order, each once."""
-        times = np.asarray(scene.timestamps_ns)
-        if scope == "window":
-            first, last = int(times[0]), int(times[-1])
-            selected = [i for i in self.intervals if i.meets(first, last)]
-        elif scope == "anchor":
-            anchor = int(times[scene.current_index])
-            selected = [i for i in self.intervals if i.contains(anchor)]
-        else:
-            raise ValueError("scope must be 'window' or 'anchor'")
-        return normalize_tags(
-            [f"{k}:{v}" for k, v in self.sample] + [f"{k}:{v}" for i in selected for k, v in i.tags]
-        )
+        return scene_tags(self.tags, scene, scope=scope)
 
     def to_proto(self, *, validate: bool = True) -> t4_scene_pb2.TagSet:
         from t4scene.protobuf.tag_sets import tag_set_to_proto

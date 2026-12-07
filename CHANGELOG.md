@@ -27,8 +27,8 @@ compatibility.
   `scene.output.perception_output`. Update planner adapters reading online detections
   to use `scene.current_frame.perception_output.objects`. Ground-truth
   annotations remain available independently on the same Scene.
-- Breaking change (`breaking-change`): `SceneMetadata.tags` is a structured
-  `TagSet` with whole-sample and interval labels. Scene metadata may also
+- Breaking change (`breaking-change`): `SceneMetadata.tags` is a list of key/value tags. Each tag applies
+  to the entire Scene, one instant (`at_ns`), or a half-open interval. Scene metadata may also
   carry a tag vocabulary version and a plain-text description of its keys and values. Both SDKs read the v0.1.0
   string column (now reserved field 3) and split each label at its first colon. New writers
   use field 5. Upgrade readers before writing structured tags. For example,

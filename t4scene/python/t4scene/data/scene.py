@@ -34,7 +34,7 @@ from .map import MapData, MapReference
 from .model_data import ModelData, validate_model_data
 from .objects import ObjectAnnotationSequence, LabelTaxonomy
 from .route import RouteData, RouteSequence
-from .tag_set import TagSet, TagTaxonomy
+from .tag_set import Tag, TagTaxonomy, legacy_tags, validate_tags
 from .output import SceneOutput
 from .timestamps import as_int64, scene_interval_ns, validate_current_index
 from .traffic_light import TrafficLightSequence
@@ -49,7 +49,7 @@ class SceneMetadata:
 
     scene_id: str  # Sample identity within the source.
     recording_id: str | None = None  # Recording boundary identity; never joins separate recordings.
-    tags: TagSet = field(default_factory=TagSet)
+    tags: list[Tag] = field(default_factory=list)
     # The vehicle that recorded the Scene, as its source names it.
     vehicle_id: str | None = field(default=None, kw_only=True)
 
@@ -61,11 +61,13 @@ class SceneMetadata:
             self.label_taxonomy.validate()
         if self.tag_taxonomy is not None:
             self.tag_taxonomy.validate()
-        self.tags.validate()
+        validate_tags(self.tags)
 
     def __post_init__(self):
-        if not isinstance(self.tags, TagSet):
-            self.tags = TagSet.from_legacy(self.tags)
+        if isinstance(self.tags, (list, tuple)) and all(isinstance(tag, Tag) for tag in self.tags):
+            self.tags = list(self.tags)
+        else:
+            self.tags = legacy_tags(self.tags)
         self.validate()
         if self.vehicle_id is not None and (
             not isinstance(self.vehicle_id, str) or not self.vehicle_id

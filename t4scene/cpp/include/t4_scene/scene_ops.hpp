@@ -516,43 +516,43 @@ inline void check_ids(const Objects &objects,
 
 // Validate the shared physical data contract independently of consumer
 // profiles.
-inline void TagSet::validate() const {
-  auto check = [](const std::vector<Tag> &tags) {
-    std::vector<std::string> labels;
-    for (const auto &[key, value] : tags) {
-      scene_detail::require(key.find(':') == std::string::npos,
-                            "invalid tag key");
-      labels.push_back(key + ":" + value);
+inline void validate_tags(const TagSet &tags) {
+  using namespace scene_detail;
+  std::set<std::tuple<std::string, std::string, decltype(Tag::timing)>> seen;
+  for (const auto &tag : tags) {
+    require(!tag.key.empty() && tag.key.find(':') == std::string::npos &&
+                !tag_boundary_space(tag.key),
+            "invalid tag key");
+    require(!tag.value.empty() && !tag_boundary_space(tag.value),
+            "invalid tag value");
+    if (const auto *span = std::get_if<TagInterval>(&tag.timing)) {
+      require(span->start_ns < span->end_ns, "invalid tag interval");
+      require(!span->key_ns || (span->start_ns <= *span->key_ns &&
+                                *span->key_ns < span->end_ns),
+              "tag interval key_ns must fall within the interval");
     }
-    scene_detail::require(scene_detail::normalized_tags(labels).size() ==
-                              labels.size(),
-                          "duplicate tag");
-  };
-  check(sample);
-  for (const auto &interval : intervals) {
-    scene_detail::require(interval.end_ns >= interval.start_ns &&
-                              !interval.tags.empty(),
-                          "invalid tag interval");
-    scene_detail::require(!interval.key_ns ||
-                              interval.contains(*interval.key_ns),
-                          "tag interval key_ns must fall within the interval");
-    check(interval.tags);
+    require(seen.emplace(tag.key, tag.value, tag.timing).second,
+            "duplicate tag");
   }
 }
-inline std::vector<std::string> TagSet::scene_tags(const T4Scene &scene,
-                                                   TagScope scope) const {
+inline std::vector<std::string> scene_tags(const TagSet &tags,
+                                           const T4Scene &scene,
+                                           TagScope scope = TagScope::Window) {
+  const auto first = scene.timestamps_ns.at(
+      scope == TagScope::Anchor ? scene.current_index : 0);
+  const auto last = scene.timestamps_ns.at(
+      scope == TagScope::Anchor ? scene.current_index : scene.size() - 1);
   std::vector<std::string> result;
-  auto append = [&](const auto &tags) {
-    for (const auto &[k, v] : tags)
-      result.push_back(k + ":" + v);
-  };
-  append(sample);
-  for (const auto &i : intervals)
-    if (scope == TagScope::Anchor
-            ? i.contains(scene.timestamps_ns.at(scene.current_index))
-            : i.meets(scene.timestamps_ns.at(0),
-                      scene.timestamps_ns.at(scene.size() - 1)))
-      append(i.tags);
+  for (const auto &tag : tags) {
+    if (const auto *at = std::get_if<int64_t>(&tag.timing)) {
+      if (*at < first || *at > last)
+        continue;
+    } else if (const auto *span = std::get_if<TagInterval>(&tag.timing)) {
+      if (span->start_ns > last || span->end_ns <= first)
+        continue;
+    }
+    result.push_back(tag.key + ":" + tag.value);
+  }
   return scene_detail::normalized_tags(result);
 }
 inline void PerceptionOutput::validate() const {
@@ -623,7 +623,7 @@ inline void T4Scene::validate() const {
     known(*frame_indices);
   check_column(goal_poses_3d, count, {4, 4});
   check_column(start_poses_3d, count, {4, 4});
-  scene_metadata.tags.validate();
+  validate_tags(scene_metadata.tags);
   auto valid_name = [](const std::string &value) {
     return !value.empty() && !tag_boundary_space(value);
   };
