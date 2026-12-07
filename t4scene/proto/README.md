@@ -4,7 +4,8 @@ The schema defines how Python and C++ exchange Scenes, including units,
 coordinates, timestamps, and missing values. All messages share the package
 `t4scene.protobuf`. The Scene is defined in [t4_scene.proto](t4_scene.proto).
 [common.proto](common.proto) holds arrays and coordinates, and
-[objects.proto](objects.proto) holds grouped object geometry.
+[objects.proto](objects.proto) holds grouped object geometry. [annotations.proto](annotations.proto)
+groups the reference annotation sequences carried by a Scene.
 [planning_output.proto](planning_output.proto) and [perception_output.proto](perception_output.proto)
 define the outputs of planners and perception systems. [scene_output.proto](scene_output.proto)
 groups these results for one decision anchor.
@@ -89,7 +90,19 @@ extents, which can differ.
 
 ## Object labels and perception output
 
-`annotations` holds reference object geometry and integer labels. The optional
+`annotations.objects` holds the reference object sequence. Its `values` store
+grouped geometry and integer labels. Its offsets, frame availability, observation
+times and source all belong to that object sequence. A missing object sequence
+means the Scene has no object annotations. In a present sequence,
+`available[i] = false` means frame i has no object annotation. A known frame
+can contain zero objects.
+
+Readers accept the v0.1.0 object sequence at Scene field 6 and expose it at
+`annotations.objects`. Writers use the annotation container at field 17.
+Upgrade readers before writing the new format. A Scene with both encodings is
+ambiguous and is rejected.
+
+The optional
 `output.perception_output` block can coexist with it. There is one row per Scene grid
 time. An absent row means no observation. A present output with an empty objects
 batch means the detector observed zero objects. The observation timestamp is

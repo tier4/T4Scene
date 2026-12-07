@@ -217,7 +217,7 @@ struct SceneOutput {
   void validate() const;
 };
 
-struct AnnotationSequence {
+struct ObjectAnnotationSequence {
   // Each geometry group has its own packed object rows.
   Objects values{};
   // bool [T]; false=missing batch, true may be empty.
@@ -232,6 +232,10 @@ struct AnnotationSequence {
   AnnotationSource source = AnnotationSource::Unspecified;
   // int64 [T], batch times; mask unknown times.
   std::optional<Array<int64_t>> timestamps_ns{};
+};
+
+struct AnnotationSequence {
+  std::optional<ObjectAnnotationSequence> objects{};
 };
 
 struct MapData {

@@ -3,6 +3,7 @@
 from google.protobuf.descriptor_pb2 import FileDescriptorProto
 
 from t4scene.protobuf import (
+    annotations_pb2,
     common_pb2,
     planning_output_pb2,
     objects_pb2,
@@ -27,6 +28,7 @@ def test_message_fields_are_numbered_in_declaration_order():
             check(nested)
 
     for module in (
+        annotations_pb2,
         common_pb2,
         planning_output_pb2,
         objects_pb2,

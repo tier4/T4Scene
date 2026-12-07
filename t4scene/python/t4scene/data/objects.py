@@ -68,7 +68,7 @@ class LabelTaxonomy:
         raise KeyError(f"load vocabulary {self.version!r} to resolve label {label}")
 
 
-#: AnnotationSequence.source: who made the annotations.
+#: ObjectAnnotationSequence.source: who made the annotations.
 ANNOTATION_SOURCES = ("human", "online", "auto_label")
 
 
@@ -371,7 +371,7 @@ def _validate_available(value, count, name):
 
 
 @dataclass(slots=True)
-class AnnotationSequence:
+class ObjectAnnotationSequence:
     """Packed geometry groups, each with independent time-to-object offsets."""
 
     values: Objects
@@ -474,3 +474,5 @@ Annotations = Objects
 BoxAnnotations = BoxObjects
 CylinderAnnotations = CylinderObjects
 PolygonAnnotations = PolygonObjects
+
+AnnotationSequence = ObjectAnnotationSequence

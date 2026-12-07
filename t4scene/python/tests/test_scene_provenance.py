@@ -8,7 +8,7 @@ import pytest
 from t4scene.data.frame import T4Frame
 from t4scene.data.objects import (
     Objects,
-    AnnotationSequence,
+    ObjectAnnotationSequence,
     BoxObjects,
     CylinderObjects,
 )
@@ -32,7 +32,7 @@ def _scene():
         ),
         [T4Frame(0, 100, annotations=first), T4Frame(1, 200, annotations=second)],
     )
-    scene.annotations.source = "human"
+    scene.annotations.objects.source = "human"
     return scene
 
 
@@ -41,12 +41,12 @@ def test_source_taxonomy_and_vehicle_round_trip_and_follow_slices():
     from t4scene.protobuf.scene import from_proto, to_proto
 
     message = to_proto(_scene())
-    assert message.annotations.source == message.annotations.HUMAN
+    assert message.annotations.objects.source == message.annotations.objects.HUMAN
     assert message.scene_metadata.vehicle_id == "vehicle-7"
     restored = from_proto(message)
     restored.validate()
     assert restored.scene_metadata.label_taxonomy.mapping == {}
-    assert restored.annotations.source == "human"
+    assert restored.annotations.objects.source == "human"
     assert restored.scene_metadata.vehicle_id == "vehicle-7"
     assert restored.scene_metadata.label_taxonomy.version == "example/objects@1"
     sliced = restored.slice_time(1, 2)
@@ -58,12 +58,12 @@ def test_absent_facts_stay_absent():
     from t4scene.protobuf.scene import from_proto, to_proto
 
     scene = _scene()
-    scene.annotations.source = None
+    scene.annotations.objects.source = None
     scene.scene_metadata = SceneMetadata(
         "drive/0001", label_taxonomy=scene.scene_metadata.label_taxonomy
     )
     restored = from_proto(to_proto(scene))
-    assert restored.annotations.source is None
+    assert restored.annotations.objects.source is None
     assert restored.scene_metadata.vehicle_id is None
 
 
@@ -80,5 +80,5 @@ def test_an_empty_vehicle_is_refused():
 
 
 def test_from_frames_states_no_source():
-    sequence = AnnotationSequence.from_frames([Objects(timestamp_ns=1)])
+    sequence = ObjectAnnotationSequence.from_frames([Objects(timestamp_ns=1)])
     assert sequence.source is None

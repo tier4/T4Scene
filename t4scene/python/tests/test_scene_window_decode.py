@@ -51,9 +51,9 @@ def test_window_equals_whole_decode_then_slice(rows, packed_scene):
     assert wire(window) == wire(expected)
     assert window.current_index == expected.current_index
     for group in ("boxes", "polygons"):
-        ids = getattr(window.annotations.values, group).track_ids
+        ids = getattr(window.annotations.objects.values, group).track_ids
         assert isinstance(ids, list)
-        assert ids == list(getattr(expected.annotations.values, group).track_ids)
+        assert ids == list(getattr(expected.annotations.objects.values, group).track_ids)
     assert [row is None for row in window.cameras] == [row is None for row in expected.cameras]
     assert [row is None for row in window.lidar] == [row is None for row in expected.lidar]
 
@@ -146,11 +146,15 @@ def set_offsets(array, values):
     ("column", "stored", "malformed"),
     [
         # Python would read [-5:-1] from the end of the column and return other rows' boxes.
-        (lambda m: m.annotations.box_offsets, [0, 1, 3, 3, 7, 12], [0, 1, 3, -5, -1, 12]),
-        (lambda m: m.annotations.box_offsets, [0, 1, 3, 3, 7, 12], [0, 1, 3, 3, 13, 12]),
-        (lambda m: m.annotations.box_offsets, [0, 1, 3, 3, 7, 12], [0, 1, 3, 8, 7, 12]),
-        (lambda m: m.annotations.polygon_offsets, [0, 1, 2, 2, 3, 4], [0, 1, 2, -2, -1, 4]),
-        (lambda m: m.annotations.values.polygons.offsets, [0, 3, 6, 9, 12], [0, 3, -6, -3, 12]),
+        (lambda m: m.annotations.objects.box_offsets, [0, 1, 3, 3, 7, 12], [0, 1, 3, -5, -1, 12]),
+        (lambda m: m.annotations.objects.box_offsets, [0, 1, 3, 3, 7, 12], [0, 1, 3, 3, 13, 12]),
+        (lambda m: m.annotations.objects.box_offsets, [0, 1, 3, 3, 7, 12], [0, 1, 3, 8, 7, 12]),
+        (lambda m: m.annotations.objects.polygon_offsets, [0, 1, 2, 2, 3, 4], [0, 1, 2, -2, -1, 4]),
+        (
+            lambda m: m.annotations.objects.values.polygons.offsets,
+            [0, 3, 6, 9, 12],
+            [0, 3, -6, -3, 12],
+        ),
         (lambda m: m.traffic_lights.group_offsets, [0, 1, 2, 2, 3, 4], [0, 1, 2, -2, -1, 4]),
         (lambda m: m.traffic_lights.values.element_offsets, [0, 2, 4, 6, 8], [0, 2, -4, -2, 8]),
         (lambda m: m.traffic_lights.values.element_offsets, [0, 2, 4, 6, 8], [0, 2, 4, 9, 8]),
@@ -173,8 +177,8 @@ def test_window_rejects_malformed_offsets_it_would_index_with(
 
 def test_window_rejects_offsets_of_the_wrong_length(packed_scene):
     message = pb.T4Scene.FromString(packed_scene.to_proto().SerializeToString())
-    set_offsets(message.annotations.box_offsets, [0, 1, 3, 3, 7])
-    message.annotations.box_offsets.shape[:] = [5]
+    set_offsets(message.annotations.objects.box_offsets, [0, 1, 3, 3, 7])
+    message.annotations.objects.box_offsets.shape[:] = [5]
     with pytest.raises(ValueError, match="one integer boundary per row"):
         T4Scene.from_proto(message, rows=(0, 2), current_index=1, validate=False)
 
@@ -186,7 +190,7 @@ def test_window_at_an_end_of_the_scene_checks_that_end_of_the_column(
     column, end, validate, packed_scene
 ):
     message = pb.T4Scene.FromString(packed_scene.to_proto().SerializeToString())
-    offsets = getattr(message.annotations, column)
+    offsets = getattr(message.annotations.objects, column)
     values = np.frombuffer(offsets.data, dtype="<i8").copy()
     values[end] += 1 if end == 0 else -1
     set_offsets(offsets, values)

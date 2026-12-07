@@ -614,8 +614,8 @@ inline ::t4scene::PerceptionOutput read(const wire::PerceptionOutput &in) {
         read_array<double>(in.existence_probabilities());
   return out;
 }
-inline void write(const ::t4scene::AnnotationSequence &in,
-                  wire::AnnotationSequence &out) {
+inline void write(const ::t4scene::ObjectAnnotationSequence &in,
+                  wire::ObjectAnnotationSequence &out) {
   out.Clear();
   write(in.values, *out.mutable_values());
   write(in.available, *out.mutable_available());
@@ -631,13 +631,15 @@ inline void write(const ::t4scene::AnnotationSequence &in,
   if (in.timestamps_ns) {
     write(*in.timestamps_ns, *out.mutable_timestamps_ns());
   }
-  out.set_source(static_cast<wire::AnnotationSequence::Source>(in.source));
+  out.set_source(
+      static_cast<wire::ObjectAnnotationSequence::Source>(in.source));
 }
-inline ::t4scene::AnnotationSequence read(const wire::AnnotationSequence &in) {
-  ::t4scene::AnnotationSequence out;
-  require(in.has_values(), "AnnotationSequence.values is required");
+inline ::t4scene::ObjectAnnotationSequence
+read(const wire::ObjectAnnotationSequence &in) {
+  ::t4scene::ObjectAnnotationSequence out;
+  require(in.has_values(), "ObjectAnnotationSequence.values is required");
   out.values = read(in.values());
-  require(in.has_available(), "AnnotationSequence.available is required");
+  require(in.has_available(), "ObjectAnnotationSequence.available is required");
   out.available = read_array<bool>(in.available());
   if (in.has_box_offsets()) {
     out.box_offsets = read_array<int64_t>(in.box_offsets());
@@ -651,7 +653,7 @@ inline ::t4scene::AnnotationSequence read(const wire::AnnotationSequence &in) {
   if (in.has_timestamps_ns()) {
     out.timestamps_ns = read_array<int64_t>(in.timestamps_ns());
   }
-  require(wire::AnnotationSequence::Source_IsValid(in.source()),
+  require(wire::ObjectAnnotationSequence::Source_IsValid(in.source()),
           "unknown annotation source");
   out.source = static_cast<::t4scene::AnnotationSource>(in.source());
   return out;
@@ -965,7 +967,9 @@ inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
     write(*in.ego, *out.mutable_ego());
   }
   if (in.annotations) {
-    write(*in.annotations, *out.mutable_annotations());
+    auto *annotations = out.mutable_annotations();
+    if (in.annotations->objects)
+      write(*in.annotations->objects, *annotations->mutable_objects());
   }
   if (in.output)
     write(*in.output, *out.mutable_output());
@@ -1022,7 +1026,13 @@ inline ::t4scene::T4Scene read(const wire::T4Scene &in) {
     out.ego = read(in.ego());
   }
   if (in.has_annotations()) {
-    out.annotations = read(in.annotations());
+    require(!in.has_legacy_object_annotations(),
+            "mixed legacy and structured annotations");
+    auto &annotations = out.annotations.emplace();
+    if (in.annotations().has_objects())
+      annotations.objects = read(in.annotations().objects());
+  } else if (in.has_legacy_object_annotations()) {
+    out.annotations.emplace().objects = read(in.legacy_object_annotations());
   }
   if (in.has_output())
     out.output = read(in.output());

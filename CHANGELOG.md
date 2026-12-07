@@ -7,6 +7,9 @@ compatibility.
 
 ### Standalone SDK
 
+- Reference objects now live at `scene.annotations.objects`, including their offsets,
+  availability, observation times and source. Both SDKs read legacy Scene field 6
+  and write the annotation container at field 17. Upgrade readers before writers.
 - `SceneOutput` can be exchanged independently or attached at `scene.output`.
   Its optional perception and planning blocks share the input Scene ID and decision time.
 - `EgoPlan` exchanges candidate poses, sample times, optional scores and the
@@ -28,7 +31,7 @@ compatibility.
   use field 5. Upgrade readers before writing structured tags. For example,
   `weather:rain` becomes a sample tag with key `weather` and value `rain`.
 - The generated protobuf definitions are split across `common.proto`,
-  `objects.proto`, `perception_output.proto`, `planning_output.proto`, `scene_output.proto`, and `t4_scene.proto`.
+  `objects.proto`, `annotations.proto`, `perception_output.proto`, `planning_output.proto`, `scene_output.proto`, and `t4_scene.proto`.
   Compile the full set when generating your own bindings. In Python import
   shared arrays from `common_pb2` and object geometry from `objects_pb2`.
   C++ consumers use the corresponding generated headers in `t4_scene/protobuf/`.

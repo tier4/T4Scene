@@ -6,7 +6,7 @@ import pytest
 from t4scene.data.frame import T4Frame
 from t4scene.data.objects import (
     Objects,
-    AnnotationSequence,
+    ObjectAnnotationSequence,
     BoxObjects,
     CylinderObjects,
     PolygonObjects,
@@ -48,7 +48,7 @@ def test_mixed_groups_pack_independently_and_identity_can_change_shape():
         cylinders=CylinderObjects(np.array([[12.0, 24.0, 3.0]]), track_ids=["poly"]),
         timestamp_ns=130,
     )
-    sequence = AnnotationSequence.from_frames([first, None, Objects(), last])
+    sequence = ObjectAnnotationSequence.from_frames([first, None, Objects(), last])
     sequence.validate(4)
     np.testing.assert_array_equal(sequence.box_offsets, [0, 1, 1, 1, 1])
     np.testing.assert_array_equal(sequence.cylinder_offsets, [0, 1, 1, 1, 2])
@@ -85,12 +85,12 @@ def test_mixed_scene_and_camera_protobuf_roundtrip():
         assert value.timestamp_ns == 100
     np.testing.assert_array_equal(restored.frame_at(3).annotations.polygons.offsets, [0, 3])
     # Packed polygons have two object rings, independently of time offsets.
-    np.testing.assert_array_equal(restored.annotations.values.polygons.offsets, [0, 3, 6])
+    np.testing.assert_array_equal(restored.annotations.objects.values.polygons.offsets, [0, 3, 6])
 
 
 def test_missing_polygon_geometry_keeps_identity_and_partial_height():
     missing = PolygonObjects(np.zeros((1, 3)), track_ids=["missing"], heights=np.ma.masked_all(1))
-    sequence = AnnotationSequence.from_frames(
+    sequence = ObjectAnnotationSequence.from_frames(
         [Objects(polygons=missing), Objects(polygons=polygon())]
     )
     sequence.validate(2)
@@ -115,14 +115,14 @@ def test_duplicate_known_ids_rejected_within_batch_but_not_across_time(where):
     with pytest.raises(ValueError, match="unique"):
         batch.validate()
     with pytest.raises(ValueError, match="unique"):
-        AnnotationSequence.from_frames([batch])
+        ObjectAnnotationSequence.from_frames([batch])
     good = Objects(polygons=polygon())
-    AnnotationSequence.from_frames([good, good]).validate(2)
+    ObjectAnnotationSequence.from_frames([good, good]).validate(2)
 
 
 def test_trusted_packing_does_not_disable_explicit_sequence_validation():
     batch = Objects(boxes=BoxObjects(np.zeros((2, 3)), track_ids=["same", "same"]))
-    sequence = AnnotationSequence.from_frames([batch], validate=False)
+    sequence = ObjectAnnotationSequence.from_frames([batch], validate=False)
     with pytest.raises(ValueError, match="unique"):
         sequence.validate(1)
 
@@ -161,11 +161,11 @@ def test_malformed_sequence_offsets_and_cross_group_ids_are_rejected_on_decode()
 
     scene = T4Scene.from_frames(SceneMetadata("bad"), [T4Frame(0, 100, annotations=mixed())])
     wire = to_proto(scene)
-    wire.annotations.ClearField("polygon_offsets")
+    wire.annotations.objects.ClearField("polygon_offsets")
     with pytest.raises(ValueError, match="requires time offsets"):
         from_proto(wire)
     wire = to_proto(scene)
-    wire.annotations.values.polygons.track_ids.values[0].value = "box"
+    wire.annotations.objects.values.polygons.track_ids.values[0].value = "box"
     with pytest.raises(ValueError, match="unique"):
         from_proto(wire)
 

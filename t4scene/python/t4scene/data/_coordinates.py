@@ -292,8 +292,11 @@ def reanchor(scene, origin, reanchor_model_data):
         return replace(objects, **{k: change.objects(v) for k, v in objects.iter_groups()})
 
     annotations = scene.annotations
-    if annotations is not None:
-        annotations = replace(annotations, values=transform_objects(annotations.values))
+    if annotations is not None and annotations.objects is not None:
+        objects = annotations.objects
+        annotations = replace(
+            annotations, objects=replace(objects, values=transform_objects(objects.values))
+        )
     registration = change.registration(scene.global_origin_3d)
     if model_data:
         model_data = reanchor_model_data(model_data, change.to_new())

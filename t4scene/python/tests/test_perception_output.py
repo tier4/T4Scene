@@ -47,7 +47,7 @@ def test_private_vocabulary_validates_both_gt_and_perception(packed_scene):
     with pytest.raises(ValueError, match="conflicts"):
         LabelTaxonomy(DEFAULT_LABEL_TAXONOMY, {2: "cart"}).validate()
     packed_scene.scene_metadata.label_taxonomy = LabelTaxonomy("example@1", {101: "cart"})
-    group = packed_scene.annotations.values.boxes
+    group = packed_scene.annotations.objects.values.boxes
     group.labels = np.full(len(group), 101)
     detection = PerceptionOutput(
         Objects(boxes=BoxObjects(np.zeros((1, 3)), labels=np.array([101])))
@@ -56,7 +56,7 @@ def test_private_vocabulary_validates_both_gt_and_perception(packed_scene):
     packed_scene.output.perception_output = [detection] * len(packed_scene.timestamps_ns)
     wire = packed_scene.to_proto()
     assert dict(wire.scene_metadata.label_taxonomy.mapping) == {101: "cart"}
-    assert "label_taxonomy" not in wire.annotations.values.DESCRIPTOR.fields_by_name
+    assert "label_taxonomy" not in wire.annotations.objects.values.DESCRIPTOR.fields_by_name
     detection.objects.boxes.labels[0] = 102
     with pytest.raises(ValueError, match="category index"):
         packed_scene.validate()

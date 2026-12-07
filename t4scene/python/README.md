@@ -183,7 +183,7 @@ payload = scene.output.to_proto().SerializeToString()
 ```
 
 `scene.output.perception_output` holds one observation per input row and can
-coexist with the reference objects in `scene.annotations`.
+coexist with the reference objects in `scene.annotations.objects`.
 
 ## Return a plan for a Scene
 
@@ -203,7 +203,9 @@ print(plan.timestamps_ns)  # [1500000000 2000000000 2500000000]
 
 plans = EgoPlans([plan], PlanSource("my-planner", revision="1.0"))
 Path("plans.pb").write_bytes(plans.to_proto().SerializeToString())
-restored = EgoPlans.from_proto(planning_output_pb2.EgoPlans.FromString(Path("plans.pb").read_bytes()))
+restored = EgoPlans.from_proto(
+    planning_output_pb2.EgoPlans.FromString(Path("plans.pb").read_bytes())
+)
 assert restored.find(scene).is_for(scene)
 ```
 

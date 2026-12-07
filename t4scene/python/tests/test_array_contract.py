@@ -12,7 +12,7 @@ from t4scene.data.frame import T4Frame
 from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapData
 from t4scene.data.objects import (
-    AnnotationSequence,
+    ObjectAnnotationSequence,
     BoxObjects,
     CylinderObjects,
     ObjectAttributes,
@@ -76,7 +76,7 @@ def test_array_is_the_same_alias_at_both_public_entry_points():
         (CylinderObjects, ("dimensions",)),
         (PolygonObjects, ("vertices", "offsets", "footprint_available", "heights")),
         (
-            AnnotationSequence,
+            ObjectAnnotationSequence,
             ("available", "box_offsets", "cylinder_offsets", "polygon_offsets", "timestamps_ns"),
         ),
         (

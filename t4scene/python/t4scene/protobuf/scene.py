@@ -10,7 +10,8 @@ import numpy as np
 from t4scene.data.tag_set import TagSet, TagTaxonomy
 from t4scene.data.output import SceneOutput
 from t4scene.data.ego import EgoSequence
-from t4scene.data.objects import AnnotationSequence, LabelTaxonomy
+from t4scene.data.annotations import AnnotationSequence
+from t4scene.data.objects import ObjectAnnotationSequence, LabelTaxonomy
 from t4scene.data.scene import ModelData, SceneMetadata, T4Scene
 
 from ._generated import t4_scene_pb2 as pb
@@ -82,7 +83,9 @@ def to_proto(
     if scene.ego is not None:
         write_block(scene.ego, result.ego)
     if scene.annotations is not None:
-        write_block(scene.annotations, result.annotations)
+        result.annotations.SetInParent()
+        if scene.annotations.objects is not None:
+            write_block(scene.annotations.objects, result.annotations.objects)
     write_blocks(scene, result, map_resources)
     if model_data is not None:
         result.model_data.CopyFrom(model_data_to_proto(model_data))
@@ -125,7 +128,7 @@ def _check_window_offsets(scene, start, stop):
     count = len(scene.timestamps_ns)
     if not 0 <= start < stop <= count:
         raise ValueError("window rows must be in bounds")
-    annotations = scene.annotations
+    annotations = scene.annotations.objects if scene.annotations is not None else None
     if annotations is not None:
         for kind, group in annotations.values.iter_groups():
             name = {"boxes": "box", "cylinders": "cylinder", "polygons": "polygon"}[kind]
@@ -208,6 +211,7 @@ def from_proto(
             "current_index",
             "ego",
             "annotations",
+            "legacy_object_annotations",
             "output",
             "map",
             "routes",
@@ -218,12 +222,21 @@ def from_proto(
         ),
     )
     annotations = None
+    block = None
     if message.HasField("annotations"):
-        block = message.annotations
+        if message.HasField("legacy_object_annotations"):
+            raise ValueError("mixed legacy and structured annotations")
+        annotations = AnnotationSequence()
+        if message.annotations.HasField("objects"):
+            block = message.annotations.objects
+    elif message.HasField("legacy_object_annotations"):
+        annotations = AnnotationSequence()
+        block = message.legacy_object_annotations
+    if block is not None:
         for name in ("values", "available"):
             if not block.HasField(name):
                 raise ValueError(f"missing required annotations field: {name}")
-        annotations = read_block(block, AnnotationSequence, lazy_strings=window)
+        annotations.objects = read_block(block, ObjectAnnotationSequence, lazy_strings=window)
     if metadata.legacy_tags and metadata.HasField("tags"):
         raise ValueError("mixed legacy and structured tags")
     if message.HasField("output"):

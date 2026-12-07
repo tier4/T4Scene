@@ -367,7 +367,7 @@ std::optional<Group> cut_group(const std::optional<Group> &group,
   require(begin >= 0 && end >= begin, "invalid object range");
   return cut_columns(*group, begin, end - begin);
 }
-inline Objects cut_annotations(const AnnotationSequence &sequence,
+inline Objects cut_annotations(const ObjectAnnotationSequence &sequence,
                                std::size_t first, std::size_t count) {
   return {cut_group(sequence.values.boxes, sequence.box_offsets, first, count),
           cut_group(sequence.values.cylinders, sequence.cylinder_offsets, first,
@@ -488,7 +488,7 @@ normalized_tags(const std::vector<std::string> &tags) {
 }
 inline void check_ids(const Objects &objects,
                       std::vector<std::string_view> &ids,
-                      const AnnotationSequence *sequence = nullptr,
+                      const ObjectAnnotationSequence *sequence = nullptr,
                       std::size_t row = 0) {
   ids.clear();
   auto collect = [&](const auto &group, auto member) {
@@ -505,9 +505,9 @@ inline void check_ids(const Objects &objects,
       if (const auto &id = group->track_ids->at(i))
         ids.emplace_back(*id);
   };
-  collect(objects.boxes, &AnnotationSequence::box_offsets);
-  collect(objects.cylinders, &AnnotationSequence::cylinder_offsets);
-  collect(objects.polygons, &AnnotationSequence::polygon_offsets);
+  collect(objects.boxes, &ObjectAnnotationSequence::box_offsets);
+  collect(objects.cylinders, &ObjectAnnotationSequence::cylinder_offsets);
+  collect(objects.polygons, &ObjectAnnotationSequence::polygon_offsets);
   std::sort(ids.begin(), ids.end());
   require(std::adjacent_find(ids.begin(), ids.end()) == ids.end(),
           "duplicate track ID in one batch");
@@ -632,8 +632,8 @@ inline void T4Scene::validate() const {
       }
     }
   }
-  if (annotations)
-    check_labels(annotations->values, scene_metadata.label_taxonomy);
+  if (annotations && annotations->objects)
+    check_labels(annotations->objects->values, scene_metadata.label_taxonomy);
   if (output) {
     output->validate();
     require(output->scene_id == scene_metadata.scene_id &&
@@ -673,8 +673,8 @@ inline void T4Scene::validate() const {
     }
   }
   std::vector<std::string_view> ids;
-  if (annotations) {
-    const auto &s = *annotations;
+  if (annotations && annotations->objects) {
+    const auto &s = *annotations->objects;
     shape(s.available, {count});
     known(s.available);
     check_column(s.timestamps_ns, count);
@@ -810,17 +810,20 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
   if (ego)
     out.ego = cut_columns(*ego, start, count);
   if (annotations) {
-    auto &s = out.annotations.emplace();
-    s.values = cut_annotations(*annotations, start, count);
-    s.available = annotations->available.slice_rows(start, count);
-    s.timestamps_ns = cut(annotations->timestamps_ns, start, count);
-    if (annotations->box_offsets)
-      s.box_offsets = rebase(*annotations->box_offsets, start, count);
-    if (annotations->cylinder_offsets)
-      s.cylinder_offsets = rebase(*annotations->cylinder_offsets, start, count);
-    if (annotations->polygon_offsets)
-      s.polygon_offsets = rebase(*annotations->polygon_offsets, start, count);
-    s.source = annotations->source;
+    out.annotations.emplace();
+    if (const auto &objects = annotations->objects) {
+      auto &s = out.annotations->objects.emplace();
+      s.values = cut_annotations(*objects, start, count);
+      s.available = objects->available.slice_rows(start, count);
+      s.timestamps_ns = cut(objects->timestamps_ns, start, count);
+      if (objects->box_offsets)
+        s.box_offsets = rebase(*objects->box_offsets, start, count);
+      if (objects->cylinder_offsets)
+        s.cylinder_offsets = rebase(*objects->cylinder_offsets, start, count);
+      if (objects->polygon_offsets)
+        s.polygon_offsets = rebase(*objects->polygon_offsets, start, count);
+      s.source = objects->source;
+    }
   }
   if (traffic_lights) {
     auto &s = out.traffic_lights.emplace();
@@ -902,9 +905,11 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
     e.turn_indicator_timestamp_ns =
         scalar(ego->turn_indicator_timestamps_ns, index);
   }
-  if (annotations && annotations->available.at(index)) {
-    out.annotations = cut_annotations(*annotations, index, 1);
-    out.annotations->timestamp_ns = scalar(annotations->timestamps_ns, index);
+  if (annotations && annotations->objects &&
+      annotations->objects->available.at(index)) {
+    out.annotations = cut_annotations(*annotations->objects, index, 1);
+    out.annotations->timestamp_ns =
+        scalar(annotations->objects->timestamps_ns, index);
   }
   if (traffic_lights && traffic_lights->available.at(index)) {
     const auto begin = traffic_lights->group_offsets.at(index);

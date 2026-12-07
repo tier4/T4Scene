@@ -106,7 +106,7 @@ SPECS = {
         "footprint_available": _spec("?", (None,), allow_mask=False),
         "heights": _spec(_F64, (None,)),
     },
-    "AnnotationSequence": {
+    "ObjectAnnotationSequence": {
         "timestamps_ns": _spec(_I64, (None,)),
         **{
             name + "_offsets": _spec(_I64, (None,), allow_mask=False)
