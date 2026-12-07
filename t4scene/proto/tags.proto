@@ -19,8 +19,10 @@ message Tag {
 }
 message TagGroup {
   repeated Tag values = 1; // Key/value pairs from one annotation event.
-  // With no timing the tag applies to the whole Scene. With only at_ns it
-  // applies at that instant. With an interval it applies throughout the interval.
-  optional int64 at_ns = 2; // When both are set, a representative instant inside interval_ns.
+  // Omit both at_ns and interval_ns to apply the tags to the entire Scene.
+  // Set only at_ns to apply them at that instant.
+  // Set interval_ns to apply them throughout [start_ns, end_ns).
+  // If both fields are set, at_ns marks a representative instant within that interval.
+  optional int64 at_ns = 2;
   TimeInterval interval_ns = 3;
 }

@@ -299,8 +299,8 @@ and by which metrics, belongs to the evaluating tool.
 `T4SceneTags` stores annotation events for one Scene ID. One optional
 `tag_taxonomy` gives the vocabulary version and a free-text description for
 the entire file. Each `TagGroup` holds one or more key/value pairs from one
-event. Separate groups can share identical time bounds. Omit timing for a
-whole-Scene event. An `at_ns` alone applies at that instant. An `interval_ns`
+event. Separate groups can share identical time bounds. Omit both `at_ns` and `interval_ns`
+for a whole-Scene event. An `at_ns` alone applies at that instant. An `interval_ns`
 uses the shared `TimeInterval` from `common.proto` and applies throughout
 `[start_ns, end_ns)`. If both fields are present, `at_ns` marks a representative
 instant in the interval. Window and anchor queries match the full interval.
