@@ -278,10 +278,11 @@ struct ReceiptCutoffs {
   }
 };
 template <class Msg>
-const Msg *
-pack_selected(T4Scene &scene, const Samples<std::shared_ptr<const Msg>> &rows,
-              const Input &input, const Config &config, int64_t anchor,
-              const ReceiptCutoffs &cutoffs, bool measurement_order = true) {
+std::vector<const Msg *>
+select_rows(const T4Scene &scene,
+            const Samples<std::shared_ptr<const Msg>> &rows, const Input &input,
+            const Config &config, int64_t anchor, const ReceiptCutoffs &cutoffs,
+            bool measurement_order = true) {
   // Receipt-ordered route samples use their receipt time as the selection key.
   const bool by_receipt = input.rule.method == Method::LatestReceived;
   const auto visibility = by_receipt ? Visibility::All : config.visibility;
@@ -308,6 +309,15 @@ pack_selected(T4Scene &scene, const Samples<std::shared_ptr<const Msg>> &rows,
         select(split && i > scene.current_index ? future : past, cutoff, rule);
     selected.push_back(sample ? sample->value.get() : nullptr);
   }
+  return selected;
+}
+template <class Msg>
+const Msg *
+pack_selected(T4Scene &scene, const Samples<std::shared_ptr<const Msg>> &rows,
+              const Input &input, const Config &config, int64_t anchor,
+              const ReceiptCutoffs &cutoffs, bool measurement_order = true) {
+  const auto selected = select_rows(scene, rows, input, config, anchor, cutoffs,
+                                    measurement_order);
   pack(scene, selected);
   return selected.at(scene.current_index);
 }
@@ -534,11 +544,10 @@ struct SceneBuilder::Impl {
       pack_selected(scene, indicator, it->second, config, anchor, cutoffs);
     if (auto it = config.additional.find("annotations");
         it != config.additional.end()) {
-      const auto observations =
-          eligible(annotations, config.monotonic, config.visibility, anchor,
-                   cutoffs.inputs);
-      if (const auto sample = select(observations, anchor, it->second.rule))
-        pack_perception(scene, *sample->value);
+      const auto tracks =
+          select_rows(scene, annotations, it->second, config, anchor, cutoffs);
+      pack_tracks(scene, tracks, config.tracked_objects_as_output,
+                  config.window);
     }
     if (auto it = config.additional.find("traffic_lights");
         it != config.additional.end())
@@ -661,8 +670,7 @@ T4Scene SceneBuilder::convert(
     throw std::invalid_argument("unexpected annotations frame");
   auto objects = read_perception(msg, impl_->box_expansion);
   auto scene = observation(objects.objects.timestamp_ns.value());
-  scene.output.emplace(t4scene::SceneOutput::for_scene(scene))
-      .perception_output.emplace(std::move(objects));
+  pack_tracks(scene, {&objects}, impl_->config.tracked_objects_as_output, true);
   scene.validate();
   return scene;
 }

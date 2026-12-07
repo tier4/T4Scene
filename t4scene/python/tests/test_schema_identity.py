@@ -24,7 +24,6 @@ def test_message_fields_are_numbered_in_declaration_order():
         )
         if message.name == "SceneMetadata":
             assert reserved == {3}
-            assert "legacy_tags" in message.reserved_name
             assert "legacy_tags" not in {field.name for field in message.field}
         for nested in message.nested_type:
             check(nested)

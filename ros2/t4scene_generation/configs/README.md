@@ -191,6 +191,13 @@ within `max_age_ns`. Traffic lights also support
 [`previous_per_group`](#select-traffic-lights-per-group). `nearest` takes
 the closest measurement within `max_delta_ns` and chooses the earlier one in a tie.
 
+For tracked objects, `resampling.annotations.options.destination` accepts
+`object_annotations` (default) or `scene_output`. The default packs selected tracks
+for every grid row and records their `ONLINE` origin. The output destination
+retains confidence values and emits one snapshot at the current frame in window
+mode or one per grid row in range mode. A snapshot without an eligible message
+has no perception output. A received empty message has a present, empty object batch.
+
 When a source rounds timestamps, `previous` and `previous_per_group` can
 accept a measurement slightly after the row. `range.yaml`, `window.yaml`, and
 `online.yaml` allow up to 1 µs for tracked objects:

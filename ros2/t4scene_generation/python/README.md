@@ -149,7 +149,10 @@ If you only need to convert an observation while keeping your own history,
 `builder.convert(tracked_objects_msg)` returns a one-row Scene at the message's
 measurement time and leaves the buffer untouched.
 
-Read online tracks from `scene.current_frame.perception_output`. Use `convert_perception_output()` for a standalone observation with confidence, or `convert_tracked_objects()` for just its geometry and labels.
+The generator writes tracked objects to per-frame object annotations by default, with source `ONLINE`.
+Set `resampling.annotations.options.destination: scene_output` to keep confidence values in
+`scene.outputs`. A window contains one snapshot for the current frame. A range contains one
+snapshot per grid timestamp. Use `convert_perception_output()` for a standalone observation.
 It returns one timestamped `Objects` batch. For sensor-frame input, supply
 the 4×4 rigid transform from the message frame to the Scene frame at the
 message stamp. For input already in the Scene frame, omit the transform.

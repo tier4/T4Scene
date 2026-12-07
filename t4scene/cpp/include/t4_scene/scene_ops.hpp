@@ -578,8 +578,20 @@ inline bool SceneOutput::is_for(const T4Scene &scene) const {
          timestamp_ns == scene.timestamps_ns.at(scene.current_index);
 }
 inline const SceneOutput *SceneOutputs::find(const T4Scene &scene) const {
+  return find(scene, scene.current_index);
+}
+inline const SceneOutput *SceneOutputs::find(const T4Scene &scene,
+                                             size_t index) const {
+  if (index >= scene.size())
+    return nullptr;
+  const auto matches = [&](const SceneOutput &row) {
+    return row.scene_id == scene.scene_metadata.scene_id &&
+           row.timestamp_ns == scene.timestamps_ns.at(index);
+  };
+  if (index < outputs.size() && matches(outputs[index]))
+    return &outputs[index];
   for (const auto &output : outputs)
-    if (output.is_for(scene))
+    if (matches(output))
       return &output;
   return nullptr;
 }
@@ -657,14 +669,18 @@ inline void T4Scene::validate() const {
   }
   if (object_annotations)
     check_labels(object_annotations->values, scene_metadata.label_taxonomy);
-  if (output) {
-    output->validate();
-    require(output->scene_id == scene_metadata.scene_id &&
-                output->timestamp_ns == timestamps_ns.at(current_index),
-            "output must match the Scene ID and anchor");
-    if (output->perception_output)
-      check_labels(output->perception_output->objects,
-                   scene_metadata.label_taxonomy);
+  if (outputs) {
+    outputs->validate();
+    for (const auto &row : outputs->outputs) {
+      require(row.scene_id == scene_metadata.scene_id &&
+                  std::binary_search(timestamps_ns.data(),
+                                     timestamps_ns.data() + count,
+                                     row.timestamp_ns),
+              "output must match the Scene ID and a frame timestamp");
+      if (row.perception_output)
+        check_labels(row.perception_output->objects,
+                     scene_metadata.label_taxonomy);
+    }
   }
   if (global_origin_3d)
     check_pose(global_origin_3d->data());
@@ -810,7 +826,13 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
     out.model_data = slice_model_data(*model_data, start, stop);
   } else
     out.model_data = model_data;
-  out.output = output;
+  if (outputs) {
+    auto &rows = out.outputs.emplace().outputs;
+    for (const auto &row : outputs->outputs)
+      if (timestamps_ns.at(start) <= row.timestamp_ns &&
+          row.timestamp_ns <= timestamps_ns.at(stop - 1))
+        rows.push_back(row);
+  }
   out.timestamps_ns = timestamps_ns.slice_rows(start, count);
   out.current_index = current_index - start;
   out.frame_indices = cut(frame_indices, start, count);
@@ -934,7 +956,7 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
   }
   if (cameras)
     out.cameras = cameras->at(index);
-  if (output && index == current_index) {
+  if (const auto *output = outputs ? outputs->find(*this, index) : nullptr) {
     out.perception_output = output->perception_output;
     out.planning_output = output->planning_output;
     out.output_attributes = output->attributes;

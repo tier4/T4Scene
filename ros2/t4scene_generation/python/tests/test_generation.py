@@ -6,6 +6,8 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
+import yaml
+
 from ament_index_python.packages import get_package_share_directory
 from autoware_vehicle_msgs.msg import SteeringReport, TurnIndicatorsReport
 from autoware_perception_msgs.msg import (
@@ -73,6 +75,43 @@ def test_monotonic_odometry_warns_after_pruning_the_buffer(capfd):
     assert "precedes discard cutoff" in capfd.readouterr().err
     builder.reset()
     assert builder.ingest(odometry(1), 103 * STEP)
+
+
+def test_tracks_as_annotations_or_output_snapshots():
+    for mode in ("window", "range"):
+        for destination in ("object_annotations", "scene_output"):
+            config = yaml.safe_load((CONFIGS / f"{mode}.yaml").read_text())
+            if mode == "window":
+                config["grid"].update(history_steps=1, future_steps=1)
+            config["resampling"]["annotations"]["options"] = {"destination": destination}
+            builder = SceneBuilder(config)
+            for i in range(3):
+                assert builder.ingest(odometry(i), i * STEP)
+            empty = TrackedObjects()
+            empty.header.frame_id = "map"
+            empty.header.stamp.nanosec = STEP
+            assert builder.ingest(empty, STEP)
+            scene = (
+                builder.build_window(STEP, "drive")
+                if mode == "window"
+                else builder.build_range("drive")
+            )
+            assert scene.timestamps_ns.tolist() == [0, STEP, 2 * STEP]
+            if destination == "object_annotations":
+                assert scene.outputs is None
+                assert scene.scene_metadata.object_annotation_source == "online"
+                assert scene.object_annotations.available.tolist() == [False, True, True]
+                assert len(scene.frame_at(1).annotations) == 0
+            else:
+                assert scene.object_annotations is None
+                rows = scene.outputs.outputs
+                assert [row.timestamp_ns for row in rows] == (
+                    [STEP] if mode == "window" else scene.timestamps_ns.tolist()
+                )
+                assert len(scene.frame_at(1).perception_output.objects) == 0
+                if mode == "range":
+                    assert rows[0].perception_output is None
+                    assert rows[2].perception_output.objects.timestamp_ns == STEP
 
 
 class InstalledGenerationTest(unittest.TestCase):
@@ -394,15 +433,13 @@ class InstalledGenerationTest(unittest.TestCase):
         np.testing.assert_allclose(boxes.velocities[0], [0.0, 0.0], atol=1e-14)
         builder = SceneBuilder(CONFIGS / "online.yaml", box_expansion=LEGACY_VEHICLE_BOX_EXPANSION)
         np.testing.assert_allclose(
-            builder.convert(msg).current_frame.perception_output.objects.boxes.positions[0],
+            builder.convert(msg).current_frame.annotations.boxes.positions[0],
             [-0.19, 0.0, 0.0],
         )
         self.assertTrue(builder.ingest(odometry(0), 0))
         self.assertTrue(builder.ingest(msg, 0))
         np.testing.assert_allclose(
-            builder.build_window(
-                0, "expanded"
-            ).current_frame.perception_output.objects.boxes.dimensions[0],
+            builder.build_window(0, "expanded").current_frame.annotations.boxes.dimensions[0],
             boxes.dimensions[0],
         )
         for invalid in (True, False):
@@ -557,21 +594,38 @@ class InstalledGenerationTest(unittest.TestCase):
                 self.assertTrue(builder.ingest(msg, received_ns))
                 row = builder.convert(msg)
                 if msg is objects:
-                    self.assertEqual(
-                        row.current_frame.perception_output.objects.boxes.labels.tolist(), [0, 0]
-                    )
+                    self.assertEqual(row.current_frame.annotations.boxes.labels.tolist(), [0, 0])
                 stamp = msg.header.stamp if hasattr(msg, "header") else msg.stamp
                 self.assertEqual(row.timestamps_ns.tolist(), [stamp.sec * 10**9 + stamp.nanosec])
             del writer
             scene = builder.build_range("sample")
+            config = yaml.safe_load((CONFIGS / "range.yaml").read_text())
+            config["resampling"]["annotations"]["options"] = {"destination": "scene_output"}
+            output_config = path.parent / "output.yaml"
+            output_config.write_text(yaml.safe_dump(config))
+            output_scene = SceneBuilder.open_bag(path, output_config).build_range("sample")
+            self.assertIsNone(output_scene.object_annotations)
+            self.assertEqual(
+                [row.timestamp_ns for row in output_scene.outputs.outputs],
+                scene.timestamps_ns.tolist(),
+            )
+            for i, row in enumerate(output_scene.outputs.outputs):
+                observed = row.perception_output.objects
+                annotated = scene.frame_at(i).annotations
+                self.assertEqual(observed.timestamp_ns, annotated.timestamp_ns)
+                self.assertEqual(len(observed), len(annotated))
+                if observed.boxes is not None:
+                    np.testing.assert_array_equal(observed.boxes.labels, annotated.boxes.labels)
             replay = SceneBuilder.open_bag(path, CONFIGS / "range.yaml")
             self.assertEqual(scene.to_proto(), replay.build_range("sample").to_proto())
-        self.assertIsNone(scene.frame_at(1).perception_output)
-        empty = builder.build_range("sample", start_ns=STEP).current_frame.perception_output
-        self.assertEqual(len(empty.objects), 0)
-        self.assertEqual(scene.output.perception_output.objects.boxes.labels.tolist(), [0, 0])
+        self.assertIsNone(scene.outputs)
+        self.assertEqual(scene.scene_metadata.object_annotation_source, "online")
+        self.assertEqual(len(scene.frame_at(1).annotations), 0)
+        empty = builder.build_range("sample", start_ns=STEP).current_frame.annotations
+        self.assertEqual(len(empty), 0)
+        self.assertEqual(scene.current_frame.annotations.boxes.labels.tolist(), [0, 0])
         self.assertEqual(
-            scene.output.perception_output.objects.boxes.dimensions.tolist(),
+            scene.current_frame.annotations.boxes.dimensions.tolist(),
             [[2.0, 4.0, 1.0], [0.0, 0.0, 0.0]],
         )
         self.assertEqual(scene.traffic_lights.values.group_ids.tolist(), [17, 17, 17])
@@ -751,8 +805,8 @@ class InstalledGenerationTest(unittest.TestCase):
                 else:
                     fresh = builder.build_window(10 * STEP, "fresh").current_frame
                     expired = builder.build_window(11 * STEP, "expired").current_frame
-                self.assertIsNotNone(fresh.perception_output)
-                self.assertIsNone(expired.perception_output)
+                self.assertIsNotNone(fresh.annotations)
+                self.assertIsNone(expired.annotations)
 
     def test_training_window_centers(self):
         builder = SceneBuilder(CONFIGS / "window.yaml")
@@ -881,14 +935,14 @@ class InstalledGenerationTest(unittest.TestCase):
 
         for availability in (k.UNAVAILABLE, k.SIGN_UNKNOWN, k.AVAILABLE, 255):
             k.orientation_availability = availability
-            boxes = builder.convert(msg).current_frame.perception_output.objects.boxes
+            boxes = builder.convert(msg).current_frame.annotations.boxes
             self.assertEqual(boxes.orientations.tolist(), [[0.0, 0.0, 1.0, 0.0]])
             self.assertAlmostEqual(float(boxes.velocities[0, 0]), -5.0)
             self.assertAlmostEqual(float(boxes.accelerations[0, 0]), -2.0)
 
         for invalid_z in (0.0, float("nan"), 2.0):
             q.z = invalid_z
-            boxes = builder.convert(msg).current_frame.perception_output.objects.boxes
+            boxes = builder.convert(msg).current_frame.annotations.boxes
             self.assertEqual(float(boxes.dimensions[0, 1]), 4.0)
             for field in (
                 boxes.headings,
@@ -899,7 +953,9 @@ class InstalledGenerationTest(unittest.TestCase):
                 self.assertTrue(field.mask.all())
 
     def test_classification_uses_finite_scores_and_preserves_objects(self):
-        builder = SceneBuilder(CONFIGS / "online.yaml")
+        config = yaml.safe_load((CONFIGS / "online.yaml").read_text())
+        config["resampling"]["annotations"]["options"] = {"destination": "scene_output"}
+        builder = SceneBuilder(config)
         car = ObjectClassification.CAR
         pedestrian = ObjectClassification.PEDESTRIAN
         scores = [
@@ -924,6 +980,8 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertTrue(builder.ingest(msg, 0))
         for scene in (builder.convert(msg), builder.build_latest_window("categories")):
             frame = scene.current_frame
+            self.assertIsNone(scene.object_annotations)
+            self.assertEqual(len(scene.outputs.outputs), 1)
             self.assertIsNone(frame.annotations)
             self.assertEqual(frame.perception_output.objects.boxes.labels.tolist(), [2, 7, 0, 2])
             self.assertAlmostEqual(frame.perception_output.label_probabilities[0], 0.8)
@@ -947,7 +1005,7 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertTrue(builder.ingest(odometry(0), 0))
         self.assertTrue(builder.ingest(msg, 0))
         for scene in (builder.convert(msg), builder.build_latest_window("partial-motion")):
-            boxes = scene.current_frame.perception_output.objects.boxes
+            boxes = scene.current_frame.annotations.boxes
             self.assertEqual(boxes.positions[:, 0].tolist(), [0.0, 1.0, 2.0])
             self.assertEqual(boxes.dimensions[:, 1].tolist(), [4.0] * 3)
             self.assertEqual(boxes.orientations.tolist(), [[0.0, 0.0, 0.0, 1.0]] * 3)
@@ -967,11 +1025,11 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertTrue(builder.ingest(odometry(0), 0))
         self.assertTrue(builder.ingest(msg, 0))
         for scene in (builder.convert(msg), builder.build_latest_window("cylinder")):
-            cylinder = scene.current_frame.perception_output.objects.cylinders
+            cylinder = scene.current_frame.annotations.cylinders
             self.assertEqual(cylinder.dimensions.tolist(), [[0.9, 0.6, 1.8]])
 
         obj.shape.dimensions.y = float("nan")
-        cylinder = builder.convert(msg).current_frame.perception_output.objects.cylinders
+        cylinder = builder.convert(msg).current_frame.annotations.cylinders
         self.assertEqual(cylinder.dimensions.tolist(), [[None, 0.6, 1.8]])
 
     def test_polygon_footprints_across_presets(self):
@@ -1006,7 +1064,7 @@ class InstalledGenerationTest(unittest.TestCase):
             for scene in (builder.convert(msg), built):
                 with self.subTest(config=name, rows=len(scene.timestamps_ns)):
                     restored = T4Scene.from_proto(scene.to_proto())
-                    polygon = restored.current_frame.perception_output.objects.polygons
+                    polygon = restored.current_frame.annotations.polygons
                     self.assertEqual(polygon.positions.tolist(), [[5.0, 0.0, 0.0]])
                     self.assertEqual(polygon.heights.tolist(), [2.0])
                     self.assertEqual(len(polygon.track_ids), 1)
@@ -1041,7 +1099,7 @@ class InstalledGenerationTest(unittest.TestCase):
             with self.subTest(position=(x, y)):
                 pose.position.x, pose.position.y = x, y
                 restored = T4Scene.from_proto(builder.convert(msg).to_proto())
-                polygon = restored.current_frame.perception_output.objects.polygons
+                polygon = restored.current_frame.annotations.polygons
                 self.assertEqual(polygon.positions.tolist(), [[x, y, 0.0]])
                 self.assertEqual(polygon.footprint_available.tolist(), [False])
                 self.assertEqual(polygon.vertices.shape, (0, 2))

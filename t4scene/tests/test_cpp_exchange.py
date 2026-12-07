@@ -83,11 +83,15 @@ def rich_scene(packed_scene):
     objects = scene.object_annotations.at(scene.current_index)
     objects.timestamp_ns = int(scene.timestamps_ns[scene.current_index]) - 2
     scores = np.ma.array(np.full(len(objects), 0.75), mask=np.arange(len(objects)) == 1)
-    scene.output = SceneOutput.for_scene(
-        scene,
-        perception_output=PerceptionOutput(objects, scores),
-        planning_output=PlanningOutput(100, np.zeros((1, 2, 3)), timestamp_ns=0),
-        attributes={"owner.note": "予測", "evaluation.run_id": "007", "comment": ""},
+    scene.outputs = SceneOutputs(
+        [
+            SceneOutput.for_scene(
+                scene,
+                perception_output=PerceptionOutput(objects, scores),
+                planning_output=PlanningOutput(100, np.zeros((1, 2, 3)), timestamp_ns=0),
+                attributes={"owner.note": "予測", "evaluation.run_id": "007", "comment": ""},
+            )
+        ]
     )
     scene.scene_metadata.vehicle_id = "vehicle-7"
     scene.map = MapReference(
@@ -213,7 +217,7 @@ def test_all_components_and_numeric_types_roundtrip(cpp_exchange, rich_scene, tm
         "owner.note": "収録",
         "dataset.collection": "drive-7",
     }
-    assert restored.output.attributes == {
+    assert restored.outputs.find(restored).attributes == {
         "owner.note": "予測",
         "evaluation.run_id": "007",
         "comment": "",
@@ -315,7 +319,7 @@ def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
 @pytest.mark.parametrize("row", [1, 3])
 def test_single_row_route_table(cpp_exchange, rich_scene, tmp_path, row):
     rich_scene.current_index = row
-    rich_scene.output = None  # The route-only fixture selects a different input decision.
+    rich_scene.outputs = None  # The route-only fixture selects a different input decision.
     source, output = tmp_path / "in", tmp_path / "out"
     source.write_bytes(rich_scene.to_proto().SerializeToString())
     subprocess.run([cpp_exchange, source, output, str(row), str(row + 1)], check=True)
@@ -695,21 +699,23 @@ def test_scene_output_is_the_same_message_attached_or_standalone(
     cpp_exchange, rich_scene, tmp_path, perception, planning
 ):
 
-    output = rich_scene.output
+    batch = rich_scene.outputs
+    output = batch.find(rich_scene)
+    batch.outputs.append(SceneOutput(output.scene_id, int(rich_scene.timestamps_ns[0])))
     if not perception:
         output.perception_output = None
     if not planning:
         output.planning_output = None
-    embedded = rich_scene.to_proto().output
-    assert embedded == output.to_proto()
+    embedded = rich_scene.to_proto().outputs
+    assert embedded == batch.to_proto()
     source, target = tmp_path / "output.pb", tmp_path / "restored.pb"
     source.write_bytes(embedded.SerializeToString())
-    subprocess.run([cpp_exchange, "--output", source, target], check=True)
-    decoded = SceneOutput.from_proto(output_pb2.SceneOutput.FromString(target.read_bytes()))
-    assert decoded.attributes == rich_scene.output.attributes
+    subprocess.run([cpp_exchange, "--outputs", source, target], check=True)
+    decoded = SceneOutputs.from_proto(output_pb2.SceneOutputs.FromString(target.read_bytes()))
+    assert decoded.find(rich_scene).attributes == output.attributes
     assert decoded.to_proto() == embedded
-    rich_scene.output = None
-    assert not rich_scene.to_proto().HasField("output")
+    rich_scene.outputs = None
+    assert not rich_scene.to_proto().HasField("outputs")
 
 
 def test_object_annotations_keep_released_field_number(cpp_exchange, rich_scene, tmp_path):

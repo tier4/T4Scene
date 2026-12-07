@@ -26,7 +26,6 @@ message SceneMetadata {
   }
   // v0.1.0 stored whole-sample strings here. New writers use tags (field 5).
   reserved 3;
-  reserved "legacy_tags";
   string scene_id = 1;
   optional string recording_id = 2;
   // Nonempty when set: the vehicle that recorded the Scene, as its source names it.
@@ -89,7 +88,7 @@ message T4Scene {
   LidarSequence lidar = 13; // Already-loaded arrays only; no implicit IO.
   ModelData model_data = 14; // Absent differs from a present empty dictionary.
   NumericArray start_poses_3d = 15; // float64 [T,4,4] start-to-Scene transforms; whole rows may be masked.
-  SceneOutput output = 16;
+  SceneOutputs outputs = 16; // Optional snapshots keyed by Scene ID and grid timestamp.
 }
 
 // Registered separately, once per resource. SHA-256 covers the encoding,

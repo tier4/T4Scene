@@ -297,18 +297,25 @@ def reanchor(scene, origin, reanchor_model_data):
     registration = change.registration(scene.global_origin_3d)
     if model_data:
         model_data = reanchor_model_data(model_data, change.to_new())
-    output = scene.output
-    if output is not None and output.perception_output is not None:
-        perception = output.perception_output
-        output = replace(
-            output,
-            perception_output=replace(perception, objects=transform_objects(perception.objects)),
-        )
+    outputs = scene.outputs
+    if outputs is not None:
+        rows = []
+        for row in outputs.outputs:
+            perception = row.perception_output
+            if perception is not None:
+                row = replace(
+                    row,
+                    perception_output=replace(
+                        perception, objects=transform_objects(perception.objects)
+                    ),
+                )
+            rows.append(row)
+        outputs = replace(outputs, outputs=rows)
     return replace(
         scene,
         ego=ego,
         object_annotations=annotations,
-        output=output,
+        outputs=outputs,
         goal_poses_3d=change.poses(scene.goal_poses_3d),
         start_poses_3d=change.poses(scene.start_poses_3d),
         global_origin_3d=registration,

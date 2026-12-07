@@ -103,8 +103,7 @@ v0.1.0. Generated bindings now expose `object_annotations`, with ProtoJSON
 name `objectAnnotations`. In Python use `scene.object_annotations` for the full
 sequence and `scene.frame_at(i).annotations` for the objects at one frame.
 
-The optional `output.perception_output` holds one observation selected for the
-Scene anchor. An absent field means no observation. A present output with an empty objects
+Each `SceneOutput.perception_output` holds one observation selected for its snapshot. An absent field means no observation. A present output with an empty objects
 batch means the detector observed zero objects. The observation timestamp is
 `objects.timestamp_ns` on the recording clock, and all positions are in Scene
 axes. The optional label and existence probability columns each have one float64
@@ -269,10 +268,9 @@ ownership while providing equivalent lookup.
 
 ## Ego plans
 
-A `SceneOutput` can be exchanged on its own or attached at `T4Scene.output`.
-Its `scene_id` and `timestamp_ns` identify one input snapshot. For an attached
-snapshot they match `scene.scene_metadata.scene_id` and
-`scene.timestamps_ns[scene.current_index]`. Use the corresponding Scene for
+The optional `T4Scene.outputs` holds a `SceneOutputs` batch. The same batch
+can be serialized independently. Each attached snapshot has the owning Scene ID
+and one timestamp from its grid. Use the corresponding Scene for
 the coordinate frame and label taxonomy when reading standalone output.
 
 `SceneMetadata.attributes` describes the Scene, for example
@@ -284,8 +282,7 @@ preserves its entries. Consumers can ignore unfamiliar keys. Fields such as
 
 Each snapshot can carry one perception observation, one planning decision, or
 both. The observation keeps its own measurement time. The plan can supply its
-own trajectory time origin. Slicing the Scene around the same anchor preserves
-both results. Selecting a different anchor drops the snapshot.
+own trajectory time origin. Slicing the Scene retains all snapshots whose grid timestamps fall within the slice.
 `SceneOutputs.outputs` collects these records for batch exchange. Each pair
 `(scene_id, timestamp_ns)` must be unique within the collection. The Scene ID
 is scoped to its data source. Keep results from recordings that reuse a key in

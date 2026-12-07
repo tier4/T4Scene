@@ -7,7 +7,7 @@ import "objects.proto";
 // Outputs for one input Scene, independently transferable or attached to it.
 message SceneOutput {
   string scene_id = 1; // Input sample ID within its source.
-  optional int64 timestamp_ns = 2; // Required snapshot anchor: scene.timestamps_ns[scene.current_index].
+  optional int64 timestamp_ns = 2; // Required snapshot anchor: one of scene.timestamps_ns.
   PerceptionOutput perception_output = 3; // Observation selected for this snapshot.
   PlanningOutput planning_output = 4; // Plan selected for this snapshot.
   map<string, string> attributes = 5; // Optional descriptive entries about this output snapshot.

@@ -173,19 +173,20 @@ each Scene. See [working with maps](maps.md#exchange-a-map-once).
 Attach either output to a Scene, or serialize the same record independently:
 
 ```python
-from t4scene import PlanningOutput, SceneOutput
+from t4scene import PlanningOutput, SceneOutput, SceneOutputs
 import numpy as np
 
 poses = np.zeros((1, 3, 3))
 plan = PlanningOutput(interval_ns=100_000_000, poses=poses)
 scene.scene_metadata.attributes["dataset.collection"] = "tokyo-night"
-scene.output = SceneOutput.for_scene(
+snapshot = SceneOutput.for_scene(
     scene, planning_output=plan, attributes={"evaluation.run_id": "007"}
 )
-payload = scene.output.to_proto().SerializeToString()
+scene.outputs = SceneOutputs([snapshot])
+payload = scene.outputs.to_proto().SerializeToString()
 ```
 
-`scene.output.perception_output` holds one observation selected for the current anchor and can
+`scene.frame_at(i).perception_output` holds the observation selected for that frame and can
 coexist with the reference objects in `scene.object_annotations`.
 
 ## Return a plan for a Scene

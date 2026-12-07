@@ -20,14 +20,17 @@ template <auto member> bool present(const T4Scene &scene) {
 
 inline constexpr std::pair<std::string_view, PresenceCheck> field_members[]{
     {"ego", present<&T4Scene::ego>},
-    {"output", present<&T4Scene::output>},
+    {"output", present<&T4Scene::outputs>},
+    {"outputs", present<&T4Scene::outputs>},
     {"perception_output",
      [](const T4Scene &scene) {
-       return scene.output && scene.output->perception_output.has_value();
+       const auto *row = scene.outputs ? scene.outputs->find(scene) : nullptr;
+       return row && row->perception_output.has_value();
      }},
     {"planning_output",
      [](const T4Scene &scene) {
-       return scene.output && scene.output->planning_output.has_value();
+       const auto *row = scene.outputs ? scene.outputs->find(scene) : nullptr;
+       return row && row->planning_output.has_value();
      }},
     {"annotations", present<&T4Scene::object_annotations>},
     {"object_annotations", present<&T4Scene::object_annotations>},

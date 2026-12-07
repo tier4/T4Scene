@@ -975,6 +975,16 @@ inline ::t4scene::SceneOutput read(const wire::SceneOutput &in) {
     out.planning_output = read(in.planning_output());
   return out;
 }
+inline void write(const ::t4scene::SceneOutputs &in, wire::SceneOutputs &out) {
+  for (const auto &row : in.outputs)
+    write(row, *out.add_outputs());
+}
+inline ::t4scene::SceneOutputs read(const wire::SceneOutputs &in) {
+  ::t4scene::SceneOutputs out;
+  for (const auto &row : in.outputs())
+    out.outputs.push_back(read(row));
+  return out;
+}
 inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
                   const std::string *resource_key = nullptr) {
   out.Clear();
@@ -990,8 +1000,8 @@ inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
   if (in.object_annotations) {
     write(*in.object_annotations, *out.mutable_object_annotations());
   }
-  if (in.output)
-    write(*in.output, *out.mutable_output());
+  if (in.outputs)
+    write(*in.outputs, *out.mutable_outputs());
 
   if (in.global_origin_3d) {
     write(*in.global_origin_3d, *out.mutable_global_origin_3d());
@@ -1047,8 +1057,8 @@ inline ::t4scene::T4Scene read(const wire::T4Scene &in) {
   if (in.has_object_annotations()) {
     out.object_annotations = read(in.object_annotations());
   }
-  if (in.has_output())
-    out.output = read(in.output());
+  if (in.has_outputs())
+    out.outputs = read(in.outputs());
 
   if (in.has_global_origin_3d()) {
     out.global_origin_3d = read(in.global_origin_3d());
@@ -1122,14 +1132,11 @@ inline ::t4scene::SceneOutput from_proto(const wire::SceneOutput &message) {
 inline wire::SceneOutputs to_proto(const ::t4scene::SceneOutputs &batch) {
   batch.validate();
   wire::SceneOutputs message;
-  for (const auto &output : batch.outputs)
-    record_io::write(output, *message.add_outputs());
+  record_io::write(batch, message);
   return message;
 }
 inline ::t4scene::SceneOutputs from_proto(const wire::SceneOutputs &message) {
-  ::t4scene::SceneOutputs batch;
-  for (const auto &output : message.outputs())
-    batch.outputs.push_back(record_io::read(output));
+  auto batch = record_io::read(message);
   batch.validate();
   return batch;
 }

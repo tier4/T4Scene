@@ -91,8 +91,28 @@ class SceneOutputs:
     def __len__(self):
         return len(self.outputs)
 
-    def find(self, scene) -> SceneOutput | None:
-        return next((output for output in self.outputs if output.is_for(scene)), None)
+    def find(self, scene, index=None) -> SceneOutput | None:
+        index = scene.current_index if index is None else index
+        if not 0 <= index < len(scene.timestamps_ns):
+            return None
+        scene_id = scene.scene_metadata.scene_id
+        stamp = int(scene.timestamps_ns[index])
+
+        def matches(row):
+            return row.scene_id == scene_id and row.timestamp_ns == stamp
+
+        if index < len(self.outputs) and matches(self.outputs[index]):
+            return self.outputs[index]
+        return next((row for row in self.outputs if matches(row)), None)
+
+    def validate_for(self, scene):
+        self.validate()
+        times = {int(t) for t in scene.timestamps_ns}
+        for row in self.outputs:
+            if row.scene_id != scene.scene_metadata.scene_id or row.timestamp_ns not in times:
+                raise ValueError("output must match the Scene ID and a frame timestamp")
+            if row.perception_output is not None:
+                row.perception_output.objects.validate_labels(scene.scene_metadata.label_taxonomy)
 
     def _validate_keys(self):
         keys = set()

@@ -22,7 +22,8 @@ void pack(
     T4Scene &,
     const std::vector<const autoware_vehicle_msgs::msg::TurnIndicatorsReport *>
         &);
-void pack_perception(T4Scene &, const PerceptionOutput &);
+void pack_tracks(T4Scene &, const std::vector<const PerceptionOutput *> &,
+                 bool as_output, bool current_only);
 void pack(T4Scene &,
           const std::vector<
               const autoware_perception_msgs::msg::TrafficLightGroupArray *> &);

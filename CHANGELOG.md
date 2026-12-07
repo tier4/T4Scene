@@ -15,7 +15,7 @@ compatibility.
   new name.
 - `SceneMetadata.attributes` and `SceneOutput.attributes` carry independent
   string-to-string dictionaries for producer-defined descriptions.
-- `SceneOutput` can be exchanged independently or attached at `scene.output`.
+- `SceneOutputs` can be exchanged independently or attached at `scene.outputs`.
   Each snapshot is keyed by Scene ID and anchor timestamp and can carry one perception
   observation and one planning decision. Perception retains its measurement time.
   Planning uses its optional trajectory origin or defaults to the snapshot anchor.
@@ -27,10 +27,10 @@ compatibility.
   The v1 vocabulary is shipped as YAML with both SDKs. Private vocabularies may
   carry a complete ID-to-name mapping in Scene metadata.
 - `PerceptionOutput` carries detected objects and optional label and existence
-  probabilities. The ROS generator now writes tracked-object observations to
-  `scene.output.perception_output`. Update planner adapters reading online detections
-  to use `scene.current_frame.perception_output.objects`. Ground-truth
-  annotations remain available independently on the same Scene.
+  probabilities. ROS tracked objects populate per-frame object annotations by default,
+  with source `ONLINE`. Set `resampling.annotations.options.destination` to
+  `scene_output` to export scored observations at the current frame in window
+  mode or at every grid timestamp in range mode.
 - Breaking change (`breaking-change`): `SceneMetadata.tags` is a list of key/value tags. Each tag applies
   to the entire Scene, one instant (`at_ns`), or a half-open interval. Scene metadata may also
   carry a tag vocabulary version and a plain-text description of its keys and values. Both SDKs read the v0.1.0

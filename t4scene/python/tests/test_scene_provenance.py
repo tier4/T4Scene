@@ -91,13 +91,15 @@ def test_attributes_stay_with_their_owner_through_frame_repacking():
 
     scene = _scene()
     scene.scene_metadata.attributes["collection"] = "urban"
-    scene.output = SceneOutput.for_scene(scene)
-    assert scene.output.attributes == {}
-    scene.output.attributes["collection"] = "experiment"
+    from t4scene import SceneOutputs
+
+    scene.outputs = SceneOutputs([SceneOutput.for_scene(scene)])
+    assert scene.outputs.outputs[0].attributes == {}
+    scene.outputs.outputs[0].attributes["collection"] = "experiment"
     assert scene.frame_at(0).output_attributes is None
     restored = T4Scene.from_frames(scene.scene_metadata, [scene.frame_at(0), scene.current_frame])
     assert restored.scene_metadata.attributes == {"collection": "urban"}
-    assert restored.output.attributes == {"collection": "experiment"}
+    assert restored.outputs.outputs[0].attributes == {"collection": "experiment"}
 
 
 @pytest.mark.parametrize("attributes", [{1: "x"}, {"x": 1}])

@@ -10,7 +10,7 @@ from google.protobuf.unknown_fields import UnknownFieldSet
 
 from t4scene.data.tag_set import TagTaxonomy, legacy_tags
 from .tag_sets import read_tags, write_tags
-from t4scene.data.output import SceneOutput
+from t4scene.data.output import SceneOutput, SceneOutputs
 from t4scene.data.ego import EgoSequence
 from t4scene.data.objects import ObjectSequence, LabelTaxonomy
 from t4scene.data.scene import ModelData, SceneMetadata, T4Scene
@@ -52,7 +52,7 @@ def to_proto(
         "current_index",
         "ego",
         "object_annotations",
-        "output",
+        "outputs",
         "map",
         "routes",
         "traffic_lights",
@@ -77,8 +77,8 @@ def to_proto(
     if scene.scene_metadata.tag_taxonomy is not None:
         write_block(scene.scene_metadata.tag_taxonomy, metadata.tag_taxonomy)
     write_tags(scene.scene_metadata.tags, metadata.tags)
-    if scene.output is not None:
-        result.output.CopyFrom(scene.output.to_proto(validate=False))
+    if scene.outputs is not None:
+        result.outputs.CopyFrom(scene.outputs.to_proto(validate=False))
     if scene.scene_metadata.recording_id is not None:
         metadata.recording_id = scene.scene_metadata.recording_id
     if scene.scene_metadata.vehicle_id is not None:
@@ -227,7 +227,7 @@ def from_proto(
             "current_index",
             "ego",
             "object_annotations",
-            "output",
+            "outputs",
             "map",
             "routes",
             "traffic_lights",
@@ -243,15 +243,6 @@ def from_proto(
             if not block.HasField(name):
                 raise ValueError(f"missing required annotations field: {name}")
         annotations = read_block(block, ObjectSequence, lazy_strings=window)
-    if message.HasField("output"):
-        output = message.output
-        times = columns["timestamps_ns"]
-        if validate and (
-            output.scene_id != metadata.scene_id
-            or message.current_index >= len(times)
-            or output.timestamp_ns != int(times[message.current_index])
-        ):
-            raise ValueError("output must match the Scene ID and anchor")
     scene = T4Scene(
         scene_metadata=SceneMetadata(
             scene_id=metadata.scene_id,
@@ -296,10 +287,32 @@ def from_proto(
         scene = scene.slice_time(start, stop, slice_model_data=slice_model_data)
         for name, values in read_sensors(message, start, stop).items():
             setattr(scene, name, values)
-    if message.HasField("output") and (
-        current_index is None or current_index == message.current_index
-    ):
-        scene.output = SceneOutput.from_proto(message.output, validate=False)
+    if message.HasField("outputs"):
+        if window:
+            stamps = set(map(int, scene.timestamps_ns))
+            snapshots = message.outputs.outputs
+            if validate:
+                grid = set(map(int, columns["timestamps_ns"]))
+                seen = set()
+                for row in snapshots:
+                    if (
+                        not row.HasField("timestamp_ns")
+                        or row.scene_id != metadata.scene_id
+                        or row.timestamp_ns not in grid
+                    ):
+                        raise ValueError("output must match the Scene ID and a frame timestamp")
+                    if row.timestamp_ns in seen:
+                        raise ValueError("one output per Scene anchor is allowed")
+                    seen.add(row.timestamp_ns)
+            scene.outputs = SceneOutputs(
+                [
+                    SceneOutput.from_proto(row, validate=False)
+                    for row in snapshots
+                    if row.timestamp_ns in stamps
+                ]
+            )
+        else:
+            scene.outputs = SceneOutputs.from_proto(message.outputs, validate=False)
     if validate:
         scene.validate()
     return scene

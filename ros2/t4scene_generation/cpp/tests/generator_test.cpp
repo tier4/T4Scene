@@ -219,15 +219,18 @@ void check_polygon_footprints(const fs::path &configs) {
   // A nonplanar ring whose first three points are collinear in object XY.
   polygon({{0, 0, 0}, {2, 0, 0}, {2, 0, 2}, {0, 0.125f, 2}});
 
-  auto check_snapshot = [](const T4Scene &scene) {
+  auto check_row = [](const T4Scene &scene, size_t row) {
     scene.validate();
-    const auto &polygons = *scene.output->perception_output->objects.polygons;
-    const auto &vertex_offsets = *polygons.offsets;
+    const auto &batch = scene.object_annotations.value();
+    const auto &polygons = batch.values.polygons.value();
+    const auto &row_offsets = batch.polygon_offsets.value();
+    const auto &vertex_offsets = polygons.offsets.value();
+    const auto first = row_offsets.at(row);
     const std::array<int64_t, 6> expected{0, 4, 0, 0, 0, 4};
-    check(polygons.positions->shape()[0] == expected.size(),
+    check(row_offsets.at(row + 1) - first == int64_t(expected.size()),
           "invalid footprints must preserve their tracked objects");
     for (size_t i = 0; i < expected.size(); ++i) {
-      const auto object = i;
+      const auto object = first + i;
       check(polygons.footprint_available->at(object) == (expected[i] > 0) &&
                 vertex_offsets.at(object + 1) - vertex_offsets.at(object) == expected[i],
             "wrong polygon availability or vertex count");
@@ -245,23 +248,23 @@ void check_polygon_footprints(const fs::path &configs) {
       orientation.z = std::sin(half_yaw) * std::cos(half_roll);
       orientation.w = std::cos(half_yaw) * std::cos(half_roll);
     }
-    check_snapshot(window.convert(msg));
+    check_row(window.convert(msg), 0);
   }
   check(window.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
   check(window.ingest(msg, 36 * step), "polygon objects rejected");
   const auto scene = window.build_latest_window({"polygons"});
-  check_snapshot(scene);
+  check_row(scene, scene.current_index);
 
   SceneBuilder offline(configs / "range.yaml");
   check(offline.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
   check(offline.ingest(msg, 36 * step), "polygon objects rejected");
-  check_snapshot(offline.build_range({"polygons"}));
+  check_row(offline.build_range({"polygons"}), 0);
 
   SceneBuilder online(configs / "online.yaml");
   check(online.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
   check(online.ingest(msg, 36 * step), "polygon objects rejected");
   const auto online_scene = online.build_latest_window({"polygons"});
-  check_snapshot(online_scene);
+  check_row(online_scene, online_scene.current_index);
 
   // This ring is nearly coplanar. Its small notch survives in Scene XY.
   msg.objects.clear();
@@ -271,8 +274,7 @@ void check_polygon_footprints(const fs::path &configs) {
   pose.orientation.x = pose.orientation.y = pose.orientation.z = -0.5;
   pose.orientation.w = 0.5;
   const auto near_planar = online.convert(msg);
-  const auto &ring =
-      near_planar.output->perception_output->objects.polygons.value();
+  const auto &ring = near_planar.object_annotations->values.polygons.value();
   check(ring.footprint_available->at(0) && ring.vertices->shape()[0] == 5,
         "nearly coplanar input must retain its valid projected ring");
 }
@@ -296,18 +298,24 @@ void check_annotation_reuse(const fs::path &configs) {
 
   const auto earlier = builder.build_window(time, {"earlier"}, time);
   auto later = builder.build_window(time + step, {"later"}, time + step);
-  check(earlier.output->perception_output->objects.boxes->positions->at(0) == 1,
+  const auto current_object = [](const T4Scene &scene) {
+    return 3 * scene.object_annotations->box_offsets->at(scene.current_index);
+  };
+  check(earlier.object_annotations->values.boxes->positions->at(
+            current_object(earlier)) == 1,
         "a correction after the receipt cutoff must be invisible");
-  auto &positions = *later.output->perception_output->objects.boxes->positions;
-  check(positions.at(0) == 2,
+  auto &positions = *later.object_annotations->values.boxes->positions;
+  check(positions.at(current_object(later)) == 2,
         "the newer receipt must supply the corrected object");
-  positions.set(0, 3);
+  positions.set(current_object(later), 3);
   const auto rebuilt = builder.build_window(time + step, {"rebuilt"});
-  check(rebuilt.output->perception_output->objects.boxes->positions->at(0) == 2,
+  check(rebuilt.object_annotations->values.boxes->positions->at(
+            current_object(rebuilt)) == 2,
         "editing a returned Scene must leave buffered observations intact");
   builder.discard_before(time + step);
   const auto pruned = builder.build_latest_window({"pruned"});
-  check(!pruned.output, "discarded object observations must be unavailable");
+  check(!pruned.object_annotations->available.at(pruned.current_index),
+        "discarded object observations must be unavailable");
 }
 
 void check_window_retention(const fs::path &configs, const fs::path &work) {

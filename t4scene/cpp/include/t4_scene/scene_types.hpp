@@ -216,6 +216,7 @@ struct SceneOutput {
 struct SceneOutputs {
   std::vector<SceneOutput> outputs{};
   const SceneOutput *find(const T4Scene &) const;
+  const SceneOutput *find(const T4Scene &, size_t index) const;
   void validate() const;
 };
 
@@ -353,7 +354,7 @@ struct T4Scene {
   // float64 [T,4,4] start-to-Scene transforms of the route each row follows.
   std::optional<Array<double>> start_poses_3d{};
 
-  std::optional<SceneOutput> output{};
+  std::optional<SceneOutputs> outputs{};
 
   std::size_t size() const { return timestamps_ns.size(); }
   void validate() const;

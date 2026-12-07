@@ -36,7 +36,7 @@ from .model_data import ModelData, validate_model_data
 from .objects import ObjectSequence, LabelTaxonomy
 from .route import RouteData, RouteSequence
 from .tag_set import Tag, TagTaxonomy, legacy_tags, validate_tags
-from .output import SceneOutput
+from .output import SceneOutput, SceneOutputs
 from .timestamps import as_int64, scene_interval_ns, validate_current_index
 from .traffic_light import TrafficLightSequence
 
@@ -118,7 +118,7 @@ class T4Scene:
         None  # [T,4,4]: start-to-Scene transforms of the route each row follows.
     )
 
-    output: SceneOutput | None = None
+    outputs: SceneOutputs | None = None
 
     def __post_init__(self) -> None:
         validate_current_index(self.current_index, len(self.timestamps_ns))
@@ -292,6 +292,17 @@ class T4Scene:
             routes = None
         return replace(
             self,
+            outputs=None
+            if self.outputs is None
+            else SceneOutputs(
+                [
+                    row
+                    for row in self.outputs.outputs
+                    if int(self.timestamps_ns[start])
+                    <= row.timestamp_ns
+                    <= int(self.timestamps_ns[stop - 1])
+                ]
+            ),
             timestamps_ns=cut(self.timestamps_ns),
             current_index=integer_index(self.current_index) - start,
             model_data=model_data,
@@ -310,7 +321,7 @@ class T4Scene:
         index = integer_index(index)
         if not 0 <= index < len(self.timestamps_ns):
             raise IndexError(index)
-        output = self.output if index == self.current_index else None
+        output = self.outputs.find(self, index) if self.outputs is not None else None
         return T4Frame(
             frame_index=int(self.frame_indices[index]) if self.frame_indices is not None else index,
             timestamp_ns=int(self.timestamps_ns[index]),
@@ -343,6 +354,10 @@ class T4Scene:
     @property
     def route(self) -> RouteData | None:
         return None if self.routes is None else self.routes[self.current_index]
+
+    @property
+    def current_output(self) -> SceneOutput | None:
+        return self.outputs.find(self) if self.outputs is not None else None
 
     @property
     def current_frame(self) -> T4Frame:
@@ -406,6 +421,19 @@ class T4Scene:
             values = [getattr(frame, name) for frame in frames]
             return values if any(value is not None for value in values) else None
 
+        outputs = [
+            SceneOutput(
+                scene_metadata.scene_id,
+                int(stamp),
+                frame.perception_output,
+                frame.planning_output,
+                attributes=dict(frame.output_attributes or {}),
+            )
+            for stamp, frame in zip(timestamps_ns, frames, strict=True)
+            if frame.output_attributes is not None
+            or frame.perception_output is not None
+            or frame.planning_output is not None
+        ]
         statuses = [frame.ego_status for frame in frames]
         annotations = [frame.annotations for frame in frames]
         return cls(
@@ -428,19 +456,7 @@ class T4Scene:
             else None,
             cameras=sequence("cameras"),
             lidar=sequence("lidar"),
-            output=SceneOutput(
-                scene_metadata.scene_id,
-                int(timestamps_ns[current_index]),
-                current.perception_output,
-                current.planning_output,
-                attributes=dict(current.output_attributes or {}),
-            )
-            if (
-                current.output_attributes is not None
-                or current.perception_output is not None
-                or current.planning_output is not None
-            )
-            else None,
+            outputs=SceneOutputs(outputs) if outputs else None,
             global_origin_3d=current.global_origin_3d,
             goal_poses_3d=stack_optional([frame.goal_pose_3d for frame in frames], (4, 4)),
             start_poses_3d=stack_optional([frame.start_pose_3d for frame in frames], (4, 4)),
@@ -469,17 +485,8 @@ class T4Scene:
         validate_transforms(self.start_poses_3d, "start_poses_3d")
         if self.ego is not None:
             self.ego.validate(count)
-        if self.output is not None:
-            self.output.validate()
-            if (
-                self.output.scene_id != self.scene_metadata.scene_id
-                or self.output.timestamp_ns != int(self.timestamps_ns[self.current_index])
-            ):
-                raise ValueError("output must match the Scene ID and anchor")
-            if self.output.perception_output is not None:
-                self.output.perception_output.objects.validate_labels(
-                    self.scene_metadata.label_taxonomy
-                )
+        if self.outputs is not None:
+            self.outputs.validate_for(self)
         if self.object_annotations is not None:
             self.object_annotations.validate(count)
             self.object_annotations.values.validate_labels(self.scene_metadata.label_taxonomy)

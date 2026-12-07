@@ -106,7 +106,7 @@ On ROS2 Humble, when combining xtensor with the maps-enabled SDK, call
 configuration.
 
 Use `SceneOutput::for_scene(scene)` to associate one optional perception observation and one
-optional planning decision with the current input timestamp. Assign it to `scene.output` or call
+optional planning decision with the current input timestamp. Collect snapshots in a `SceneOutputs` batch, attach the batch at `scene.outputs`, or call
 `t4scene::protobuf::to_proto(output)` from `<t4_scene/protobuf/scene.hpp>`
 to exchange it separately.
 

@@ -48,8 +48,6 @@ message Objects {
 
 // Time sequence of object batches with independent offsets per geometry group.
 message ObjectSequence {
-  reserved 7; // Former sequence-level source in the feature branch.
-  reserved "source";
   Objects values = 1; // Each geometry group has its own packed object rows.
   NumericArray available = 2; // bool [T]; false=missing batch, true may be empty.
   NumericArray box_offsets = 3; // int64 [T+1], required exactly when values.boxes exists.

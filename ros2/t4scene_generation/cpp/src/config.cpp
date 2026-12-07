@@ -123,7 +123,20 @@ Config parse_documents(const std::vector<YAML::Node> &docs) {
                                 "route"}) {
     if (!root["inputs"][key] && !root["resampling"][key])
       continue;
-    auto binding = input(root, key.c_str());
+    auto binding = key == "annotations"
+                       ? input(root, key.c_str(), {"destination"})
+                       : input(root, key.c_str());
+    if (key == "annotations") {
+      const auto options = root["resampling"][key]["options"];
+      if (options && options["destination"]) {
+        const auto destination = text(options, "destination");
+        if (destination != "scene_output" &&
+            destination != "object_annotations")
+          throw std::invalid_argument("annotations destination must be "
+                                      "object_annotations or scene_output");
+        c.tracked_objects_as_output = destination == "scene_output";
+      }
+    }
     if (!topics.insert(binding.topic).second)
       throw std::invalid_argument("topics must be distinct");
     if (binding.rule.method != Method::Previous &&
