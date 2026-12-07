@@ -32,7 +32,7 @@ def _scene():
         ),
         [T4Frame(0, 100, annotations=first), T4Frame(1, 200, annotations=second)],
     )
-    scene.annotations.objects.source = "human"
+    scene.object_annotations.source = "human"
     return scene
 
 
@@ -41,12 +41,12 @@ def test_source_taxonomy_and_vehicle_round_trip_and_follow_slices():
     from t4scene.protobuf.scene import from_proto, to_proto
 
     message = to_proto(_scene())
-    assert message.annotations.objects.source == message.annotations.objects.HUMAN
+    assert message.object_annotations.source == message.object_annotations.HUMAN
     assert message.scene_metadata.vehicle_id == "vehicle-7"
     restored = from_proto(message)
     restored.validate()
     assert restored.scene_metadata.label_taxonomy.mapping == {}
-    assert restored.annotations.objects.source == "human"
+    assert restored.object_annotations.source == "human"
     assert restored.scene_metadata.vehicle_id == "vehicle-7"
     assert restored.scene_metadata.label_taxonomy.version == "example/objects@1"
     sliced = restored.slice_time(1, 2)
@@ -58,12 +58,12 @@ def test_absent_facts_stay_absent():
     from t4scene.protobuf.scene import from_proto, to_proto
 
     scene = _scene()
-    scene.annotations.objects.source = None
+    scene.object_annotations.source = None
     scene.scene_metadata = SceneMetadata(
         "drive/0001", label_taxonomy=scene.scene_metadata.label_taxonomy
     )
     restored = from_proto(to_proto(scene))
-    assert restored.annotations.objects.source is None
+    assert restored.object_annotations.source is None
     assert restored.scene_metadata.vehicle_id is None
 
 

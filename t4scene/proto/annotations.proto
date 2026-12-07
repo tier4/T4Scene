@@ -4,11 +4,7 @@ package t4scene.protobuf;
 import "common.proto";
 import "objects.proto";
 
-// Reference annotations organized by the kind of data being annotated.
-message AnnotationSequence {
-  ObjectAnnotationSequence objects = 1;
-}
-
+// Reference object geometry, frame availability, observation times and source.
 message ObjectAnnotationSequence {
   Objects values = 1; // Each geometry group has its own packed object rows.
   NumericArray available = 2; // bool [T]; false=missing batch, true may be empty.

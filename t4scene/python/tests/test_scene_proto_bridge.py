@@ -34,7 +34,7 @@ def sample():
         SceneMetadata("independent-python", "recording", ("source:synthetic",)),
         BASE + np.array([0, 100, 200], dtype=np.int64),
         1,
-        annotations=ObjectAnnotationSequence.from_frames([first, None, last]),
+        object_annotations=ObjectAnnotationSequence.from_frames([first, None, last]),
         routes=RouteSequence.from_samples([route, None, route]),
     )
 
@@ -45,8 +45,8 @@ def test_numpy_compute_roundtrip_preserves_masks_clocks_routes_and_snapshot_owne
     original = sample()
     original.validate()
     # Public objects participate directly in NumPy computation before exchange.
-    original.annotations.objects.values.boxes.positions[:, :2] += np.array([10.0, -2.0])
-    positions_before = original.annotations.objects.values.boxes.positions.copy()
+    original.object_annotations.values.boxes.positions[:, :2] += np.array([10.0, -2.0])
+    positions_before = original.object_annotations.values.boxes.positions.copy()
     masks_before = np.ma.getmaskarray(positions_before).copy()
     wire = original.to_proto()
     restored = T4Scene.from_proto(pb.T4Scene.FromString(wire.SerializeToString()))
@@ -56,13 +56,13 @@ def test_numpy_compute_roundtrip_preserves_masks_clocks_routes_and_snapshot_owne
     assert restored.timestamps_ns.dtype == np.int64
     assert restored.current_index == 1
     assert restored.scene_metadata == original.scene_metadata
-    np.testing.assert_array_equal(restored.annotations.objects.available, [True, False, True])
-    np.testing.assert_array_equal(restored.annotations.objects.box_offsets, [0, 1, 1, 2])
+    np.testing.assert_array_equal(restored.object_annotations.available, [True, False, True])
+    np.testing.assert_array_equal(restored.object_annotations.box_offsets, [0, 1, 1, 2])
     np.testing.assert_array_equal(
-        restored.annotations.objects.values.boxes.positions.data, positions_before.data
+        restored.object_annotations.values.boxes.positions.data, positions_before.data
     )
     np.testing.assert_array_equal(
-        np.ma.getmaskarray(restored.annotations.objects.values.boxes.positions), masks_before
+        np.ma.getmaskarray(restored.object_annotations.values.boxes.positions), masks_before
     )
     assert restored.frame_at(0).annotations.timestamp_ns == BASE - 5
     assert restored.frame_at(1).annotations is None
@@ -76,21 +76,21 @@ def test_numpy_compute_roundtrip_preserves_masks_clocks_routes_and_snapshot_owne
     # Encoding does not alter the computational object, and later computation
     # on either data object cannot change an already serialized snapshot.
     np.testing.assert_array_equal(
-        original.annotations.objects.values.boxes.positions.data, positions_before.data
+        original.object_annotations.values.boxes.positions.data, positions_before.data
     )
     computed = to_numpy(restored)
-    computed.annotations.objects.values.boxes.positions[:, 0] *= 2
+    computed.object_annotations.values.boxes.positions[:, 0] *= 2
     updated_wire = computed.to_proto()
     np.testing.assert_array_equal(
-        original.annotations.objects.values.boxes.positions[:, 0], [11.0, 14.0]
+        original.object_annotations.values.boxes.positions[:, 0], [11.0, 14.0]
     )
     restored_again = to_numpy(T4Scene.from_proto(updated_wire))
     np.testing.assert_array_equal(
-        restored_again.annotations.objects.values.boxes.positions[:, 0], [22.0, 28.0]
+        restored_again.object_annotations.values.boxes.positions[:, 0], [22.0, 28.0]
     )
-    restored_again.annotations.objects.values.boxes.positions[0, 0] = 999
-    assert T4Scene.from_proto(updated_wire).annotations.objects.values.boxes.positions[0, 0] == 22
-    assert T4Scene.from_proto(wire).annotations.objects.values.boxes.positions[0, 0] == 11
+    restored_again.object_annotations.values.boxes.positions[0, 0] = 999
+    assert T4Scene.from_proto(updated_wire).object_annotations.values.boxes.positions[0, 0] == 22
+    assert T4Scene.from_proto(wire).object_annotations.values.boxes.positions[0, 0] == 11
 
 
 def test_validation_switch_matches_existing_codec_without_weakening_wire_checks():
@@ -120,20 +120,20 @@ def test_tensor_snapshot_retains_the_original_computation_graph():
     values = torch.tensor(
         [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], dtype=torch.float64, requires_grad=True
     )
-    scene.annotations.objects.values.boxes.positions = values * 2
-    tensor_before = scene.annotations.objects.values.boxes.positions
+    scene.object_annotations.values.boxes.positions = values * 2
+    tensor_before = scene.object_annotations.values.boxes.positions
     wire = scene.to_proto()
-    assert scene.annotations.objects.values.boxes.positions is tensor_before
+    assert scene.object_annotations.values.boxes.positions is tensor_before
     assert tensor_before.requires_grad and tensor_before.grad_fn is not None
     restored = T4Scene.from_proto(wire)
     assert isinstance(restored.timestamps_ns, np.ndarray)
-    assert isinstance(restored.annotations.objects.values.boxes.positions, np.ndarray)
-    scene.annotations.objects.values.boxes.positions.sum().backward()
+    assert isinstance(restored.object_annotations.values.boxes.positions, np.ndarray)
+    scene.object_annotations.values.boxes.positions.sum().backward()
     torch.testing.assert_close(values.grad, torch.full_like(values, 2))
     with torch.no_grad():
-        scene.annotations.objects.values.boxes.positions[0, 0] = 123
-    assert restored.annotations.objects.values.boxes.positions[0, 0] == 2
-    assert T4Scene.from_proto(wire).annotations.objects.values.boxes.positions[0, 0] == 2
+        scene.object_annotations.values.boxes.positions[0, 0] = 123
+    assert restored.object_annotations.values.boxes.positions[0, 0] == 2
+    assert T4Scene.from_proto(wire).object_annotations.values.boxes.positions[0, 0] == 2
 
 
 def test_float16_transforms_validate_and_round_trip():

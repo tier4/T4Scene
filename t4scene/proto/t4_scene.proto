@@ -70,7 +70,7 @@ message T4Scene {
   uint64 current_index = 3; // Decision anchor on the grid; recorded future starts at current_index + 1.
   NumericArray frame_indices = 4; // int64 [T], original source indices; no masked elements.
   EgoSequence ego = 5;
-  ObjectAnnotationSequence legacy_object_annotations = 6; // Read v0.1.0 object annotations.
+  ObjectAnnotationSequence object_annotations = 6; // Optional reference objects on the Scene grid.
   RigidTransform3D global_origin_3d = 7; // Scene-to-world.
   NumericArray goal_poses_3d = 8; // float64 [T,4,4] goal-to-Scene transforms; whole rows may be masked.
   MapReference map = 9; // One static map for the interval; no map bytes in a Scene.
@@ -81,7 +81,6 @@ message T4Scene {
   ModelData model_data = 14; // Absent differs from a present empty dictionary.
   NumericArray start_poses_3d = 15; // float64 [T,4,4] start-to-Scene transforms; whole rows may be masked.
   SceneOutput output = 16;
-  AnnotationSequence annotations = 17;
 }
 
 // Registered separately, once per resource. SHA-256 covers the encoding,

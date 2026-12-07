@@ -71,7 +71,7 @@ def rich_scene(packed_scene):
         np.repeat(covariance[None], 5, axis=0), mask=False
     )
     scene.ego.position_covariances_3d.mask[2] = True
-    scene.annotations.objects.source = "human"
+    scene.object_annotations.source = "human"
     scene.scene_metadata.tag_taxonomy = TagTaxonomy(
         "test/events@1", "weather:rain means rainfall during the sample."
     )
@@ -81,7 +81,7 @@ def rich_scene(packed_scene):
         scene, perception_output=[], planning_output=PlanningOutput(100, np.zeros((1, 2, 3)))
     )
     for index in range(len(scene.timestamps_ns)):
-        objects = scene.annotations.objects.at(index)
+        objects = scene.object_annotations.at(index)
         if objects is None:
             scene.output.perception_output.append(None)
         else:
@@ -119,7 +119,7 @@ def rich_scene(packed_scene):
         None,
     ]
     # Exercise the remaining group and all nullable common object columns.
-    b = scene.annotations.objects.values.boxes
+    b = scene.object_annotations.values.boxes
     n = len(b.positions)
     b.headings = np.zeros(n)
     b.orientations = np.tile([0.0, 0.0, 0.0, 1.0], (n, 1))
@@ -127,12 +127,12 @@ def rich_scene(packed_scene):
     b.accelerations = np.zeros((n, 2))
     b.labels = np.zeros(n, dtype=np.int64)
     b.dimensions = np.ones((n, 3))
-    scene.annotations.objects.values.cylinders = CylinderObjects(
+    scene.object_annotations.values.cylinders = CylinderObjects(
         positions=np.zeros((1, 3)),
         dimensions=np.ma.array([[2.5, 2.0, 3.0]], mask=[[False, False, True]]),
         track_ids=[None],
     )
-    scene.annotations.objects.cylinder_offsets = np.array([0, 1, 1, 1, 1, 1])
+    scene.object_annotations.cylinder_offsets = np.array([0, 1, 1, 1, 1, 1])
     v = scene.traffic_lights.values
     e = len(v.element_colors)
     v.element_shapes = np.zeros(e, dtype=np.int64)
@@ -244,7 +244,7 @@ def test_invalid_wire_is_rejected(cpp_exchange, rich_scene, tmp_path, invalid):
     elif invalid == "bytes":
         wire.timestamps_ns.data = b"x"
     elif invalid == "masked_offsets":
-        wire.annotations.objects.box_offsets.mask = b"\1" * 6
+        wire.object_annotations.box_offsets.mask = b"\1" * 6
     elif invalid == "route_index":
         wire.routes.indices.data = b"\x7f" * 40
     elif invalid == "dtype":
@@ -289,12 +289,12 @@ def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
         (actual.start_poses_3d, expected.start_poses_3d),
         (actual.ego.position_covariances_3d, expected.ego.position_covariances_3d),
         (
-            actual.annotations.objects.values.polygons.vertices,
-            expected.annotations.objects.values.polygons.vertices,
+            actual.object_annotations.values.polygons.vertices,
+            expected.object_annotations.values.polygons.vertices,
         ),
         (
-            actual.annotations.objects.values.boxes.orientations,
-            expected.annotations.objects.values.boxes.orientations,
+            actual.object_annotations.values.boxes.orientations,
+            expected.object_annotations.values.boxes.orientations,
         ),
         (map_to_scene(actual), map_to_scene(expected)),
         (actual.model_data["old_to_new"], expected.model_data["old_to_new"]),
@@ -343,7 +343,7 @@ def test_single_row_route_table(cpp_exchange, rich_scene, tmp_path, row):
 def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path, case):
     scene = rich_scene
     signals = scene.traffic_lights.values
-    boxes = scene.annotations.objects.values.boxes
+    boxes = scene.object_annotations.values.boxes
     if case == "scale":
         scene.global_origin_3d[0, 0] = 2
     elif case == "goal":
@@ -378,9 +378,9 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
     elif case == "quaternion":
         boxes.orientations[0, 3] = 2
     elif case == "track-id":
-        scene.annotations.objects.values.cylinders.track_ids = [boxes.track_ids[0]]
+        scene.object_annotations.values.cylinders.track_ids = [boxes.track_ids[0]]
     elif case == "polygon":
-        points = scene.annotations.objects.values.polygons.vertices
+        points = scene.object_annotations.values.polygons.vertices
         points[[0, 1]] = points[[1, 0]]
     wire = scene.to_proto(validate=False)
     if case == "map-planar":
@@ -664,43 +664,33 @@ def test_scene_output_is_the_same_message_attached_or_standalone(
     assert not rich_scene.to_proto().HasField("output")
 
 
-def test_legacy_object_annotations_migrate_in_both_sdks(cpp_exchange, rich_scene, tmp_path):
+def test_object_annotations_keep_released_field_number(cpp_exchange, rich_scene, tmp_path):
     wire = rich_scene.to_proto()
-    expected = wire.annotations.objects
-    legacy = pb.T4Scene()
-    legacy.CopyFrom(wire)
-    legacy.ClearField("annotations")
-    legacy.legacy_object_annotations.CopyFrom(expected)
-    assert legacy.DESCRIPTOR.fields_by_name["legacy_object_annotations"].number == 6
-    source, target = tmp_path / "legacy.pb", tmp_path / "current.pb"
-    source.write_bytes(legacy.SerializeToString())
-    subprocess.run([cpp_exchange, source, target], check=True)
-    for converted in (
-        pb.T4Scene.FromString(target.read_bytes()),
-        T4Scene.from_proto(legacy).to_proto(),
-    ):
-        assert converted.annotations.objects == expected
-        assert not converted.HasField("legacy_object_annotations")
-
-    legacy.annotations.CopyFrom(wire.annotations)
-    source.write_bytes(legacy.SerializeToString())
-    with pytest.raises(ValueError, match="mixed legacy"):
-        T4Scene.from_proto(legacy)
-    assert subprocess.run([cpp_exchange, source, target], capture_output=True).returncode != 0
-
-
-def test_empty_annotation_container_has_no_object_sequence(cpp_exchange, rich_scene, tmp_path):
-    from t4scene import AnnotationSequence
-
-    rich_scene.annotations = AnnotationSequence()
+    assert wire.DESCRIPTOR.fields_by_name["object_annotations"].number == 6
+    assert wire.HasField("object_annotations")
+    rich_scene.object_annotations = None
     wire = rich_scene.to_proto()
-    assert wire.HasField("annotations") and not wire.annotations.HasField("objects")
-    source, target = tmp_path / "empty.pb", tmp_path / "slice.pb"
+    assert not wire.HasField("object_annotations")
+    source, target = tmp_path / "without-gt.pb", tmp_path / "restored.pb"
     source.write_bytes(wire.SerializeToString())
-    row = rich_scene.current_index
-    subprocess.run([cpp_exchange, source, target, str(row), str(row + 1)], check=True)
-    for decoded in (
-        pb.T4Scene.FromString(target.read_bytes()),
-        T4Scene.from_proto(wire).to_proto(),
-    ):
-        assert decoded.HasField("annotations") and not decoded.annotations.HasField("objects")
+    subprocess.run([cpp_exchange, source, target], check=True)
+    assert T4Scene.from_proto(pb.T4Scene.FromString(target.read_bytes())).object_annotations is None
+
+
+def test_v010_object_annotation_binary_roundtrip(cpp_exchange, tmp_path):
+    # Encoded by protoc using the 0.1.0 release schema (aef44be). A box at
+    # (1, 0, 0) in the first frame; no object annotation in the second.
+    released = bytes.fromhex(
+        "0a0a0a087265636f72646564121708031201021a1000000000000000000a00000000000000"
+        "32520a240a220a200805120201031a18000000000000f03f000000000000000000000000"
+        "00000000120908011201021a0201001a1f08031201031a18000000000000000001000000"
+        "000000000100000000000000"
+    )
+    scene = T4Scene.from_proto(pb.T4Scene.FromString(released))
+    assert scene.object_annotations.at(0).boxes.positions.tolist() == [[1.0, 0.0, 0.0]]
+    assert scene.object_annotations.at(1) is None
+    assert scene.to_proto().SerializeToString() == released
+    source, target = tmp_path / "v010.pb", tmp_path / "current.pb"
+    source.write_bytes(released)
+    subprocess.run([cpp_exchange, source, target], check=True)
+    assert target.read_bytes() == released

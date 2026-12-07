@@ -32,7 +32,6 @@ from .frame import T4Frame
 from .lidar import Lidar
 from .map import MapData, MapReference
 from .model_data import ModelData, validate_model_data
-from .annotations import AnnotationSequence
 from .objects import ObjectAnnotationSequence, LabelTaxonomy
 from .route import RouteData, RouteSequence
 from .tag_set import TagSet, TagTaxonomy
@@ -90,7 +89,9 @@ class T4Scene:
     current_index: int  # Index in [0,T); range reads use the first row.
     frame_indices: Array | None = None  # [T] original source row indices; None when unavailable.
     ego: EgoSequence | None = None  # Ego rows may have independent reference times.
-    annotations: AnnotationSequence | None = None
+    object_annotations: ObjectAnnotationSequence | None = (
+        None  # Packed object columns and per-time row boundaries.
+    )
     map: MapData | MapReference | None = None  # Shared static map for the entire interval.
     routes: RouteSequence | None = None  # Shared observations; routes[i] selects one Scene frame.
     traffic_lights: TrafficLightSequence | None = (
@@ -112,8 +113,6 @@ class T4Scene:
     output: SceneOutput | None = None
 
     def __post_init__(self) -> None:
-        if isinstance(self.annotations, ObjectAnnotationSequence):
-            self.annotations = AnnotationSequence(self.annotations)
         validate_current_index(self.current_index, len(self.timestamps_ns))
 
     @property
@@ -232,28 +231,26 @@ class T4Scene:
                     if field.name != "shape"
                 },
             )
-        annotations = self.annotations
-        if annotations is not None and annotations.objects is not None:
-            objects = annotations.objects
+        annotations = self.object_annotations
+        if annotations is not None:
             groups, offsets = {}, {}
-            for name, group in objects.values.iter_groups():
+            for name, group in annotations.values.iter_groups():
                 offset_name = {
                     "boxes": "box_offsets",
                     "cylinders": "cylinder_offsets",
                     "polygons": "polygon_offsets",
                 }[name]
-                bounds = getattr(objects, offset_name)
+                bounds = getattr(annotations, offset_name)
                 lo, hi = int(bounds[start]), int(bounds[stop])
                 groups[name] = group.take(slice(lo, hi))
                 offsets[offset_name] = bounds[start : stop + 1] - lo
-            objects = replace(
-                objects,
-                values=replace(objects.values, **groups),
-                available=cut(objects.available),
-                timestamps_ns=cut(objects.timestamps_ns),
+            annotations = replace(
+                annotations,
+                values=replace(annotations.values, **groups),
+                available=cut(annotations.available),
+                timestamps_ns=cut(annotations.timestamps_ns),
                 **offsets,
             )
-            annotations = replace(annotations, objects=objects)
         signals = self.traffic_lights
         if signals is not None:
             g0, g1 = map(int, (signals.group_offsets[start], signals.group_offsets[stop]))
@@ -292,7 +289,7 @@ class T4Scene:
             model_data=model_data,
             frame_indices=cut(self.frame_indices),
             ego=ego,
-            annotations=annotations,
+            object_annotations=annotations,
             traffic_lights=signals,
             routes=routes,
             cameras=cut(self.cameras),
@@ -312,9 +309,9 @@ class T4Scene:
             frame_index=int(self.frame_indices[index]) if self.frame_indices is not None else index,
             timestamp_ns=int(self.timestamps_ns[index]),
             ego_status=None if self.ego is None else self.ego.at(index),
-            annotations=self.annotations.objects.at(index)
-            if self.annotations is not None and self.annotations.objects is not None
-            else None,
+            annotations=None
+            if self.object_annotations is None
+            else self.object_annotations.at(index),
             map=self.map,
             route=None if self.routes is None else self.routes[index],
             traffic_lights=None if self.traffic_lights is None else self.traffic_lights.at(index),
@@ -419,7 +416,7 @@ class T4Scene:
             ego=EgoSequence.from_statuses(statuses)
             if any(s is not None for s in statuses)
             else None,
-            annotations=AnnotationSequence(ObjectAnnotationSequence.from_frames(annotations))
+            object_annotations=ObjectAnnotationSequence.from_frames(annotations)
             if any(a is not None for a in annotations)
             else None,
             map=current.map,
@@ -479,9 +476,9 @@ class T4Scene:
                 for row in rows:
                     if row is not None:
                         row.objects.validate_labels(self.scene_metadata.label_taxonomy)
-        if self.annotations is not None and self.annotations.objects is not None:
-            self.annotations.objects.validate(count)
-            self.annotations.objects.values.validate_labels(self.scene_metadata.label_taxonomy)
+        if self.object_annotations is not None:
+            self.object_annotations.validate(count)
+            self.object_annotations.values.validate_labels(self.scene_metadata.label_taxonomy)
         if self.map is not None:
             self.map.validate()
         for name in ("cameras", "lidar"):

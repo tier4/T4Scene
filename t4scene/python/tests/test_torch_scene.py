@@ -170,8 +170,8 @@ def test_tensor_frames_repack_without_detaching(device, packed_scene):
 
     scene = to_torch(packed_scene, device=device)
     scene.ego.poses_3d = scene.ego.poses_3d.detach().requires_grad_()
-    scene.annotations.objects.values.boxes.positions = (
-        scene.annotations.objects.values.boxes.positions.detach().requires_grad_()
+    scene.object_annotations.values.boxes.positions = (
+        scene.object_annotations.values.boxes.positions.detach().requires_grad_()
     )
     frames = [scene.frame_at(i) for i in range(len(scene.timestamps_ns))]
     for frame in frames:
@@ -193,10 +193,10 @@ def test_tensor_frames_repack_without_detaching(device, packed_scene):
     assert isinstance(rebuilt.routes.rows[0].segments[0].lane_ids, torch.Tensor)
     assert rebuilt.routes.rows[0].segments[0].lane_ids.device.type == device
     (
-        rebuilt.ego.poses_3d.sum() + rebuilt.annotations.objects.values.boxes.positions.sum()
+        rebuilt.ego.poses_3d.sum() + rebuilt.object_annotations.values.boxes.positions.sum()
     ).backward()
     assert scene.ego.poses_3d.grad is not None
-    assert scene.annotations.objects.values.boxes.positions.grad is not None
+    assert scene.object_annotations.values.boxes.positions.grad is not None
 
 
 @pytest.mark.parametrize("second", [np.array, torch.tensor])

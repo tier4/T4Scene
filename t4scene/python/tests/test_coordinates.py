@@ -80,7 +80,7 @@ def test_reanchor_subtracts_large_projected_origins_before_rotating(backend):
         0,
         ego=EgoSequence(poses_3d=poses),
         goal_poses_3d=poses,
-        annotations=ObjectAnnotationSequence.from_frames(
+        object_annotations=ObjectAnnotationSequence.from_frames(
             [
                 Objects(
                     polygons=PolygonObjects(
@@ -101,10 +101,10 @@ def test_reanchor_subtracts_large_projected_origins_before_rotating(backend):
     np.testing.assert_allclose(local.ego.poses_3d[:, :2, 3], expected[[0, 3]], atol=1e-7)
     np.testing.assert_allclose(local.goal_poses_3d[:, :2, 3], expected[[0, 3]], atol=1e-7)
     np.testing.assert_allclose(
-        local.annotations.objects.values.polygons.positions[0, :2], expected[3], atol=1e-7
+        local.object_annotations.values.polygons.positions[0, :2], expected[3], atol=1e-7
     )
     np.testing.assert_allclose(
-        local.annotations.objects.values.polygons.vertices, expected, atol=1e-7
+        local.object_annotations.values.polygons.vertices, expected, atol=1e-7
     )
 
 
@@ -116,9 +116,11 @@ def test_reanchor_keeps_float64_anchor_offset_in_float32_tensor_geometry():
         SceneMetadata("wide-origin"),
         np.array([0]),
         0,
-        annotations=ObjectAnnotationSequence.from_frames([Objects(boxes=BoxObjects(points))]),
+        object_annotations=ObjectAnnotationSequence.from_frames(
+            [Objects(boxes=BoxObjects(points))]
+        ),
     )
-    positions = scene.reanchor(origin).annotations.objects.values.boxes.positions
+    positions = scene.reanchor(origin).object_annotations.values.boxes.positions
     torch.testing.assert_close(positions, points.new_tensor([[0, 0.25, 0]]))
     positions[0, 1].backward()
     torch.testing.assert_close(points.grad, points.new_tensor([[0, 1, 0]]))
@@ -161,7 +163,7 @@ def test_reanchor_preserves_object_footprint_under_autocast():
         SceneMetadata("autocast-footprint"),
         np.array([0]),
         0,
-        annotations=ObjectAnnotationSequence.from_frames(
+        object_annotations=ObjectAnnotationSequence.from_frames(
             [
                 Objects(
                     polygons=PolygonObjects(
@@ -176,7 +178,7 @@ def test_reanchor_preserves_object_footprint_under_autocast():
     )
     with torch.autocast(device_type="cpu", dtype=torch.bfloat16):
         local = scene.reanchor((0, 0, 0))
-    polygons = local.annotations.objects.values.polygons
+    polygons = local.object_annotations.values.polygons
     torch.testing.assert_close(polygons.vertices, vertices, rtol=0, atol=0)
     torch.testing.assert_close(polygons.positions, positions, rtol=0, atol=0)
     local.validate()
@@ -274,7 +276,9 @@ def test_numpy_fields_keep_precision_with_tensor_origin(device, field_dtype, anc
         SceneMetadata("mixed-precision"),
         np.array([0]),
         0,
-        annotations=ObjectAnnotationSequence.from_frames([Objects(boxes=BoxObjects(points))]),
+        object_annotations=ObjectAnnotationSequence.from_frames(
+            [Objects(boxes=BoxObjects(points))]
+        ),
         goal_poses_3d=goals,
         global_origin_3d=np.eye(4),
     )
@@ -285,13 +289,13 @@ def test_numpy_fields_keep_precision_with_tensor_origin(device, field_dtype, anc
     )
     result = scene.reanchor(origin)
     outputs = (
-        result.annotations.objects.values.boxes.positions,
+        result.object_annotations.values.boxes.positions,
         result.goal_poses_3d,
         result.global_origin_3d,
         result.global_origin,
     )
     expected = (
-        reference.annotations.objects.values.boxes.positions,
+        reference.object_annotations.values.boxes.positions,
         reference.goal_poses_3d,
         reference.global_origin_3d,
         reference.global_origin,
@@ -505,7 +509,7 @@ def test_reanchor_keeps_rigid_geometry_serializable_under_autocast(dtype):
         ego=EgoSequence(poses_3d=pose[None], velocities_3d=pose.new_tensor([[1, 2, 0]])),
         goal_poses_3d=pose[None],
         global_origin_3d=pose,
-        annotations=annotations,
+        object_annotations=annotations,
     )
     origin = torch.tensor([0.0, 0.0, 0.7], dtype=torch.float32, requires_grad=True)
     scene.validate()
@@ -518,7 +522,7 @@ def test_reanchor_keeps_rigid_geometry_serializable_under_autocast(dtype):
     torch.testing.assert_close(speed, torch.ones(1, dtype=work_dtype))
     assert local.ego.poses_3d.dtype == work_dtype
     assert local.global_origin_3d.dtype == torch.float64
-    assert local.annotations.objects.values.boxes.orientations.dtype == work_dtype
+    assert local.object_annotations.values.boxes.orientations.dtype == work_dtype
     restored = T4Scene.from_proto(local.to_proto())
     assert restored.goal_pose_3d[0, 0] == pytest.approx(np.cos(0.7))
     local.goal_pose_3d[0, 0].backward()
@@ -652,11 +656,11 @@ def test_reanchor_with_integer_radians_matches_floating_point_input():
         np.array([0]),
         0,
         goal_poses_3d=np.eye(4, dtype=np.float32)[None],
-        annotations=ObjectAnnotationSequence.from_frames([Objects(boxes=boxes)]),
+        object_annotations=ObjectAnnotationSequence.from_frames([Objects(boxes=boxes)]),
     )
     scene.validate()
     local = scene.reanchor(np.array([0, 0, 1], dtype=np.uint8))
     local.validate()
     reference = scene.reanchor((0.0, 0.0, 1.0))
     np.testing.assert_allclose(local.goal_pose_3d, reference.goal_pose_3d)
-    assert local.annotations.objects.values.boxes.headings[0] == pytest.approx(-1.0)
+    assert local.object_annotations.values.boxes.headings[0] == pytest.approx(-1.0)

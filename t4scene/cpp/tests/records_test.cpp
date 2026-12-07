@@ -237,17 +237,17 @@ void validation_distinguishes_invalid_missing_and_empty() {
   scene.validate();
   check(scene.frame_at(1).route.has_value() && !scene.frame_at(0).route,
         "empty route differs from missing route");
-  scene.annotations.emplace().objects.emplace();
-  scene.annotations->objects->available =
+  scene.object_annotations.emplace();
+  scene.object_annotations->available =
       Array<bool>::from_values({false, true, false}, {3});
   scene.validate();
   check(scene.frame_at(1).annotations.has_value() &&
             !scene.frame_at(0).annotations,
         "empty annotation batch differs from missing batch");
-  scene.annotations->objects->box_offsets =
+  scene.object_annotations->box_offsets =
       Array<int64_t>::from_values({0, 0, 0, 0}, {4});
   rejects<std::invalid_argument>([&] { scene.validate(); });
-  scene.annotations.reset();
+  scene.object_annotations.reset();
   scene.timestamps_ns = Array<int64_t>::from_values({0, 10, 21}, {3});
   rejects<std::invalid_argument>([&] { scene.validate(); });
   scene.timestamps_ns =
@@ -512,13 +512,13 @@ void object_probabilities_are_ranged_and_sliced_with_their_objects() {
 void scene_provenance_is_checked_and_follows_slices() {
   auto scene = make_scene();
   scene.scene_metadata.vehicle_id = "vehicle-7";
-  scene.annotations.emplace().objects.emplace();
-  scene.annotations->objects->available =
+  scene.object_annotations.emplace();
+  scene.object_annotations->available =
       Array<bool>::from_values({true, true, true}, {3});
-  scene.annotations->objects->source = AnnotationSource::Online;
+  scene.object_annotations->source = AnnotationSource::Online;
   scene.validate();
   const auto sliced = scene.slice_time(0, 2);
-  check(sliced.annotations->objects->source == AnnotationSource::Online &&
+  check(sliced.object_annotations->source == AnnotationSource::Online &&
             sliced.scene_metadata.vehicle_id == std::string("vehicle-7"),
         "the annotation source and vehicle follow a slice");
 }

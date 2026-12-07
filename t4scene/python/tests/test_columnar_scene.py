@@ -123,8 +123,8 @@ def test_time_varying_goals_survive_frame_roundtrip():
         ("scene", "timestamps_ns"),
         ("scene", "frame_indices"),
         ("ego", "available"),
-        ("annotations", "box_offsets"),
-        ("annotations", "available"),
+        ("object_annotations", "box_offsets"),
+        ("object_annotations", "available"),
         ("traffic_lights", "group_offsets"),
         ("traffic_lights", "available"),
     ],
@@ -136,7 +136,7 @@ def test_validation_rejects_missing_structural_values(owner, field):
         1,
         frame_indices=np.array([0, 1]),
         ego=EgoSequence(available=np.array([True, True])),
-        annotations=ObjectAnnotationSequence.from_frames(
+        object_annotations=ObjectAnnotationSequence.from_frames(
             [Objects(boxes=BoxObjects(np.zeros((1, 3))))] * 2
         ),
         traffic_lights=TrafficLightSequence.from_frames(
@@ -151,8 +151,6 @@ def test_validation_rejects_missing_structural_values(owner, field):
         ),
     )
     target = scene if owner == "scene" else getattr(scene, owner)
-    if owner == "annotations":
-        target = target.objects
     values = np.ma.array(getattr(target, field), mask=False)
     setattr(target, field, values)
     scene.validate()  # MaskedArray is allowed when every structural value is known.

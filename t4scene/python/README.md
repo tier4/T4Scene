@@ -183,7 +183,7 @@ payload = scene.output.to_proto().SerializeToString()
 ```
 
 `scene.output.perception_output` holds one observation per input row and can
-coexist with the reference objects in `scene.annotations.objects`.
+coexist with the reference objects in `scene.object_annotations`.
 
 ## Return a plan for a Scene
 

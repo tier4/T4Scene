@@ -29,7 +29,8 @@ inline constexpr std::pair<std::string_view, PresenceCheck> field_members[]{
      [](const T4Scene &scene) {
        return scene.output && scene.output->planning_output.has_value();
      }},
-    {"annotations", present<&T4Scene::annotations>},
+    {"annotations", present<&T4Scene::object_annotations>},
+    {"object_annotations", present<&T4Scene::object_annotations>},
     {"map", present<&T4Scene::map>},
     {"route", present<&T4Scene::routes>},
     {"traffic_lights", present<&T4Scene::traffic_lights>},

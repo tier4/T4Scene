@@ -966,10 +966,8 @@ inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
   if (in.ego) {
     write(*in.ego, *out.mutable_ego());
   }
-  if (in.annotations) {
-    auto *annotations = out.mutable_annotations();
-    if (in.annotations->objects)
-      write(*in.annotations->objects, *annotations->mutable_objects());
+  if (in.object_annotations) {
+    write(*in.object_annotations, *out.mutable_object_annotations());
   }
   if (in.output)
     write(*in.output, *out.mutable_output());
@@ -1025,14 +1023,8 @@ inline ::t4scene::T4Scene read(const wire::T4Scene &in) {
   if (in.has_ego()) {
     out.ego = read(in.ego());
   }
-  if (in.has_annotations()) {
-    require(!in.has_legacy_object_annotations(),
-            "mixed legacy and structured annotations");
-    auto &annotations = out.annotations.emplace();
-    if (in.annotations().has_objects())
-      annotations.objects = read(in.annotations().objects());
-  } else if (in.has_legacy_object_annotations()) {
-    out.annotations.emplace().objects = read(in.legacy_object_annotations());
+  if (in.has_object_annotations()) {
+    out.object_annotations = read(in.object_annotations());
   }
   if (in.has_output())
     out.output = read(in.output());

@@ -7,9 +7,10 @@ compatibility.
 
 ### Standalone SDK
 
-- Reference objects now live at `scene.annotations.objects`, including their offsets,
-  availability, observation times and source. Both SDKs read legacy Scene field 6
-  and write the annotation container at field 17. Upgrade readers before writers.
+- `T4Scene.object_annotations` holds the reference object sequence, its offsets,
+  availability, observation times and source. The v0.1.0 binary layout and Scene
+  field number 6 are preserved. Update Scene field access and JSON keys to the
+  new name.
 - `SceneOutput` can be exchanged independently or attached at `scene.output`.
   Its optional perception and planning blocks share the input Scene ID and decision time.
 - `EgoPlan` exchanges candidate poses, sample times, optional scores and the

@@ -100,7 +100,7 @@ void check_reanchor_roundtrip() {
   std::fill_n(covariance_mask.begin() + 9, 9, 1);
   ego.position_covariances_3d->set_mask(std::move(covariance_mask));
 
-  auto &annotations = scene.annotations.emplace().objects.emplace();
+  auto &annotations = scene.object_annotations.emplace();
   annotations.available = Array<bool>::from_values({true, false}, {2});
   annotations.polygon_offsets = Array<int64_t>::from_values({0, 1, 1}, {3});
   auto &polygon = annotations.values.polygons.emplace();

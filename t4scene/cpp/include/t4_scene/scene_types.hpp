@@ -234,10 +234,6 @@ struct ObjectAnnotationSequence {
   std::optional<Array<int64_t>> timestamps_ns{};
 };
 
-struct AnnotationSequence {
-  std::optional<ObjectAnnotationSequence> objects{};
-};
-
 struct MapData {
   // Encoded resource identity. May be empty for a native-only map.
   std::string sha256{};
@@ -338,7 +334,7 @@ struct T4Scene {
   // int64 [T], original source indices; no masked elements.
   std::optional<Array<int64_t>> frame_indices{};
   std::optional<EgoSequence> ego{};
-  std::optional<AnnotationSequence> annotations{};
+  std::optional<ObjectAnnotationSequence> object_annotations{};
   // Scene-to-world.
   std::optional<Transform3D> global_origin_3d{};
   // float64 [T,4,4] goal-to-Scene transforms.
