@@ -569,7 +569,7 @@ void tag_sets_project_their_intervals_onto_a_scene() {
   T4Scene scene;
   scene.timestamps_ns = Array<int64_t>::from_values({8, 9, 10, 11, 12}, {5});
   scene.current_index = 2;
-  TagSet tags{"classifier", "0.1", "vehicle-1", {}, "classifier 2.3"};
+  TagSet tags{AnnotationSource::AutoLabel, "0.1", "vehicle-1", {}, "classifier 2.3"};
   tags.intervals.push_back(
       {0, 10, {{"lateral", "follow_lane"}, {"event", "cruising"}}});
   tags.intervals.push_back({10, 18, {{"lateral", "turn_left"}}, 10});
@@ -597,6 +597,7 @@ void tag_sets_project_their_intervals_onto_a_scene() {
   invalid(
       [](TagSet &t) { t.intervals[0].tags.push_back(t.intervals[0].tags[0]); });
   invalid([](TagSet &t) { t.vehicle_id.clear(); });
+  invalid([](TagSet &t) { t.source = AnnotationSource::Unspecified; });
 }
 } // namespace
 

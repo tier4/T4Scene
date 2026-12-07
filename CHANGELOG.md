@@ -33,7 +33,10 @@ compatibility.
   set and leaves Scene files unchanged. `scene_tags(scene, scope)` projects the
   intervals that meet a Scene, or hold its anchor, onto its `key:value` tags, in
   Python (`t4scene.data.tag_set`) and C++ (`<t4_scene/tag_set.hpp>`). Scenes are
-  unchanged. See [tag sets](t4scene/proto/README.md#tag-sets).
+  unchanged. `TagSet.source` is the `AnnotationSequence.Source` enum (`HUMAN`,
+  `ONLINE`, `AUTO_LABEL`): who made the labels, and never `SOURCE_UNSPECIFIED`.
+  The optional `producer` holds the tool and version that wrote the set. See
+  [tag sets](t4scene/proto/README.md#tag-sets).
 - Breaking change (`breaking-change` label): the Protobuf schema is split into
   three files of the same package, `t4scene.protobuf`. `common.proto` now holds
   `NumericArray`, `OptionalString`, `StringColumn`, `Vector3`, `Matrix3x3`,

@@ -10,8 +10,14 @@ def tag_set_to_proto(tags: TagSet, *, validate: bool = True) -> pb.TagSet:
     """Encode a tag set. ``validate=False`` skips the semantic checks."""
     if validate:
         tags.validate()
+    # The source travels as its enum value name in lower case, as for annotations.
+    entry = pb.TagSet.DESCRIPTOR.fields_by_name["source"].enum_type.values_by_name.get(
+        str(tags.source).upper()
+    )
+    if entry is None or entry.number == 0:
+        raise ValueError(f"unsupported tag set source: {tags.source!r}")
     result = pb.TagSet(
-        source=tags.source, taxonomy_version=tags.taxonomy_version, vehicle_id=tags.vehicle_id
+        source=entry.number, taxonomy_version=tags.taxonomy_version, vehicle_id=tags.vehicle_id
     )
     if tags.producer is not None:
         result.producer = tags.producer
@@ -30,7 +36,7 @@ def tag_set_to_proto(tags: TagSet, *, validate: bool = True) -> pb.TagSet:
 def tag_set_from_proto(message: pb.TagSet, *, validate: bool = True) -> TagSet:
     """Decode a tag set. ``validate=False`` skips the semantic checks."""
     tags = TagSet(
-        message.source,
+        pb.AnnotationSequence.Source.Name(message.source).lower(),
         message.taxonomy_version,
         message.vehicle_id,
         [

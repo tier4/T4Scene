@@ -289,9 +289,9 @@ message TagInterval {
   repeated Tag tags = 4; // Nonempty; a (key, value) pair at most once.
 }
 message TagSet {
-  string source = 1; // Nonempty: the labelling tool or process.
+  AnnotationSequence.Source source = 1; // Who made the labels; not SOURCE_UNSPECIFIED.
   string taxonomy_version = 2; // Nonempty: the vocabulary of the values.
-  optional string producer = 3; // The tool version that wrote the set.
+  optional string producer = 3; // The tool and version that wrote the set.
   string vehicle_id = 4; // Nonempty: the drive whose clock the times use.
   repeated TagInterval intervals = 5;
 }

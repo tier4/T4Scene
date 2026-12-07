@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <t4_scene/scene_ops.hpp>
+#include <t4_scene/scene_types.hpp>
 #include <utility>
 #include <vector>
 
@@ -62,17 +63,18 @@ struct TagInterval {
 
 enum class TagScope { Window, Anchor };
 
-// One source's labels of one drive; intervals may overlap and need no order.
+// One source's labels of one drive, with the tool and version in producer; intervals may overlap and need no order.
 struct TagSet {
-  std::string source{};
+  AnnotationSource source{}; // Who made the labels; not Unspecified.
   std::string taxonomy_version{};
   std::string vehicle_id{};
   std::vector<TagInterval> intervals{};
   std::optional<std::string> producer{};
 
   void validate() const {
-    tag_detail::require(tag_detail::trimmed(source),
-                        "tag set source must be nonempty");
+    tag_detail::require(source > AnnotationSource::Unspecified &&
+                            source <= AnnotationSource::AutoLabel,
+                        "tag set source must be human, online or auto_label");
     tag_detail::require(tag_detail::trimmed(taxonomy_version),
                         "tag set taxonomy_version must be nonempty");
     tag_detail::require(tag_detail::trimmed(vehicle_id),

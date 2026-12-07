@@ -328,6 +328,9 @@ recording clock rather than Scene rows. The schema fixes the shape, not the
 vocabulary: `taxonomy_version` names the source's set of values. A key holds no
 `:`, and neither keys nor values have surrounding whitespace, so each pair is a
 valid `key:value` Scene tag. `vehicle_id` names the drive whose clock the times use.
+`source` is the `AnnotationSequence.Source` enum (`HUMAN`, `ONLINE`, `AUTO_LABEL`) and
+must not be `SOURCE_UNSPECIFIED`; the optional `producer` names the tool and version
+that wrote the set.
 
 `scene_tags(scene, scope)` gives a Scene the `key:value` tags of the intervals that
 meet any of its times (`window`) or hold its decision anchor (`anchor`), first

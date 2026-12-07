@@ -12,7 +12,7 @@ S = 1_000_000_000
 
 def drive():
     return TagSet(
-        "classifier",
+        "auto_label",
         "0.1",
         "vehicle-1",
         [
@@ -53,7 +53,7 @@ def test_a_tag_set_round_trips_as_its_own_message():
     tags = drive()
     restored = TagSet.from_proto(pb.TagSet.FromString(tags.to_proto().SerializeToString()))
     assert restored == tags
-    plain = TagSet("s", "1", "v", [TagInterval(0, 1, (("k", "v"),))])
+    plain = TagSet("human", "1", "v", [TagInterval(0, 1, (("k", "v"),))])
     message = plain.to_proto()
     assert not message.HasField("producer") and not message.intervals[0].HasField("key_ns")
     assert TagSet.from_proto(message) == plain
@@ -73,17 +73,26 @@ def test_a_tag_set_round_trips_as_its_own_message():
     ],
 )
 def test_an_invalid_interval_is_refused(interval, message):
-    tags = TagSet("s", "1", "v", [interval])
+    tags = TagSet("human", "1", "v", [interval])
     with pytest.raises(ValueError, match=message):
         tags.validate()
 
 
 def test_a_set_names_its_source_vocabulary_and_drive():
-    for field in ("source", "taxonomy_version", "vehicle_id"):
+    for field in ("taxonomy_version", "vehicle_id"):
         tags = drive()
         setattr(tags, field, "")
         with pytest.raises(ValueError, match=field):
             tags.validate()
+    for source in ("", "unspecified", "cod"):
+        tags = drive()
+        tags.source = source
+        with pytest.raises(ValueError, match="source"):
+            tags.validate()
+    unspecified = drive().to_proto()
+    unspecified.source = pb.AnnotationSequence.SOURCE_UNSPECIFIED
+    with pytest.raises(ValueError, match="source"):
+        TagSet.from_proto(unspecified)
     message = drive().to_proto()
     message.intervals[0].end_ns = -1
     with pytest.raises(ValueError, match="precede"):

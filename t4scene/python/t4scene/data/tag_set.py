@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Literal, Sequence
 
 import numpy as np
 
+from .objects import ANNOTATION_SOURCES
 from .tags import normalize_tags
 from .timestamps import as_int64
 
@@ -73,16 +74,18 @@ class TagInterval:
 
 @dataclass(slots=True)
 class TagSet:
-    """One source's labels of one drive; intervals may overlap and need no order."""
+    """One source's labels of one drive, with the tool and version in ``producer``; intervals may overlap and need no order."""
 
-    source: str
+    source: str  # Who made the labels, one of ANNOTATION_SOURCES.
     taxonomy_version: str
     vehicle_id: str
     intervals: Sequence[TagInterval] = field(default_factory=list)
     producer: str | None = None
 
     def validate(self) -> None:
-        for name in ("source", "taxonomy_version", "vehicle_id"):
+        if self.source not in ANNOTATION_SOURCES:
+            raise ValueError(f"tag set source must be one of {', '.join(ANNOTATION_SOURCES)}")
+        for name in ("taxonomy_version", "vehicle_id"):
             _label(getattr(self, name), f"tag set {name}")
         if self.producer is not None and not isinstance(self.producer, str):
             raise ValueError("tag set producer must be a string")

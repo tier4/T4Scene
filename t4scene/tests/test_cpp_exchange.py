@@ -573,7 +573,7 @@ S = 1_000_000_000
 
 def _tag_set():
     return TagSet(
-        "classifier",
+        "auto_label",
         "0.1",
         "vehicle-1",
         [
@@ -622,7 +622,7 @@ def test_both_decoders_reject_invalid_tag_sets(cpp_exchange, tmp_path, case):
     elif case == "twice":
         interval.tags.add(key="lateral", value="follow_lane")
     else:
-        wire.source = ""
+        wire.source = pb.AnnotationSequence.SOURCE_UNSPECIFIED
     with pytest.raises(ValueError):
         TagSet.from_proto(wire)
     source = tmp_path / "invalid.pb"

@@ -11,7 +11,7 @@ namespace wire = ::t4scene::protobuf;
 inline wire::TagSet to_proto(const ::t4scene::TagSet &tags) {
   tags.validate();
   wire::TagSet out;
-  out.set_source(tags.source);
+  out.set_source(static_cast<wire::AnnotationSequence::Source>(tags.source));
   out.set_taxonomy_version(tags.taxonomy_version);
   out.set_vehicle_id(tags.vehicle_id);
   if (tags.producer)
@@ -33,7 +33,7 @@ inline wire::TagSet to_proto(const ::t4scene::TagSet &tags) {
 
 inline ::t4scene::TagSet from_proto(const wire::TagSet &in) {
   ::t4scene::TagSet out;
-  out.source = in.source();
+  out.source = static_cast<::t4scene::AnnotationSource>(in.source());
   out.taxonomy_version = in.taxonomy_version();
   out.vehicle_id = in.vehicle_id();
   if (in.has_producer())
