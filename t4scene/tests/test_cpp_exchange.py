@@ -13,13 +13,13 @@ from t4scene import T4Scene
 from t4scene.data.camera import Camera, Cameras
 from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
-from t4scene.data.objects import CylinderAnnotations
+from t4scene.data.objects import CylinderObjects
 from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
 from t4scene.data.perception import PerceptionOutput
 from t4scene.data.tag_set import TagInterval, TagSet, TagTaxonomy
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.ego import EgoShape
-from t4scene.protobuf import common_pb2, ego_plan_pb2
+from t4scene.protobuf import common_pb2, planning_output_pb2
 from t4scene.protobuf import t4_scene_pb2 as pb
 from t4scene.requirements import SceneRequirements
 
@@ -75,17 +75,21 @@ def rich_scene(packed_scene):
     scene.scene_metadata.tag_taxonomy = TagTaxonomy(
         "test/events@1", "weather:rain means rainfall during the sample."
     )
-    scene.perception_output = []
+    from t4scene import SceneOutput, PlanningOutput
+
+    scene.output = SceneOutput.for_scene(
+        scene, perception_output=[], planning_output=PlanningOutput(100, np.zeros((1, 2, 3)))
+    )
     for index in range(len(scene.timestamps_ns)):
         objects = scene.annotations.at(index)
         if objects is None:
-            scene.perception_output.append(None)
+            scene.output.perception_output.append(None)
         else:
             scene.scene_metadata.label_taxonomy = LabelTaxonomy(
                 "test/labels@1", {0: "unknown", 1: "vehicle", 2: "car", 3: "truck"}
             )
             scores = np.ma.array(np.full(len(objects), 0.75), mask=np.arange(len(objects)) == 1)
-            scene.perception_output.append(PerceptionOutput(objects, scores))
+            scene.output.perception_output.append(PerceptionOutput(objects, scores))
     scene.scene_metadata.vehicle_id = "vehicle-7"
     scene.map = MapReference(
         sha256="a" * 64,
@@ -123,7 +127,7 @@ def rich_scene(packed_scene):
     b.accelerations = np.zeros((n, 2))
     b.labels = np.zeros(n, dtype=np.int64)
     b.dimensions = np.ones((n, 3))
-    scene.annotations.values.cylinders = CylinderAnnotations(
+    scene.annotations.values.cylinders = CylinderObjects(
         positions=np.zeros((1, 3)),
         dimensions=np.ma.array([[2.5, 2.0, 3.0]], mask=[[False, False, True]]),
         track_ids=[None],
@@ -163,6 +167,8 @@ def rich_scene(packed_scene):
 
 def test_consumer_requirements_match_on_the_same_scene(cpp_exchange, rich_scene, tmp_path):
     required = {
+        "output",
+        "planning_output",
         "ego",
         "annotations",
         "perception_output",
@@ -300,6 +306,7 @@ def test_reanchor_matches_python(cpp_exchange, rich_scene, tmp_path):
 @pytest.mark.parametrize("row", [1, 3])
 def test_single_row_route_table(cpp_exchange, rich_scene, tmp_path, row):
     rich_scene.current_index = row
+    rich_scene.output = None  # The route-only fixture selects a different input decision.
     source, output = tmp_path / "in", tmp_path / "out"
     source.write_bytes(rich_scene.to_proto().SerializeToString())
     subprocess.run([cpp_exchange, source, output, str(row), str(row + 1)], check=True)
@@ -486,7 +493,7 @@ def test_plans_roundtrip_through_cpp(cpp_exchange, rich_scene, tmp_path):
     source, output = tmp_path / "plans.pb", tmp_path / "output.pb"
     source.write_bytes(wire.SerializeToString())
     subprocess.run([cpp_exchange, "--plans", str(source), str(output)], check=True)
-    actual = ego_plan_pb2.EgoPlans.FromString(output.read_bytes())
+    actual = planning_output_pb2.EgoPlans.FromString(output.read_bytes())
     assert actual == wire
     assert EgoPlans.from_proto(actual).find(rich_scene).scores.tolist() == [0.75, 0.25]
 
@@ -496,7 +503,7 @@ def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_pa
     subprocess.run([cpp_exchange, "--make", str(scene_file)], check=True)
     subprocess.run([cpp_exchange, "--plans", "--make", str(plans_file)], check=True)
     scene = T4Scene.from_proto(pb.T4Scene.FromString(scene_file.read_bytes()))
-    plans = EgoPlans.from_proto(ego_plan_pb2.EgoPlans.FromString(plans_file.read_bytes()))
+    plans = EgoPlans.from_proto(planning_output_pb2.EgoPlans.FromString(plans_file.read_bytes()))
     plan = plans.find(scene)
     assert plans.source == PlanSource("native-planner") and plan is not None
     assert (plan.timestamp_ns, plan.interval_ns) == (200, 100)
@@ -522,7 +529,7 @@ def test_plan_times_cross_both_codecs_without_overflow(
     source, output = tmp_path / "plans.pb", tmp_path / "output.pb"
     source.write_bytes(wire.SerializeToString())
     subprocess.run([cpp_exchange, "--plans", str(source), str(output)], check=True)
-    assert ego_plan_pb2.EgoPlans.FromString(output.read_bytes()) == wire
+    assert planning_output_pb2.EgoPlans.FromString(output.read_bytes()) == wire
 
 
 @pytest.mark.parametrize(
@@ -544,25 +551,25 @@ def test_both_decoders_reject_invalid_plans(cpp_exchange, rich_scene, tmp_path, 
     wire = _plans(rich_scene).to_proto()
     plan = wire.plans[0]
     if case == "interval":
-        plan.interval_ns = 0
+        plan.planning_output.interval_ns = 0
     elif case == "scene_id":
         plan.scene_id = ""
     elif case == "poses_missing":
-        plan.ClearField("poses")
+        plan.planning_output.ClearField("poses")
     elif case == "timestamp_missing":
         plan.ClearField("timestamp_ns")
     elif case == "shape":
-        plan.poses.shape[:] = [2, 9]
+        plan.planning_output.poses.shape[:] = [2, 9]
     elif case == "dtype":
-        plan.poses.dtype = common_pb2.NumericArray.FLOAT32
-        plan.poses.data = np.zeros((2, 3, 3), dtype="<f4").tobytes()
+        plan.planning_output.poses.dtype = common_pb2.NumericArray.FLOAT32
+        plan.planning_output.poses.data = np.zeros((2, 3, 3), dtype="<f4").tobytes()
     elif case == "nan":
-        plan.poses.data = np.full((2, 3, 3), np.nan).tobytes()
+        plan.planning_output.poses.data = np.full((2, 3, 3), np.nan).tobytes()
     elif case == "indicator":
-        plan.turn_indicator = 5
+        plan.planning_output.turn_indicator = 5
     elif case == "scores":
-        plan.scores.shape[:] = [1]
-        plan.scores.data = np.zeros(1).tobytes()
+        plan.planning_output.scores.shape[:] = [1]
+        plan.planning_output.scores.data = np.zeros(1).tobytes()
     else:
         wire.plans[1].CopyFrom(plan)
     with pytest.raises(ValueError):
@@ -630,3 +637,28 @@ def test_both_decoders_reject_invalid_tag_sets(cpp_exchange, tmp_path, case):
     source.write_bytes(wire.SerializeToString())
     result = subprocess.run([cpp_exchange, "--tags", source, tmp_path / "out"], capture_output=True)
     assert result.returncode != 0 and result.stderr
+
+
+@pytest.mark.parametrize(
+    "perception,planning", [(False, False), (True, False), (False, True), (True, True)]
+)
+def test_scene_output_is_the_same_message_attached_or_standalone(
+    cpp_exchange, rich_scene, tmp_path, perception, planning
+):
+    from t4scene import SceneOutput
+    from t4scene.protobuf import scene_output_pb2
+
+    output = rich_scene.output
+    if not perception:
+        output.perception_output = None
+    if not planning:
+        output.planning_output = None
+    embedded = rich_scene.to_proto().output
+    assert embedded == output.to_proto()
+    source, target = tmp_path / "output.pb", tmp_path / "restored.pb"
+    source.write_bytes(embedded.SerializeToString())
+    subprocess.run([cpp_exchange, "--output", source, target], check=True)
+    decoded = SceneOutput.from_proto(scene_output_pb2.SceneOutput.FromString(target.read_bytes()))
+    assert decoded.to_proto() == embedded
+    rich_scene.output = None
+    assert not rich_scene.to_proto().HasField("output")

@@ -499,7 +499,7 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
 }
 
 void object_probabilities_are_ranged_and_sliced_with_their_objects() {
-  BoxAnnotations boxes;
+  BoxObjects boxes;
   boxes.positions = Array<double>({3, 3});
   PerceptionOutput output;
   output.objects.boxes = boxes;

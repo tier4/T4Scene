@@ -7,6 +7,8 @@ compatibility.
 
 ### Standalone SDK
 
+- `SceneOutput` can be exchanged independently or attached at `scene.output`.
+  Its optional perception and planning blocks share the input Scene ID and decision time.
 - `EgoPlan` exchanges candidate poses, sample times, optional scores and the
   turn-indicator decision. `EgoPlans` groups one planner's outputs within one
   source of Scenes. `PlanSource` identifies the method and optional revision.
@@ -16,7 +18,7 @@ compatibility.
   carry a complete ID-to-name mapping in Scene metadata.
 - `PerceptionOutput` carries detected objects and optional label and existence
   probabilities. The ROS generator now writes tracked-object observations to
-  `scene.perception_output`. Update planner adapters reading online detections
+  `scene.output.perception_output`. Update planner adapters reading online detections
   to use `scene.current_frame.perception_output.objects`. Ground-truth
   annotations remain available independently on the same Scene.
 - Breaking change (`breaking-change`): `SceneMetadata.tags` is a structured
@@ -26,11 +28,13 @@ compatibility.
   use field 5. Upgrade readers before writing structured tags. For example,
   `weather:rain` becomes a sample tag with key `weather` and value `rain`.
 - The generated protobuf definitions are split across `common.proto`,
-  `objects.proto`, `perception_output.proto`, `ego_plan.proto`, and `t4_scene.proto`.
+  `objects.proto`, `perception_output.proto`, `planning_output.proto`, `scene_output.proto`, and `t4_scene.proto`.
   Compile the full set when generating your own bindings. In Python import
   shared arrays from `common_pb2` and object geometry from `objects_pb2`.
   C++ consumers use the corresponding generated headers in `t4_scene/protobuf/`.
-  The existing object message names and wire field numbers are preserved.
+  The geometry messages are now `Objects`, `BoxObjects`, `CylinderObjects` and
+  `PolygonObjects`. Their wire field numbers are preserved. The Python and C++
+  record APIs retain the earlier annotation names as aliases.
 
 ## 0.1.0 - 2026-12-02
 

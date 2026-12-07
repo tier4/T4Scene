@@ -2,21 +2,22 @@ from t4scene.data.objects import LabelTaxonomy
 import numpy as np
 import pytest
 
-from t4scene import T4Scene
-from t4scene.data.objects import Annotations, BoxAnnotations
+from t4scene import T4Scene, SceneOutput
+from t4scene.data.objects import Objects, BoxObjects
 from t4scene.data.perception import PerceptionOutput
 
 
 def test_gt_and_perception_are_independent(packed_scene):
-    group = BoxAnnotations(np.zeros((1, 3)), labels=np.array([101]))
+    group = BoxObjects(np.zeros((1, 3)), labels=np.array([101]))
     observation = PerceptionOutput(
-        Annotations(boxes=group, timestamp_ns=9), np.array([0.75]), np.ma.masked_all(1)
+        Objects(boxes=group, timestamp_ns=9), np.array([0.75]), np.ma.masked_all(1)
     )
     packed_scene.scene_metadata.label_taxonomy = LabelTaxonomy("custom/labels@2", {101: "cart"})
-    packed_scene.perception_output = [
+    packed_scene.output = SceneOutput.for_scene(packed_scene)
+    packed_scene.output.perception_output = [
         None,
         observation,
-        PerceptionOutput(Annotations()),
+        PerceptionOutput(Objects()),
         None,
         None,
     ]
@@ -34,9 +35,7 @@ def test_gt_and_perception_are_independent(packed_scene):
 
 @pytest.mark.parametrize("values", [[1.1], [-0.1], [np.nan], [0.1, 0.2]])
 def test_invalid_perception_probability(values):
-    output = PerceptionOutput(
-        Annotations(boxes=BoxAnnotations(np.zeros((1, 3)))), np.asarray(values)
-    )
+    output = PerceptionOutput(Objects(boxes=BoxObjects(np.zeros((1, 3)))), np.asarray(values))
     with pytest.raises(ValueError, match="probabilities"):
         output.to_proto()
 
@@ -51,9 +50,10 @@ def test_private_vocabulary_validates_both_gt_and_perception(packed_scene):
     group = packed_scene.annotations.values.boxes
     group.labels = np.full(len(group), 101)
     detection = PerceptionOutput(
-        Annotations(boxes=BoxAnnotations(np.zeros((1, 3)), labels=np.array([101])))
+        Objects(boxes=BoxObjects(np.zeros((1, 3)), labels=np.array([101])))
     )
-    packed_scene.perception_output = [detection] * len(packed_scene.timestamps_ns)
+    packed_scene.output = SceneOutput.for_scene(packed_scene)
+    packed_scene.output.perception_output = [detection] * len(packed_scene.timestamps_ns)
     wire = packed_scene.to_proto()
     assert dict(wire.scene_metadata.label_taxonomy.mapping) == {101: "cart"}
     assert "label_taxonomy" not in wire.annotations.values.DESCRIPTOR.fields_by_name
@@ -64,3 +64,20 @@ def test_private_vocabulary_validates_both_gt_and_perception(packed_scene):
     group.labels[0] = 102
     with pytest.raises(ValueError, match="category index"):
         packed_scene.validate()
+
+
+def test_planning_output_stays_with_its_input_anchor(packed_scene):
+    from t4scene import PlanningOutput
+
+    plan = PlanningOutput(20, np.zeros((1, 2, 3)))
+    packed_scene.output = SceneOutput.for_scene(packed_scene, planning_output=plan)
+    assert packed_scene.current_frame.planning_output is plan
+    assert packed_scene.frame_at(0).planning_output is None
+    wire = packed_scene.to_proto()
+    assert T4Scene.from_proto(wire, rows=(0, 2), current_index=0).output is None
+    wire.output.timestamp_ns += 1
+    with pytest.raises(ValueError, match="match the Scene ID and anchor"):
+        T4Scene.from_proto(wire)
+    packed_scene.output.scene_id += "-other"
+    with pytest.raises(ValueError, match="match the Scene ID and anchor"):
+        packed_scene.to_proto()

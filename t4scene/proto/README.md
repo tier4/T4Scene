@@ -5,8 +5,9 @@ coordinates, timestamps, and missing values. All messages share the package
 `t4scene.protobuf`. The Scene is defined in [t4_scene.proto](t4_scene.proto).
 [common.proto](common.proto) holds arrays and coordinates, and
 [objects.proto](objects.proto) holds grouped object geometry.
-[ego_plan.proto](ego_plan.proto) and [perception_output.proto](perception_output.proto)
-define the outputs of planners and perception systems.
+[planning_output.proto](planning_output.proto) and [perception_output.proto](perception_output.proto)
+define the outputs of planners and perception systems. [scene_output.proto](scene_output.proto)
+groups these results for one decision anchor.
 
 The fully qualified Scene message name is `t4scene.protobuf.T4Scene`.
 
@@ -19,7 +20,7 @@ python -m pip install .
 ```
 
 Import the generated message modules with `from t4scene.protobuf import t4_scene_pb2`
-for the Scene, `ego_plan_pb2` for plans and `common_pb2` for the shared messages,
+for the Scene, `planning_output_pb2` for plans and `common_pb2` for the shared messages,
 for example `common_pb2.NumericArray`.
 Use serialized bytes when passing a snapshot between worker processes.
 
@@ -54,7 +55,7 @@ the SDK record `t4scene::T4Scene` and the generated message
 |---|---|
 | Identity/time | Scene and recording IDs, tags, uniform int64-nanosecond grid, current index and optional source indices. |
 | Ego | Canonical 3D pose/motion columns and shared vehicle dimensions. |
-| Annotations | Packed box/cylinder/polygon columns, temporal offsets/availability and nullable IDs. |
+| Object annotations | Packed box/cylinder/polygon columns, temporal offsets/availability and nullable IDs. |
 | Coordinates/goals | One optional Scene-to-world transform and per-time 4×4 goal-to-Scene transforms. |
 | Cameras | Per-time named cameras with loaded RGB pixels, calibration and reference times. |
 | LiDAR | Loaded point arrays with column meanings and reference times. |
@@ -89,7 +90,7 @@ extents, which can differ.
 ## Object labels and perception output
 
 `annotations` holds reference object geometry and integer labels. The optional
-`perception_output` block can coexist with it. There is one row per Scene grid
+`output.perception_output` block can coexist with it. There is one row per Scene grid
 time. An absent row means no observation. A present output with an empty objects
 batch means the detector observed zero objects. The observation timestamp is
 `objects.timestamp_ns` on the recording clock, and all positions are in Scene
@@ -255,10 +256,18 @@ ownership while providing equivalent lookup.
 
 ## Ego plans
 
-An `EgoPlan` is what a planner returns for one decision: one or more candidate
-trajectories of the ego vehicle. It is a message of its own, never part of a
-Scene. A planner, a simulator and a scorer can therefore exchange plans without
-agreeing on anything but this contract.
+A `SceneOutput` can be exchanged on its own or attached at `T4Scene.output`.
+Its `scene_id` and `timestamp_ns` identify the input sample and decision anchor
+within a source. For embedded output these must match the Scene. When reading a
+standalone perception sequence, use the corresponding input window for its row
+times, coordinate frame and label taxonomy.
+
+The two output fields are independently optional. `perception_output` spans the
+input window. `planning_output` holds candidate ego trajectories from the anchor.
+Slicing around that anchor keeps the decision and selects the perception rows in
+the window. Selecting a different anchor drops the original planning decision.
+`EgoPlan` and `EgoPlans` also exchange the same planning payload on its own or
+in a collection.
 
 A plan names the Scene it was made from with `scene_id` and `timestamp_ns`.
 `timestamp_ns` is that Scene's decision anchor, `timestamps_ns[current_index]`.

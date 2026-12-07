@@ -209,7 +209,7 @@ struct PlanarChange {
     transform(group->velocities, Geometry::vector);
     transform(group->accelerations, Geometry::vector);
     transform(group->orientations, Geometry::quaternion);
-    if constexpr (std::is_same_v<Group, PolygonAnnotations>) {
+    if constexpr (std::is_same_v<Group, PolygonObjects>) {
       if (group->vertices) {
         const auto &shape = group->vertices->shape();
         scene_detail::require(shape.size() == 2 && shape[1] == 2,
@@ -265,8 +265,8 @@ T4Scene::reanchor(std::optional<Pose2D> origin,
     change.objects(groups.cylinders);
     change.objects(groups.polygons);
   }
-  if (out.perception_output)
-    for (auto &row : *out.perception_output)
+  if (out.output && out.output->perception_output)
+    for (auto &row : *out.output->perception_output)
       if (row) {
         change.objects(row->objects.boxes);
         change.objects(row->objects.cylinders);

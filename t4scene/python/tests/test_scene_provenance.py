@@ -7,25 +7,25 @@ import pytest
 
 from t4scene.data.frame import T4Frame
 from t4scene.data.objects import (
-    Annotations,
+    Objects,
     AnnotationSequence,
-    BoxAnnotations,
-    CylinderAnnotations,
+    BoxObjects,
+    CylinderObjects,
 )
 from t4scene.data.scene import SceneMetadata, T4Scene
 
 
 def _scene():
-    first = Annotations(
-        boxes=BoxAnnotations(
+    first = Objects(
+        boxes=BoxObjects(
             np.zeros((2, 3)),
             dimensions=np.ones((2, 3)),
             labels=np.array([81, 82]),
         ),
-        cylinders=CylinderAnnotations(np.zeros((1, 3)), dimensions=np.ones((1, 3))),
+        cylinders=CylinderObjects(np.zeros((1, 3)), dimensions=np.ones((1, 3))),
         timestamp_ns=100,
     )
-    second = Annotations(boxes=BoxAnnotations(np.zeros((1, 3))), timestamp_ns=200)
+    second = Objects(boxes=BoxObjects(np.zeros((1, 3))), timestamp_ns=200)
     scene = T4Scene.from_frames(
         SceneMetadata(
             "drive/0001", vehicle_id="vehicle-7", label_taxonomy=LabelTaxonomy("example/objects@1")
@@ -80,5 +80,5 @@ def test_an_empty_vehicle_is_refused():
 
 
 def test_from_frames_states_no_source():
-    sequence = AnnotationSequence.from_frames([Annotations(timestamp_ns=1)])
+    sequence = AnnotationSequence.from_frames([Objects(timestamp_ns=1)])
     assert sequence.source is None

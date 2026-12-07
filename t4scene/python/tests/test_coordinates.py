@@ -4,7 +4,7 @@ import pytest
 from t4scene import SceneMetadata, T4Scene
 from t4scene.data.ego import EgoSequence
 from t4scene.data.map import MapData, MapReference, map_to_scene, traffic_light_group_ids
-from t4scene.data.objects import Annotations, AnnotationSequence, BoxAnnotations, PolygonAnnotations
+from t4scene.data.objects import Objects, AnnotationSequence, BoxObjects, PolygonObjects
 
 
 def test_space_change_preserves_time_and_shared_map(packed_scene):
@@ -82,8 +82,8 @@ def test_reanchor_subtracts_large_projected_origins_before_rotating(backend):
         goal_poses_3d=poses,
         annotations=AnnotationSequence.from_frames(
             [
-                Annotations(
-                    polygons=PolygonAnnotations(
+                Objects(
+                    polygons=PolygonObjects(
                         positions=positions,
                         vertices=vertices,
                         offsets=np.array([0, 4]),
@@ -114,7 +114,7 @@ def test_reanchor_keeps_float64_anchor_offset_in_float32_tensor_geometry():
         SceneMetadata("wide-origin"),
         np.array([0]),
         0,
-        annotations=AnnotationSequence.from_frames([Annotations(boxes=BoxAnnotations(points))]),
+        annotations=AnnotationSequence.from_frames([Objects(boxes=BoxObjects(points))]),
     )
     positions = scene.reanchor(origin).annotations.values.boxes.positions
     torch.testing.assert_close(positions, points.new_tensor([[0, 0.25, 0]]))
@@ -161,8 +161,8 @@ def test_reanchor_preserves_object_footprint_under_autocast():
         0,
         annotations=AnnotationSequence.from_frames(
             [
-                Annotations(
-                    polygons=PolygonAnnotations(
+                Objects(
+                    polygons=PolygonObjects(
                         positions=positions,
                         vertices=vertices,
                         offsets=np.array([0, 4]),
@@ -272,7 +272,7 @@ def test_numpy_fields_keep_precision_with_tensor_origin(device, field_dtype, anc
         SceneMetadata("mixed-precision"),
         np.array([0]),
         0,
-        annotations=AnnotationSequence.from_frames([Annotations(boxes=BoxAnnotations(points))]),
+        annotations=AnnotationSequence.from_frames([Objects(boxes=BoxObjects(points))]),
         goal_poses_3d=goals,
         global_origin_3d=np.eye(4),
     )
@@ -494,7 +494,7 @@ def test_reanchor_keeps_rigid_geometry_serializable_under_autocast(dtype):
     pose = torch.eye(4).to(dtype=dtype).requires_grad_()
     orientation = torch.tensor([[0, 0, 0, 1]], dtype=dtype)
     annotations = AnnotationSequence.from_frames(
-        [Annotations(boxes=BoxAnnotations(torch.zeros((1, 3)), orientations=orientation))]
+        [Objects(boxes=BoxObjects(torch.zeros((1, 3)), orientations=orientation))]
     )
     scene = T4Scene(
         SceneMetadata("rigid-geometry"),
@@ -644,13 +644,13 @@ def test_map_projection_before_and_after_reanchor(device):
 
 
 def test_reanchor_with_integer_radians_matches_floating_point_input():
-    boxes = BoxAnnotations(np.zeros((1, 3)), headings=np.array([0], dtype=np.uint8))
+    boxes = BoxObjects(np.zeros((1, 3)), headings=np.array([0], dtype=np.uint8))
     scene = T4Scene(
         SceneMetadata("integer-radians"),
         np.array([0]),
         0,
         goal_poses_3d=np.eye(4, dtype=np.float32)[None],
-        annotations=AnnotationSequence.from_frames([Annotations(boxes=boxes)]),
+        annotations=AnnotationSequence.from_frames([Objects(boxes=boxes)]),
     )
     scene.validate()
     local = scene.reanchor(np.array([0, 0, 1], dtype=np.uint8))

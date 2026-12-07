@@ -5,12 +5,12 @@ from dataclasses import dataclass
 import numpy as np
 
 from .array_ops import Array, validate_snapshot, contains_tensor, to_numpy
-from .objects import Annotations
+from .objects import Objects
 
 
 @dataclass(slots=True)
 class PerceptionOutput:
-    objects: Annotations
+    objects: Objects
     label_probabilities: Array | None = None
     existence_probabilities: Array | None = None
 

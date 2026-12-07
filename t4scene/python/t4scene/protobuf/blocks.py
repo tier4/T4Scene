@@ -8,10 +8,10 @@ from t4scene.data.camera import Camera, Cameras
 from t4scene.data.ego import EgoShape
 from t4scene.data.lidar import Lidar
 from t4scene.data.objects import (
-    Annotations,
-    BoxAnnotations,
-    CylinderAnnotations,
-    PolygonAnnotations,
+    Objects,
+    BoxObjects,
+    CylinderObjects,
+    PolygonObjects,
 )
 from t4scene.data.traffic_light import TrafficLights, TrafficLightSequence
 from t4scene.data.timestamps import optional_timestamp
@@ -30,11 +30,11 @@ _BLOCK_TYPES = {
     cls.__name__: cls
     for cls in (
         EgoShape,
-        Annotations,
+        Objects,
         TrafficLights,
-        BoxAnnotations,
-        CylinderAnnotations,
-        PolygonAnnotations,
+        BoxObjects,
+        CylinderObjects,
+        PolygonObjects,
     )
 }
 
@@ -147,9 +147,9 @@ def read_fields(message, *, exclude=(), lazy_strings=False):
             decoded = _StringRows(value) if lazy_strings else _read_strings(value)
         elif kind in _BLOCK_TYPES:
             if kind in (
-                "BoxAnnotations",
-                "CylinderAnnotations",
-                "PolygonAnnotations",
+                "BoxObjects",
+                "CylinderObjects",
+                "PolygonObjects",
             ) and not value.HasField("positions"):
                 raise ValueError("annotations require positions")
             decoded = read_block(value, _BLOCK_TYPES[kind], lazy_strings=lazy_strings)

@@ -2,10 +2,10 @@
 
 from t4scene.data.array_ops import contains_tensor, to_numpy
 from t4scene.data.ego import TurnIndicator
-from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
+from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource, PlanningOutput
 from t4scene.data.timestamps import as_int64
 
-from ._generated import ego_plan_pb2 as pb
+from ._generated import planning_output_pb2 as pb
 from .arrays import array_from_proto, array_to_proto, spec_for
 
 _ARRAYS = ("poses", "scores")
@@ -18,6 +18,10 @@ def _write_plan(plan: EgoPlan, target: pb.EgoPlan, validate: bool) -> None:
         plan.validate()
     target.scene_id = plan.scene_id
     target.timestamp_ns = as_int64(plan.timestamp_ns, "plan timestamp_ns")
+    write_planning(plan.planning_output, target.planning_output)
+
+
+def write_planning(plan: PlanningOutput, target: pb.PlanningOutput) -> None:
     target.interval_ns = as_int64(plan.interval_ns, "plan interval_ns")
     for name in _ARRAYS:
         value = getattr(plan, name)
@@ -29,23 +33,33 @@ def _write_plan(plan: EgoPlan, target: pb.EgoPlan, validate: bool) -> None:
         target.turn_indicator = int(plan.turn_indicator)
 
 
-def _read_plan(message: pb.EgoPlan, validate: bool) -> EgoPlan:
+def read_planning(message: pb.PlanningOutput) -> PlanningOutput:
     if not message.HasField("poses"):
         raise ValueError("plan poses must be present")
-    if not message.HasField("timestamp_ns"):
-        raise ValueError("plan timestamp_ns must be present")
 
     def array(name):
         if not message.HasField(name):
             return None
         return array_from_proto(getattr(message, name), spec_for(message, name), f"EgoPlan.{name}")
 
-    plan = EgoPlan(
-        message.scene_id,
-        message.timestamp_ns,
+    return PlanningOutput(
         message.interval_ns,
         *map(array, _ARRAYS),
         _indicator(message.turn_indicator) if message.HasField("turn_indicator") else None,
+    )
+
+
+def _read_plan(message: pb.EgoPlan, validate: bool) -> EgoPlan:
+    if not message.HasField("timestamp_ns"):
+        raise ValueError("plan timestamp_ns must be present")
+    value = read_planning(message.planning_output)
+    plan = EgoPlan(
+        message.scene_id,
+        message.timestamp_ns,
+        value.interval_ns,
+        value.poses,
+        value.scores,
+        value.turn_indicator,
     )
     if validate:
         plan.validate()

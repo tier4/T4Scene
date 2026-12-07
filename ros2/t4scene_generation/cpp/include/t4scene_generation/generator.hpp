@@ -27,7 +27,7 @@ PerceptionOutput convert_perception_output(
     const autoware_perception_msgs::msg::TrackedObjects &msg,
     const BoxExpansion &box_expansion = {},
     const std::optional<Transform3D> &scene_from_message = std::nullopt);
-Annotations convert_tracked_objects(
+Objects convert_tracked_objects(
     const autoware_perception_msgs::msg::TrackedObjects &msg,
     const BoxExpansion &box_expansion = {},
     const std::optional<Transform3D> &scene_from_message = std::nullopt);

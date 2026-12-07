@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <t4_scene/array.hpp>
+#include <t4_scene/planning_output.hpp>
 #include <unordered_map>
 #include <vector>
 
@@ -122,7 +123,7 @@ struct EgoSequence {
   std::optional<Array<double>> position_covariances_3d{};
 };
 
-struct BoxAnnotations {
+struct BoxObjects {
   // float64 [N,3], metres, Frame/Scene axes.
   std::optional<Array<double>> positions{};
   // float64 [N], yaw in Frame/Scene axes, radians.
@@ -141,7 +142,7 @@ struct BoxAnnotations {
   std::optional<Array<double>> dimensions{};
 };
 
-struct CylinderAnnotations {
+struct CylinderObjects {
   // float64 [N,3], metres, Frame/Scene axes.
   std::optional<Array<double>> positions{};
   // float64 [N], yaw in Frame/Scene axes, radians.
@@ -160,7 +161,7 @@ struct CylinderAnnotations {
   std::optional<Array<double>> dimensions{};
 };
 
-struct PolygonAnnotations {
+struct PolygonObjects {
   // float64 [N,3], metres, Frame/Scene axes.
   std::optional<Array<double>> positions{};
   // float64 [N], yaw in Frame/Scene axes, radians.
@@ -186,23 +187,39 @@ struct PolygonAnnotations {
   std::optional<Array<double>> heights{};
 };
 
-struct Annotations {
-  std::optional<BoxAnnotations> boxes{};
-  std::optional<CylinderAnnotations> cylinders{};
-  std::optional<PolygonAnnotations> polygons{};
+struct Objects {
+  std::optional<BoxObjects> boxes{};
+  std::optional<CylinderObjects> cylinders{};
+  std::optional<PolygonObjects> polygons{};
   // Batch reference ns; unset for packed values.
   std::optional<int64_t> timestamp_ns{};
 };
 
+// SDK names used by v0.1.0 callers.
+using Annotations = Objects;
+using BoxAnnotations = BoxObjects;
+using CylinderAnnotations = CylinderObjects;
+using PolygonAnnotations = PolygonObjects;
+
 struct PerceptionOutput {
-  Annotations objects{};
+  Objects objects{};
   std::optional<Array<double>> label_probabilities{}, existence_probabilities{};
+  void validate() const;
+};
+
+struct SceneOutput {
+  std::string scene_id{};
+  int64_t timestamp_ns{};
+  std::optional<std::vector<std::optional<PerceptionOutput>>>
+      perception_output{};
+  std::optional<PlanningOutput> planning_output{};
+  static SceneOutput for_scene(const T4Scene &);
   void validate() const;
 };
 
 struct AnnotationSequence {
   // Each geometry group has its own packed object rows.
-  Annotations values{};
+  Objects values{};
   // bool [T]; false=missing batch, true may be empty.
   Array<bool> available{};
   // int64 [T+1], required exactly when values.boxes exists.
@@ -295,7 +312,7 @@ struct Camera {
   std::optional<Array<double>> distortion{};
   // Image reference time; may differ from Scene anchor.
   std::optional<int64_t> timestamp_ns{};
-  std::optional<Annotations> annotations{};
+  std::optional<Objects> annotations{};
 };
 
 struct Cameras {
@@ -336,8 +353,7 @@ struct T4Scene {
   // float64 [T,4,4] start-to-Scene transforms of the route each row follows.
   std::optional<Array<double>> start_poses_3d{};
 
-  std::optional<std::vector<std::optional<PerceptionOutput>>>
-      perception_output{};
+  std::optional<SceneOutput> output{};
 
   std::size_t size() const { return timestamps_ns.size(); }
   void validate() const;
@@ -370,7 +386,7 @@ struct T4Frame {
   int64_t timestamp_ns = 0;
   int64_t frame_index = 0;
   std::optional<EgoStatus> ego_status;
-  std::optional<Annotations> annotations;
+  std::optional<Objects> annotations;
   std::optional<TrafficLights> traffic_lights;
   std::optional<RouteData> route;
   std::optional<MapData> map;
@@ -381,6 +397,7 @@ struct T4Frame {
   std::optional<ModelData> model_data;
   std::optional<Array<double>> start_pose_3d{};
   std::optional<PerceptionOutput> perception_output{};
+  std::optional<PlanningOutput> planning_output{};
 };
 
 } // namespace t4scene

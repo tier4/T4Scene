@@ -5,7 +5,7 @@ import pytest
 
 from t4scene import SceneMetadata, T4Scene, T4Frame
 from t4scene.data.ego import EgoStatus
-from t4scene.data.objects import Annotations, BoxAnnotations, PolygonAnnotations
+from t4scene.data.objects import Objects, BoxObjects, PolygonObjects
 from t4scene.data.traffic_light import TrafficLights
 
 
@@ -13,7 +13,7 @@ from t4scene.data.traffic_light import TrafficLights
 def packed_scene():
     frames = []
     for i in range(5):
-        polygon = PolygonAnnotations(
+        polygon = PolygonObjects(
             positions=np.array([[i, 0.0, 0.0]]),
             track_ids=("polygon",),
             vertices=np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]) + i,
@@ -23,8 +23,8 @@ def packed_scene():
         annotations = (
             None
             if i == 2
-            else Annotations(
-                boxes=BoxAnnotations(
+            else Objects(
+                boxes=BoxObjects(
                     np.zeros((i + 1, 3)), track_ids=tuple(str(j) for j in range(i + 1))
                 ),
                 polygons=polygon,

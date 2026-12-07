@@ -7,7 +7,7 @@ import "objects.proto";
 // One perception observation in the owning Scene axes. objects.timestamp_ns is
 // the observation time on the recording clock. An empty objects batch is observed.
 message PerceptionOutput {
-  Annotations objects = 1;
+  Objects objects = 1;
   // Optional float64 [N], rows in box, cylinder, polygon order. Mask unknown
   // probabilities. Each known probability is finite and lies in [0,1].
   NumericArray label_probabilities = 2;

@@ -656,7 +656,9 @@ T4Scene SceneBuilder::convert(
     throw std::invalid_argument("unexpected annotations frame");
   auto objects = read_perception(msg, impl_->box_expansion);
   auto scene = observation(objects.objects.timestamp_ns.value());
-  scene.perception_output.emplace().emplace_back(std::move(objects));
+  scene.output.emplace(t4scene::SceneOutput::for_scene(scene))
+      .perception_output.emplace()
+      .emplace_back(std::move(objects));
   scene.validate();
   return scene;
 }

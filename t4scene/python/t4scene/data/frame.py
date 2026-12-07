@@ -10,8 +10,9 @@ from .ego import EgoStatus
 from .lidar import Lidar
 from .map import MapData, MapReference
 from .model_data import ModelData, validate_model_data
-from .objects import Annotations
+from .objects import Objects
 from .perception import PerceptionOutput
+from .plan import PlanningOutput
 from .route import RouteData
 from .timestamps import as_int64
 from .traffic_light import TrafficLights
@@ -24,7 +25,7 @@ class T4Frame:
     frame_index: int  # Source position when known; otherwise local Scene position.
     timestamp_ns: int  # This row's Scene grid time, integer nanoseconds on the recording clock.
     ego_status: EgoStatus | None = None  # Ego pose/motion in this Frame coordinate system.
-    annotations: Annotations | None = None  # Object rows in this Frame coordinate system.
+    annotations: Objects | None = None  # Object rows in this Frame coordinate system.
     map: MapData | MapReference | None = None  # Shared map with its own coordinate registration.
     route: RouteData | None = None  # Ordered lanelet IDs in this Frame's map.
     traffic_lights: TrafficLights | None = (
@@ -41,10 +42,14 @@ class T4Frame:
 
     perception_output: PerceptionOutput | None = None
 
+    planning_output: PlanningOutput | None = None
+
     @validate_snapshot
     def validate(self) -> None:
         if self.model_data is not None:
             validate_model_data(self.model_data)
+        if self.planning_output is not None:
+            self.planning_output.validate(as_int64(self.timestamp_ns, "timestamp_ns"))
         as_int64(self.frame_index, "frame_index")
         as_int64(self.timestamp_ns, "timestamp_ns")
         validate_transform(self.global_origin_3d, "global_origin_3d")

@@ -12,7 +12,7 @@ from .ego import TurnIndicator
 from .timestamps import as_int64
 
 if TYPE_CHECKING:
-    from t4scene.protobuf import ego_plan_pb2
+    from t4scene.protobuf import planning_output_pb2
 
     from .scene import T4Scene
 
@@ -26,6 +26,37 @@ def _known_finite(value, name: str) -> np.ndarray:
     if array_mask(value).any() or not np.isfinite(values).all():
         raise ValueError(f"{name} must be known and finite")
     return values
+
+
+@dataclass(slots=True)
+class PlanningOutput:
+    """Candidate ego trajectories in the decision anchor's vehicle axes."""
+
+    interval_ns: int
+    poses: Array
+    scores: Array | None = None
+    turn_indicator: TurnIndicator | None = None
+
+    @validate_snapshot
+    def validate(self, timestamp_ns: int) -> None:
+        if self.turn_indicator is not None and (
+            isinstance(self.turn_indicator, (bool, np.bool_))
+            or not isinstance(self.turn_indicator, (int, np.integer))
+            or self.turn_indicator not in list(TurnIndicator)
+        ):
+            raise ValueError("plan turn_indicator must be a public TurnIndicator value")
+        interval_ns = as_int64(self.interval_ns, "plan interval_ns")
+        if interval_ns <= 0:
+            raise ValueError("plan interval_ns must be positive")
+        poses = _known_finite(self.poses, "plan poses")
+        if poses.ndim != 3 or poses.shape[2] != 3 or 0 in poses.shape:
+            raise ValueError("plan poses must have shape [K,N,3] with K >= 1 and N >= 1")
+        if timestamp_ns + poses.shape[1] * interval_ns > _INT64_MAX:
+            raise ValueError("plan pose times must fit in int64")
+        if self.scores is not None:
+            scores = _known_finite(self.scores, "plan scores")
+            if scores.shape != poses.shape[:1]:
+                raise ValueError("plan scores must have one value per candidate")
 
 
 @dataclass(slots=True)
@@ -88,36 +119,22 @@ class EgoPlan:
 
     @validate_snapshot
     def validate(self) -> None:
-        if self.turn_indicator is not None and (
-            isinstance(self.turn_indicator, (bool, np.bool_))
-            or not isinstance(self.turn_indicator, (int, np.integer))
-            or self.turn_indicator not in list(TurnIndicator)
-        ):
-            raise ValueError("plan turn_indicator must be a public TurnIndicator value")
         if not isinstance(self.scene_id, str) or not self.scene_id:
             raise ValueError("plan scene_id must be a nonempty string")
-        timestamp_ns = as_int64(self.timestamp_ns, "plan timestamp_ns")
-        interval_ns = as_int64(self.interval_ns, "plan interval_ns")
-        if interval_ns <= 0:
-            raise ValueError("plan interval_ns must be positive")
-        poses = _known_finite(self.poses, "plan poses")
-        if poses.ndim != 3 or poses.shape[2] != 3 or 0 in poses.shape:
-            raise ValueError("plan poses must have shape [K,N,3] with K >= 1 and N >= 1")
-        if timestamp_ns + poses.shape[1] * interval_ns > _INT64_MAX:
-            raise ValueError("plan pose times must fit in int64")
-        if self.scores is not None:
-            scores = _known_finite(self.scores, "plan scores")
-            if scores.shape != poses.shape[:1]:
-                raise ValueError("plan scores must have one value per candidate")
+        self.planning_output.validate(as_int64(self.timestamp_ns, "plan timestamp_ns"))
 
-    def to_proto(self, *, validate: bool = True) -> ego_plan_pb2.EgoPlan:
+    @property
+    def planning_output(self) -> PlanningOutput:
+        return PlanningOutput(self.interval_ns, self.poses, self.scores, self.turn_indicator)
+
+    def to_proto(self, *, validate: bool = True) -> planning_output_pb2.EgoPlan:
         """Create a Protobuf snapshot; tensors are copied to CPU without gradients."""
         from t4scene.protobuf.plans import plan_to_proto
 
         return plan_to_proto(self, validate=validate)
 
     @classmethod
-    def from_proto(cls, message: ego_plan_pb2.EgoPlan, *, validate: bool = True) -> EgoPlan:
+    def from_proto(cls, message: planning_output_pb2.EgoPlan, *, validate: bool = True) -> EgoPlan:
         """Decode a Protobuf message into a NumPy-backed plan with read-only arrays."""
         from t4scene.protobuf.plans import plan_from_proto
 
@@ -175,14 +192,16 @@ class EgoPlans:
                 raise ValueError("plans must have one plan per Scene anchor")
             keys.add(key)
 
-    def to_proto(self, *, validate: bool = True) -> ego_plan_pb2.EgoPlans:
+    def to_proto(self, *, validate: bool = True) -> planning_output_pb2.EgoPlans:
         """Create a Protobuf snapshot of every plan."""
         from t4scene.protobuf.plans import plans_to_proto
 
         return plans_to_proto(self, validate=validate)
 
     @classmethod
-    def from_proto(cls, message: ego_plan_pb2.EgoPlans, *, validate: bool = True) -> EgoPlans:
+    def from_proto(
+        cls, message: planning_output_pb2.EgoPlans, *, validate: bool = True
+    ) -> EgoPlans:
         """Decode a Protobuf message into NumPy-backed plans."""
         from t4scene.protobuf.plans import plans_from_proto
 

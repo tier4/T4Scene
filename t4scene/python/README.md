@@ -168,6 +168,23 @@ Serialization takes a CPU snapshot of tensor data. If your Scene has loaded
 map geometry, export the map once and use the resource store when encoding
 each Scene. See [working with maps](maps.md#exchange-a-map-once).
 
+## Exchange perception and planning results
+
+Attach either output to a Scene, or serialize the same record independently:
+
+```python
+from t4scene import PlanningOutput, SceneOutput
+import numpy as np
+
+poses = np.zeros((1, 3, 3))
+plan = PlanningOutput(interval_ns=100_000_000, poses=poses)
+scene.output = SceneOutput.for_scene(scene, planning_output=plan)
+payload = scene.output.to_proto().SerializeToString()
+```
+
+`scene.output.perception_output` holds one observation per input row and can
+coexist with the reference objects in `scene.annotations`.
+
 ## Return a plan for a Scene
 
 A planner returns an `EgoPlan`: candidate trajectories keyed to the Scene it
@@ -186,7 +203,7 @@ print(plan.timestamps_ns)  # [1500000000 2000000000 2500000000]
 
 plans = EgoPlans([plan], PlanSource("my-planner", revision="1.0"))
 Path("plans.pb").write_bytes(plans.to_proto().SerializeToString())
-restored = EgoPlans.from_proto(ego_plan_pb2.EgoPlans.FromString(Path("plans.pb").read_bytes()))
+restored = EgoPlans.from_proto(planning_output_pb2.EgoPlans.FromString(Path("plans.pb").read_bytes()))
 assert restored.find(scene).is_for(scene)
 ```
 

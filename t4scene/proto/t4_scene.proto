@@ -4,10 +4,10 @@ syntax = "proto3";
 package t4scene.protobuf;
 
 import "common.proto";
-// Preserve imports of released geometry messages through t4_scene.proto.
+// Re-export the object geometry types used by Scene annotations.
 // buf:lint:ignore IMPORT_NO_PUBLIC
 import public "objects.proto";
-import "perception_output.proto";
+import "scene_output.proto";
 
 message LabelTaxonomy {
   string version = 1; // Qualified version, e.g. t4scene/perception-labels@1.
@@ -60,7 +60,7 @@ message EgoSequence {
   NumericArray position_covariances_3d = 15;
 }
 message AnnotationSequence {
-  Annotations values = 1; // Each geometry group has its own packed object rows.
+  Objects values = 1; // Each geometry group has its own packed object rows.
   NumericArray available = 2; // bool [T]; false=missing batch, true may be empty.
   NumericArray box_offsets = 3; // int64 [T+1], required exactly when values.boxes exists.
   NumericArray cylinder_offsets = 4; // int64 [T+1].
@@ -96,7 +96,7 @@ message T4Scene {
   LidarSequence lidar = 13; // Already-loaded arrays only; no implicit IO.
   ModelData model_data = 14; // Absent differs from a present empty dictionary.
   NumericArray start_poses_3d = 15; // float64 [T,4,4] start-to-Scene transforms; whole rows may be masked.
-  PerceptionSequence perception_output = 16;
+  SceneOutput output = 16;
 }
 
 // Registered separately, once per resource. SHA-256 covers the encoding,
@@ -178,7 +178,7 @@ message Camera {
   NumericArray distortion = 6; // float64 [D], source camera-model coefficients.
   optional int64 timestamp_ns = 7; // Image reference time; may differ from Scene anchor; absent: unknown.
   // Optional objects corrected to this image's reference time, in ego axes.
-  Annotations annotations = 8;
+  Objects annotations = 8;
 }
 message Cameras {
   repeated Camera cameras = 1; // Register order is significant; names are unique.

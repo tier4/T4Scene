@@ -137,7 +137,7 @@ void check_columns(const Group &value, std::size_t count) {
   check_column(value.accelerations, count, {2});
   check_column(value.labels, count);
   check_column(value.orientations, count, {4});
-  if constexpr (std::is_same_v<Group, PolygonAnnotations>) {
+  if constexpr (std::is_same_v<Group, PolygonObjects>) {
     check_column(value.heights, count);
     check_column(value.footprint_available, count);
   } else {
@@ -160,7 +160,7 @@ Group cut_columns(const Group &value, std::size_t first, std::size_t count) {
     out.track_ids.emplace(value.track_ids->begin() + first,
                           value.track_ids->begin() + first + count);
   }
-  if constexpr (std::is_same_v<Group, PolygonAnnotations>) {
+  if constexpr (std::is_same_v<Group, PolygonObjects>) {
     out.heights = cut(value.heights, first, count);
     out.footprint_available = cut(value.footprint_available, first, count);
     if (value.offsets) {
@@ -255,7 +255,7 @@ inline void check_ring(const Array<double> &vertices, std::size_t first,
   }
   require(area > 0, "polygon must be counterclockwise with positive area");
 }
-inline void check_polygon(const PolygonAnnotations &group) {
+inline void check_polygon(const PolygonObjects &group) {
   if (!group.vertices && !group.offsets && !group.footprint_available)
     return;
   require(group.vertices && group.offsets && group.footprint_available,
@@ -273,7 +273,7 @@ inline void check_polygon(const PolygonAnnotations &group) {
       check_ring(*group.vertices, group.offsets->at(i),
                  group.offsets->at(i + 1));
 }
-inline void check_labels(const Annotations &value,
+inline void check_labels(const Objects &value,
                          const std::optional<LabelTaxonomy> &taxonomy) {
   bool builtin = !taxonomy || taxonomy->version == default_label_taxonomy;
   if (!builtin && taxonomy->mapping.empty())
@@ -290,7 +290,7 @@ inline void check_labels(const Annotations &value,
   check(value.cylinders);
   check(value.polygons);
 }
-inline void check_annotations(const Annotations &value) {
+inline void check_annotations(const Objects &value) {
   if (value.boxes)
     check_objects(*value.boxes);
   if (value.cylinders)
@@ -367,8 +367,8 @@ std::optional<Group> cut_group(const std::optional<Group> &group,
   require(begin >= 0 && end >= begin, "invalid object range");
   return cut_columns(*group, begin, end - begin);
 }
-inline Annotations cut_annotations(const AnnotationSequence &sequence,
-                                   std::size_t first, std::size_t count) {
+inline Objects cut_annotations(const AnnotationSequence &sequence,
+                               std::size_t first, std::size_t count) {
   return {cut_group(sequence.values.boxes, sequence.box_offsets, first, count),
           cut_group(sequence.values.cylinders, sequence.cylinder_offsets, first,
                     count),
@@ -486,7 +486,7 @@ normalized_tags(const std::vector<std::string> &tags) {
   }
   return result;
 }
-inline void check_ids(const Annotations &objects,
+inline void check_ids(const Objects &objects,
                       std::vector<std::string_view> &ids,
                       const AnnotationSequence *sequence = nullptr,
                       std::size_t row = 0) {
@@ -568,6 +568,20 @@ inline void PerceptionOutput::validate() const {
     check_range<double>(*column, 0.0, 1.0);
   }
 }
+inline SceneOutput SceneOutput::for_scene(const T4Scene &scene) {
+  return {scene.scene_metadata.scene_id,
+          scene.timestamps_ns.at(scene.current_index)};
+}
+inline void SceneOutput::validate() const {
+  scene_detail::require(!scene_id.empty(),
+                        "output scene_id must be a nonempty string");
+  if (planning_output)
+    planning_output->validate(timestamp_ns);
+  if (perception_output)
+    for (const auto &row : *perception_output)
+      if (row)
+        row->validate();
+}
 inline void T4Scene::validate() const {
   using namespace scene_detail;
   const auto count = size();
@@ -620,14 +634,17 @@ inline void T4Scene::validate() const {
   }
   if (annotations)
     check_labels(annotations->values, scene_metadata.label_taxonomy);
-  if (perception_output) {
-    require(perception_output->size() == size(),
-            "perception row count mismatch");
-    for (const auto &row : *perception_output)
-      if (row) {
-        row->validate();
-        check_labels(row->objects, scene_metadata.label_taxonomy);
-      }
+  if (output) {
+    output->validate();
+    require(output->scene_id == scene_metadata.scene_id &&
+                output->timestamp_ns == timestamps_ns.at(current_index),
+            "output must match the Scene ID and anchor");
+    if (const auto &rows = output->perception_output) {
+      require(rows->size() == size(), "perception row count mismatch");
+      for (const auto &row : *rows)
+        if (row)
+          check_labels(row->objects, scene_metadata.label_taxonomy);
+    }
   }
   if (global_origin_3d)
     check_pose(global_origin_3d->data());
@@ -776,9 +793,15 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
     out.model_data = slice_model_data(*model_data, start, stop);
   } else
     out.model_data = model_data;
-  if (perception_output)
-    out.perception_output.emplace(perception_output->begin() + start,
-                                  perception_output->begin() + start + count);
+  if (output) {
+    out.output = SceneOutput{output->scene_id, output->timestamp_ns,
+                             std::nullopt, output->planning_output};
+    if (const auto &rows = output->perception_output) {
+      require(rows->size() == size(), "perception row count mismatch");
+      out.output->perception_output.emplace(rows->begin() + start,
+                                            rows->begin() + stop);
+    }
+  }
   out.timestamps_ns = timestamps_ns.slice_rows(start, count);
   out.current_index = current_index - start;
   out.frame_indices = cut(frame_indices, start, count);
@@ -900,8 +923,10 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
   }
   if (cameras)
     out.cameras = cameras->at(index);
-  if (perception_output)
-    out.perception_output = perception_output->at(index);
+  if (output && output->perception_output)
+    out.perception_output = output->perception_output->at(index);
+  if (output && index == current_index)
+    out.planning_output = output->planning_output;
   if (lidar)
     out.lidar = lidar->at(index);
   return out;

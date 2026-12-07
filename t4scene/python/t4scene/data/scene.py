@@ -35,7 +35,7 @@ from .model_data import ModelData, validate_model_data
 from .objects import AnnotationSequence, LabelTaxonomy
 from .route import RouteData, RouteSequence
 from .tag_set import TagSet, TagTaxonomy
-from .perception import PerceptionOutput
+from .output import SceneOutput
 from .timestamps import as_int64, scene_interval_ns, validate_current_index
 from .traffic_light import TrafficLightSequence
 
@@ -110,7 +110,7 @@ class T4Scene:
         None  # [T,4,4]: start-to-Scene transforms of the route each row follows.
     )
 
-    perception_output: Sequence[PerceptionOutput | None] | None = None
+    output: SceneOutput | None = None
 
     def __post_init__(self) -> None:
         validate_current_index(self.current_index, len(self.timestamps_ns))
@@ -294,7 +294,9 @@ class T4Scene:
             routes=routes,
             cameras=cut(self.cameras),
             lidar=cut(self.lidar),
-            perception_output=cut(self.perception_output),
+            output=replace(self.output, perception_output=cut(self.output.perception_output))
+            if self.output is not None
+            else None,
             goal_poses_3d=cut(self.goal_poses_3d),
             start_poses_3d=cut(self.start_poses_3d),
         )
@@ -313,8 +315,11 @@ class T4Scene:
             traffic_lights=None if self.traffic_lights is None else self.traffic_lights.at(index),
             cameras=None if self.cameras is None else self.cameras[index],
             perception_output=None
-            if self.perception_output is None
-            else self.perception_output[index],
+            if self.output is None or self.output.perception_output is None
+            else self.output.perception_output[index],
+            planning_output=self.output.planning_output
+            if self.output is not None and index == self.current_index
+            else None,
             lidar=None if self.lidar is None else self.lidar[index],
             global_origin_3d=self.global_origin_3d,
             goal_pose_3d=optional_row(self.goal_poses_3d, index),
@@ -396,6 +401,7 @@ class T4Scene:
             values = [getattr(frame, name) for frame in frames]
             return values if any(value is not None for value in values) else None
 
+        perception = sequence("perception_output")
         statuses = [frame.ego_status for frame in frames]
         annotations = [frame.annotations for frame in frames]
         return cls(
@@ -418,7 +424,14 @@ class T4Scene:
             else None,
             cameras=sequence("cameras"),
             lidar=sequence("lidar"),
-            perception_output=sequence("perception_output"),
+            output=SceneOutput(
+                scene_metadata.scene_id,
+                int(timestamps_ns[current_index]),
+                perception,
+                current.planning_output,
+            )
+            if perception is not None or current.planning_output is not None
+            else None,
             global_origin_3d=current.global_origin_3d,
             goal_poses_3d=stack_optional([frame.goal_pose_3d for frame in frames], (4, 4)),
             start_poses_3d=stack_optional([frame.start_pose_3d for frame in frames], (4, 4)),
@@ -447,13 +460,20 @@ class T4Scene:
         validate_transforms(self.start_poses_3d, "start_poses_3d")
         if self.ego is not None:
             self.ego.validate(count)
-        if self.perception_output is not None:
-            if len(self.perception_output) != count:
-                raise ValueError("perception_output requires one row per frame")
-            for output in self.perception_output:
-                if output is not None:
-                    output.validate()
-                    output.objects.validate_labels(self.scene_metadata.label_taxonomy)
+        if self.output is not None:
+            self.output.validate()
+            if (
+                self.output.scene_id != self.scene_metadata.scene_id
+                or self.output.timestamp_ns != int(self.timestamps_ns[self.current_index])
+            ):
+                raise ValueError("output must match the Scene ID and anchor")
+            rows = self.output.perception_output
+            if rows is not None:
+                if len(rows) != count:
+                    raise ValueError("perception_output requires one row per frame")
+                for row in rows:
+                    if row is not None:
+                        row.objects.validate_labels(self.scene_metadata.label_taxonomy)
         if self.annotations is not None:
             self.annotations.validate(count)
             self.annotations.values.validate_labels(self.scene_metadata.label_taxonomy)

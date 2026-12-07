@@ -196,13 +196,14 @@ void check_plan_roundtrip() {
   };
   const auto valid = to_proto(plans.plans[0]);
   auto missing = valid;
-  missing.clear_poses();
+  missing.mutable_planning_output()->clear_poses();
   auto narrow = valid;
-  *narrow.mutable_poses() = to_array<float>({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3});
+  *narrow.mutable_planning_output()->mutable_poses() =
+      to_array<float>({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3});
   auto unset = valid;
-  unset.set_interval_ns(0);
+  unset.mutable_planning_output()->set_interval_ns(0);
   auto indicator = valid;
-  indicator.set_turn_indicator(5);
+  indicator.mutable_planning_output()->set_turn_indicator(5);
   wire::EgoPlans twice;
   *twice.add_plans() = valid;
   *twice.add_plans() = valid;

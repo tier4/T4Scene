@@ -8,7 +8,7 @@ from operator import index
 import numpy as np
 
 from t4scene.data.tag_set import TagSet, TagTaxonomy
-from t4scene.data.perception import PerceptionOutput
+from t4scene.data.output import SceneOutput
 from t4scene.data.ego import EgoSequence
 from t4scene.data.objects import AnnotationSequence, LabelTaxonomy
 from t4scene.data.scene import ModelData, SceneMetadata, T4Scene
@@ -50,7 +50,7 @@ def to_proto(
         "current_index",
         "ego",
         "annotations",
-        "perception_output",
+        "output",
         "map",
         "routes",
         "traffic_lights",
@@ -72,12 +72,8 @@ def to_proto(
     tags = scene.scene_metadata.tags
     if tags.sample or tags.intervals:
         metadata.tags.CopyFrom(tags.to_proto(validate=validate))
-    if scene.perception_output is not None:
-        result.perception_output.SetInParent()
-        for output in scene.perception_output:
-            row = result.perception_output.rows.add()
-            if output is not None:
-                write_block(output, row.value)
+    if scene.output is not None:
+        result.output.CopyFrom(scene.output.to_proto(validate=False))
     if scene.scene_metadata.recording_id is not None:
         metadata.recording_id = scene.scene_metadata.recording_id
     if scene.scene_metadata.vehicle_id is not None:
@@ -212,7 +208,7 @@ def from_proto(
             "current_index",
             "ego",
             "annotations",
-            "perception_output",
+            "output",
             "map",
             "routes",
             "traffic_lights",
@@ -230,11 +226,19 @@ def from_proto(
         annotations = read_block(block, AnnotationSequence, lazy_strings=window)
     if metadata.legacy_tags and metadata.HasField("tags"):
         raise ValueError("mixed legacy and structured tags")
-    perception_rows = (
-        message.perception_output.rows if message.HasField("perception_output") else None
-    )
-    if perception_rows is not None and len(perception_rows) != len(columns["timestamps_ns"]):
-        raise ValueError("perception_output requires one row per frame")
+    if message.HasField("output"):
+        output = message.output
+        times = columns["timestamps_ns"]
+        if output.HasField("perception_output") and len(output.perception_output.rows) != len(
+            times
+        ):
+            raise ValueError("perception_output requires one row per frame")
+        if validate and (
+            output.scene_id != metadata.scene_id
+            or message.current_index >= len(times)
+            or output.timestamp_ns != int(times[message.current_index])
+        ):
+            raise ValueError("output must match the Scene ID and anchor")
     scene = T4Scene(
         scene_metadata=SceneMetadata(
             scene_id=metadata.scene_id,
@@ -271,19 +275,23 @@ def from_proto(
     )
     if window:
         start, stop = _window_rows(rows)
-        if perception_rows is not None:
-            perception_rows = perception_rows[start:stop]
         _check_window_offsets(scene, start, stop)
         scene = scene.slice_time(start, stop, slice_model_data=slice_model_data)
         for name, values in read_sensors(message, start, stop).items():
             setattr(scene, name, values)
-    if perception_rows is not None:
-        scene.perception_output = [
-            PerceptionOutput.from_proto(row.value, validate=False)
-            if row.HasField("value")
-            else None
-            for row in perception_rows
-        ]
+    if message.HasField("output"):
+        same_anchor = current_index is None or current_index == message.current_index
+        scene.output = SceneOutput._decode(
+            message.output,
+            validate=False,
+            rows=(start, stop) if window else None,
+            keep_plan=same_anchor,
+        )
+        if not same_anchor:
+            if scene.output.perception_output is None:
+                scene.output = None
+            else:
+                scene.output.timestamp_ns = int(scene.timestamps_ns[scene.current_index])
     if validate:
         scene.validate()
     return scene

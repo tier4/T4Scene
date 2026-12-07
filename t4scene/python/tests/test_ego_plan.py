@@ -6,7 +6,7 @@ import pytest
 from t4scene import SceneMetadata, T4Scene
 from t4scene.data.ego import TurnIndicator
 from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
-from t4scene.protobuf import common_pb2, ego_plan_pb2
+from t4scene.protobuf import common_pb2, planning_output_pb2
 from t4scene.protobuf import t4_scene_pb2 as pb
 
 
@@ -44,7 +44,7 @@ def test_plans_round_trip_and_find_the_plan_of_a_scene(scene):
     source = PlanSource("planner", "1.2")
     plans = EgoPlans([first, second], source)
     payload = plans.to_proto().SerializeToString()
-    restored = EgoPlans.from_proto(ego_plan_pb2.EgoPlans.FromString(payload))
+    restored = EgoPlans.from_proto(planning_output_pb2.EgoPlans.FromString(payload))
 
     assert restored.source == source and len(restored) == 2
     found = restored.find(scene)
@@ -62,7 +62,7 @@ def test_plans_round_trip_and_find_the_plan_of_a_scene(scene):
     assert named == PlanSource("planner")
 
     single = EgoPlan.from_proto(
-        ego_plan_pb2.EgoPlan.FromString(first.to_proto().SerializeToString())
+        planning_output_pb2.EgoPlan.FromString(first.to_proto().SerializeToString())
     )
     np.testing.assert_array_equal(single.poses, first.poses)
 
@@ -74,12 +74,12 @@ def test_a_plan_carries_a_turn_decision(scene):
 
     plan = EgoPlan.for_scene(scene, _poses(), 100, turn_indicator=TurnIndicator.LEFT)
     restored = EgoPlan.from_proto(
-        ego_plan_pb2.EgoPlan.FromString(plan.to_proto().SerializeToString())
+        planning_output_pb2.EgoPlan.FromString(plan.to_proto().SerializeToString())
     )
     assert restored.turn_indicator is TurnIndicator.LEFT
 
     message = plan.to_proto()
-    message.turn_indicator = 9
+    message.planning_output.turn_indicator = 9
     with pytest.raises(ValueError, match="turn_indicator"):
         EgoPlan.from_proto(message)
     assert EgoPlan.from_proto(message, validate=False).turn_indicator == 9
@@ -120,28 +120,28 @@ def test_the_decoder_checks_the_wire_and_one_plan_per_anchor():
     plan = EgoPlan("drive/0001", 1_100, 100, _poses())
     message = plan.to_proto()
 
-    missing = ego_plan_pb2.EgoPlan()
+    missing = planning_output_pb2.EgoPlan()
     missing.CopyFrom(message)
-    missing.ClearField("poses")
+    missing.planning_output.ClearField("poses")
     with pytest.raises(ValueError, match="poses must be present"):
         EgoPlan.from_proto(missing)
 
-    narrow = ego_plan_pb2.EgoPlan()
+    narrow = planning_output_pb2.EgoPlan()
     narrow.CopyFrom(message)
-    narrow.poses.dtype = common_pb2.NumericArray.FLOAT32
-    narrow.poses.data = np.zeros((2, 4, 3), dtype="<f4").tobytes()
+    narrow.planning_output.poses.dtype = common_pb2.NumericArray.FLOAT32
+    narrow.planning_output.poses.data = np.zeros((2, 4, 3), dtype="<f4").tobytes()
     # The wire dtype and shape are checked even without semantic validation.
     with pytest.raises(ValueError, match="dtype float64"):
         EgoPlan.from_proto(narrow, validate=False)
 
-    unset = ego_plan_pb2.EgoPlan()
+    unset = planning_output_pb2.EgoPlan()
     unset.CopyFrom(message)
-    unset.interval_ns = 0
+    unset.planning_output.interval_ns = 0
     with pytest.raises(ValueError, match="interval_ns must be positive"):
         EgoPlan.from_proto(unset)
     assert EgoPlan.from_proto(unset, validate=False).interval_ns == 0
 
-    twice = ego_plan_pb2.EgoPlans(plans=[message, message])
+    twice = planning_output_pb2.EgoPlans(plans=[message, message])
     with pytest.raises(ValueError, match="one plan per Scene anchor"):
         EgoPlans.from_proto(twice)
     with pytest.raises(ValueError, match="one plan per Scene anchor"):
@@ -185,7 +185,7 @@ def test_the_decoder_requires_the_anchor_but_accepts_an_explicit_zero():
     with pytest.raises(ValueError, match="timestamp_ns must be present"):
         EgoPlan.from_proto(message)
     with pytest.raises(ValueError, match="timestamp_ns must be present"):
-        EgoPlans.from_proto(ego_plan_pb2.EgoPlans(plans=[message]), validate=False)
+        EgoPlans.from_proto(planning_output_pb2.EgoPlans(plans=[message]), validate=False)
 
 
 def test_plan_keys_are_unique_within_one_source_only(scene):

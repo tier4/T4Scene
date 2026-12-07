@@ -10,7 +10,7 @@ from t4scene.data.ego import EgoSequence, EgoStatus, planar_pose_3d
 from t4scene.data.frame import T4Frame
 from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
-from t4scene.data.objects import Annotations, BoxAnnotations
+from t4scene.data.objects import Objects, BoxObjects
 from t4scene.data.scene import SceneMetadata, T4Scene
 
 DEVICES = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
@@ -200,8 +200,8 @@ def test_tensor_frames_repack_without_detaching(device, packed_scene):
 @pytest.mark.parametrize("second", [np.array, torch.tensor])
 def test_object_packing_preserves_fractional_coordinates(second):
     frames = [
-        T4Frame(0, 10, annotations=Annotations(boxes=BoxAnnotations(torch.tensor([[0, 0, 0]])))),
-        T4Frame(1, 20, annotations=Annotations(boxes=BoxAnnotations(second([[1.75, 2.25, 0.25]])))),
+        T4Frame(0, 10, annotations=Objects(boxes=BoxObjects(torch.tensor([[0, 0, 0]])))),
+        T4Frame(1, 20, annotations=Objects(boxes=BoxObjects(second([[1.75, 2.25, 0.25]])))),
     ]
     scene = T4Scene.from_frames(SceneMetadata("mixed-dtypes"), frames)
     restored = T4Scene.from_proto(scene.to_proto())

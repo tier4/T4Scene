@@ -150,7 +150,7 @@ class ObjectAttributes:
                     if isinstance(selection, slice)
                     else value[selection]
                 )
-        if isinstance(self, PolygonAnnotations) and self.vertices is not None:
+        if isinstance(self, PolygonObjects) and self.vertices is not None:
             if isinstance(selection, slice) and selection.step in (None, 1):
                 start, stop, _ = selection.indices(len(self))
                 stop = max(start, stop)
@@ -191,7 +191,7 @@ class ObjectAttributes:
                 values[name] = concatenate_optional(
                     [getattr(group, name) for group in groups], [len(group) for group in groups]
                 )
-        if issubclass(cls, PolygonAnnotations) and any(g.vertices is not None for g in groups):
+        if issubclass(cls, PolygonObjects) and any(g.vertices is not None for g in groups):
             counts, vertices, available = [], [], []
             for group in groups:
                 counts.extend(
@@ -215,7 +215,7 @@ class ObjectAttributes:
 
 
 @dataclass(slots=True)
-class BoxAnnotations(ObjectAttributes):
+class BoxObjects(ObjectAttributes):
     """Boxes: dimensions are width/length/height in object axes, metres."""
 
     dimensions: Array | None = None  # [N,3]
@@ -227,7 +227,7 @@ class BoxAnnotations(ObjectAttributes):
 
 
 @dataclass(slots=True)
-class CylinderAnnotations(ObjectAttributes):
+class CylinderObjects(ObjectAttributes):
     """Cylinders: dimensions are reported width/length/height in object axes, metres."""
 
     dimensions: Array | None = None  # [N,3]
@@ -239,7 +239,7 @@ class CylinderAnnotations(ObjectAttributes):
 
 
 @dataclass(slots=True)
-class PolygonAnnotations(ObjectAttributes):
+class PolygonObjects(ObjectAttributes):
     """BEV footprints in Frame/Scene XY, with optional object-axis heights.
 
     Each known footprint is a simple counterclockwise ring without holes or a
@@ -287,23 +287,23 @@ class PolygonAnnotations(ObjectAttributes):
 
 
 _GROUP_TYPES = {
-    "boxes": BoxAnnotations,
-    "cylinders": CylinderAnnotations,
-    "polygons": PolygonAnnotations,
+    "boxes": BoxObjects,
+    "cylinders": CylinderObjects,
+    "polygons": PolygonObjects,
 }
 
 
 @dataclass(slots=True)
-class Annotations:
+class Objects:
     """One batch grouped by geometry; identity is shared across groups, row numbers are not.
 
     None/empty groups contain no objects of that kind in this observed batch.
     A missing batch is represented by None at the Frame/sequence boundary.
     """
 
-    boxes: BoxAnnotations | None = None
-    cylinders: CylinderAnnotations | None = None
-    polygons: PolygonAnnotations | None = None
+    boxes: BoxObjects | None = None
+    cylinders: CylinderObjects | None = None
+    polygons: PolygonObjects | None = None
     timestamp_ns: int | None = None
 
     def __len__(self):
@@ -374,7 +374,7 @@ def _validate_available(value, count, name):
 class AnnotationSequence:
     """Packed geometry groups, each with independent time-to-object offsets."""
 
-    values: Annotations
+    values: Objects
     available: Array  # [T], False=missing batch; True may contain zero objects.
     box_offsets: Array | None = None  # [T+1], required exactly when boxes exists.
     cylinder_offsets: Array | None = None
@@ -393,7 +393,7 @@ class AnnotationSequence:
         for name, group in self.values.iter_groups():
             offsets = getattr(self, _offset_name(name))
             groups[name] = group.take(slice(int(offsets[index]), int(offsets[index + 1])))
-        return Annotations(**groups, timestamp_ns=optional_row(self.timestamps_ns, index))
+        return Objects(**groups, timestamp_ns=optional_row(self.timestamps_ns, index))
 
     @classmethod
     def from_frames(cls, frames, *, validate=True):
@@ -416,7 +416,7 @@ class AnnotationSequence:
                     [0, *[0 if group is None else len(group) for group in groups]], dtype=np.int64
                 )
         return cls(
-            Annotations(**values),
+            Objects(**values),
             np.array([frame is not None for frame in frames], bool),
             **offsets,
             timestamps_ns=stack_optional(
@@ -467,3 +467,10 @@ def _offset_name(group):
         "cylinders": "cylinder_offsets",
         "polygons": "polygon_offsets",
     }[group]
+
+
+# SDK names used by v0.1.0 callers.
+Annotations = Objects
+BoxAnnotations = BoxObjects
+CylinderAnnotations = CylinderObjects
+PolygonAnnotations = PolygonObjects

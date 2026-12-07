@@ -100,6 +100,12 @@ int tag_modes(int argc, char **argv) {
 
 int main(int argc, char **argv) {
   try {
+    if (argc == 4 && std::string(argv[1]) == "--output") {
+      auto output = codec::from_proto(
+          codec::parse<wire::SceneOutput>(read_file(argv[2])));
+      write_file(argv[3], codec::serialize(codec::to_proto(output)));
+      return 0;
+    }
     if (argc == 4 && std::string(argv[1]) == "--plans") {
       exchange_plans(argv[2], argv[3]);
       return 0;

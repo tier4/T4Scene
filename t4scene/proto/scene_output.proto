@@ -1,0 +1,13 @@
+syntax = "proto3";
+package t4scene.protobuf;
+
+import "perception_output.proto";
+import "planning_output.proto";
+
+// Outputs for one input Scene, independently transferable or attached to it.
+message SceneOutput {
+  string scene_id = 1; // Input sample ID within its source.
+  optional int64 timestamp_ns = 2; // Input decision anchor, including zero.
+  PerceptionSequence perception_output = 3; // One row per input Scene timestamp.
+  PlanningOutput planning_output = 4; // One decision at timestamp_ns.
+}

@@ -185,7 +185,7 @@ void group(
   auto *accelerations = allocate(g->accelerations, {n, 2});
   auto *labels = allocate(g->labels, {n});
   auto *shape_values = [&] {
-    if constexpr (std::is_same_v<G, PolygonAnnotations>)
+    if constexpr (std::is_same_v<G, PolygonObjects>)
       return allocate(g->heights, {n});
     else
       return allocate(g->dimensions, {n, 3});
@@ -195,7 +195,7 @@ void group(
 
   std::vector<double> vertices;
   std::vector<int64_t> offsets;
-  if constexpr (std::is_same_v<G, PolygonAnnotations>) {
+  if constexpr (std::is_same_v<G, PolygonObjects>) {
     offsets.reserve(n + 1);
     offsets.push_back(0);
   }
@@ -230,7 +230,7 @@ void group(
     const auto local = has_rotation ? reported_rotation.normalized()
                                     : Eigen::Quaterniond::Identity();
     double added_width = 0, added_front = 0;
-    if constexpr (std::is_same_v<G, BoxAnnotations>) {
+    if constexpr (std::is_same_v<G, BoxObjects>) {
       if (const auto it = expansion.find(label);
           it != expansion.end() && std::isfinite(best)) {
         added_width = it->second.first;
@@ -285,7 +285,7 @@ void group(
             : best);
     existence_scores.push_back(o->existence_probability);
     track_ids.emplace_back(uuid(o->object_id.uuid));
-    if constexpr (std::is_same_v<G, PolygonAnnotations>) {
+    if constexpr (std::is_same_v<G, PolygonObjects>) {
       shape_values[i] = dim.z;
       if (has_rotation)
         append_footprint(o->shape.footprint, rotation, position, vertices);
@@ -294,7 +294,7 @@ void group(
       shape_values[3 * i] = dim.y + added_width;
       shape_values[3 * i + 1] = dim.x + added_front;
       shape_values[3 * i + 2] = dim.z;
-      if constexpr (std::is_same_v<G, CylinderAnnotations>) {
+      if constexpr (std::is_same_v<G, CylinderObjects>) {
         for (size_t axis = 0; axis < 3; ++axis) {
           const size_t index = 3 * i + axis;
           if (!std::isfinite(shape_values[index])) {
@@ -314,9 +314,9 @@ void group(
   apply_mask(g->orientations, unknown_orientation);
   apply_mask(g->velocities, unknown_velocity);
   apply_mask(g->accelerations, unknown_acceleration);
-  if constexpr (std::is_same_v<G, CylinderAnnotations>)
+  if constexpr (std::is_same_v<G, CylinderObjects>)
     apply_mask(g->dimensions, unknown_dimensions);
-  if constexpr (std::is_same_v<G, PolygonAnnotations>) {
+  if constexpr (std::is_same_v<G, PolygonObjects>) {
     const auto vertex_count = vertices.size() / 2;
     g->vertices =
         Array<double>::from_values(std::move(vertices), {vertex_count, 2});
@@ -366,7 +366,7 @@ template <class G> void detach_group(std::optional<G> &group) {
   detach(group->labels);
   detach(group->velocities);
   detach(group->accelerations);
-  if constexpr (std::is_same_v<G, PolygonAnnotations>) {
+  if constexpr (std::is_same_v<G, PolygonObjects>) {
     detach(group->vertices);
     detach(group->offsets);
     detach(group->heights);
@@ -462,7 +462,7 @@ PerceptionOutput convert_perception_output(
   return perception_in_frame(msg, expansion, &frame);
 }
 
-Annotations convert_tracked_objects(
+Objects convert_tracked_objects(
     const autoware_perception_msgs::msg::TrackedObjects &msg,
     const BoxExpansion &expansion,
     const std::optional<Transform3D> &transform) {
@@ -474,7 +474,8 @@ void pack(T4Scene &scene, const std::vector<const PerceptionOutput *> &rows) {
       scene.scene_metadata.label_taxonomy->version != default_label_taxonomy)
     throw std::invalid_argument(
         "the ROS tracked-object converter emits t4scene/perception-labels@1");
-  auto &outputs = scene.perception_output.emplace();
+  auto &outputs = scene.output.emplace(t4scene::SceneOutput::for_scene(scene))
+                      .perception_output.emplace();
   outputs.reserve(rows.size());
   for (const auto *row : rows) {
     if (!row) {

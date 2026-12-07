@@ -10,7 +10,9 @@ from .data.timestamps import validate_current_index
 # The public read name of each Scene block and the T4Scene member that holds it.
 FIELD_MEMBERS = {
     "ego": "ego",
-    "perception_output": "perception_output",
+    "output": "output",
+    "perception_output": "output.perception_output",
+    "planning_output": "output.planning_output",
     "annotations": "annotations",
     "map": "map",
     "route": "routes",
@@ -61,9 +63,14 @@ class SceneRequirements:
                 f"history {history}/{self.history_frames}, "
                 f"future {future}/{self.future_frames} (available/required)"
             )
-        missing = sorted(
-            name for name in self.fields if getattr(scene, FIELD_MEMBERS[name]) is None
-        )
+
+        def present(name):
+            value = scene
+            for member in FIELD_MEMBERS[name].split("."):
+                value = getattr(value, member, None)
+            return value is not None
+
+        missing = sorted(name for name in self.fields if not present(name))
         if missing:
             noun = "field" if len(missing) == 1 else "fields"
             raise ValueError(f"missing Scene {noun}: {', '.join(missing)}")

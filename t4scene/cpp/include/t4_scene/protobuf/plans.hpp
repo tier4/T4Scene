@@ -2,7 +2,7 @@
 
 // Exchange a planner's ego plans.
 #include <t4_scene/plan.hpp>
-#include <t4_scene/protobuf/ego_plan.pb.h>
+#include <t4_scene/protobuf/planning_output.pb.h>
 #include <t4_scene/protobuf/scene.hpp>
 
 namespace t4scene::protobuf {
@@ -10,14 +10,7 @@ namespace record_io {
 inline void write(const ::t4scene::EgoPlan &in, wire::EgoPlan &out) {
   out.set_scene_id(in.scene_id);
   out.set_timestamp_ns(in.timestamp_ns);
-  out.set_interval_ns(in.interval_ns);
-  write(in.poses, *out.mutable_poses());
-  if (in.scores) {
-    write(*in.scores, *out.mutable_scores());
-  }
-  if (in.turn_indicator) {
-    out.set_turn_indicator(*in.turn_indicator);
-  }
+  write(in.planning_output(), *out.mutable_planning_output());
 }
 inline void write(const ::t4scene::PlanSource &in, wire::PlanSource &out) {
   out.set_name(in.name);
@@ -34,20 +27,11 @@ inline ::t4scene::PlanSource read(const wire::PlanSource &in) {
   return out;
 }
 inline ::t4scene::EgoPlan read(const wire::EgoPlan &in) {
-  require(in.has_poses(), "plan poses must be present");
   require(in.has_timestamp_ns(), "plan timestamp_ns must be present");
-  ::t4scene::EgoPlan out;
-  out.scene_id = in.scene_id();
-  out.timestamp_ns = in.timestamp_ns();
-  out.interval_ns = in.interval_ns();
-  out.poses = read_array<double>(in.poses());
-  if (in.has_scores()) {
-    out.scores = read_array<double>(in.scores());
-  }
-  if (in.has_turn_indicator()) {
-    out.turn_indicator = in.turn_indicator();
-  }
-  return out;
+  auto value = read(in.planning_output());
+  return {in.scene_id(),           in.timestamp_ns(),
+          value.interval_ns,       std::move(value.poses),
+          std::move(value.scores), value.turn_indicator};
 }
 } // namespace record_io
 

@@ -67,4 +67,11 @@ def test_field_members_name_a_scene_member_for_every_field():
     from t4scene.requirements import FIELD_MEMBERS
 
     members = {field.name for field in dataclass_fields(T4Scene)}
-    assert set(FIELD_MEMBERS.values()) <= members
+    from t4scene import SceneOutput
+
+    output_members = {field.name for field in dataclass_fields(SceneOutput)}
+    for path in FIELD_MEMBERS.values():
+        root, _, child = path.partition(".")
+        assert root in members
+        if child:
+            assert root == "output" and child in output_members

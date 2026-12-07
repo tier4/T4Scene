@@ -6,7 +6,7 @@ import pytest
 from t4scene import T4Scene
 from t4scene.data.array_ops import to_numpy
 from t4scene.data.ego import EgoSequence
-from t4scene.data.objects import Annotations, AnnotationSequence, BoxAnnotations
+from t4scene.data.objects import Objects, AnnotationSequence, BoxObjects
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.scene import SceneMetadata
 
@@ -14,16 +14,16 @@ BASE = 1_700_000_000_000_000_123
 
 
 def sample():
-    first = Annotations(
-        boxes=BoxAnnotations(
+    first = Objects(
+        boxes=BoxObjects(
             positions=np.ma.array([[1.0, 2.0, 0.0]], mask=[[False, False, True]]),
             dimensions=np.ma.array([[2.0, 4.0, 0.0]], mask=[[False, False, True]]),
             track_ids=["object-a"],
         ),
         timestamp_ns=BASE - 5,
     )
-    last = Annotations(
-        boxes=BoxAnnotations(positions=np.array([[4.0, 5.0, 6.0]]), track_ids=["object-a"]),
+    last = Objects(
+        boxes=BoxObjects(positions=np.array([[4.0, 5.0, 6.0]]), track_ids=["object-a"]),
         timestamp_ns=BASE + 195,
     )
     route = RouteData(

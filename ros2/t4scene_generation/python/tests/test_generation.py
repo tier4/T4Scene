@@ -567,11 +567,11 @@ class InstalledGenerationTest(unittest.TestCase):
             replay = SceneBuilder.open_bag(path, CONFIGS / "range.yaml")
             self.assertEqual(scene.to_proto(), replay.build_range("sample").to_proto())
         # The empty batch from row 1 remains fresh through row 4.
-        self.assertEqual([r is not None for r in scene.perception_output], [True] * 5)
-        self.assertEqual([len(r.objects) for r in scene.perception_output], [2, 0, 0, 0, 0])
-        self.assertEqual(scene.perception_output[0].objects.boxes.labels.tolist(), [0, 0])
+        self.assertEqual([r is not None for r in scene.output.perception_output], [True] * 5)
+        self.assertEqual([len(r.objects) for r in scene.output.perception_output], [2, 0, 0, 0, 0])
+        self.assertEqual(scene.output.perception_output[0].objects.boxes.labels.tolist(), [0, 0])
         self.assertEqual(
-            scene.perception_output[0].objects.boxes.dimensions.tolist(),
+            scene.output.perception_output[0].objects.boxes.dimensions.tolist(),
             [[2.0, 4.0, 1.0], [0.0, 0.0, 0.0]],
         )
         self.assertEqual(scene.traffic_lights.values.group_ids.tolist(), [17, 17, 17])
@@ -748,7 +748,8 @@ class InstalledGenerationTest(unittest.TestCase):
                 if preset == "range.yaml":
                     scene = builder.build_range("tracking-age")
                     self.assertEqual(
-                        [r is not None for r in scene.perception_output], [True] * 11 + [False]
+                        [r is not None for r in scene.output.perception_output],
+                        [True] * 11 + [False],
                     )
                 else:
                     fresh = builder.build_window(10 * STEP, "fresh").current_frame

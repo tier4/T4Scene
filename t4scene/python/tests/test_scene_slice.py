@@ -5,7 +5,7 @@ import pytest
 
 from t4scene.data.ego import EgoSequence
 from t4scene.data.frame import T4Frame
-from t4scene.data.objects import Annotations, PolygonAnnotations
+from t4scene.data.objects import Objects, PolygonObjects
 from t4scene.data.scene import SceneMetadata, T4Scene
 
 
@@ -137,16 +137,14 @@ def test_empty_payload_needs_no_callback(payload, packed_scene):
 
 
 def test_packing_unavailable_polygon_footprints_retains_empty_geometry():
-    polygon = PolygonAnnotations(
+    polygon = PolygonObjects(
         positions=np.zeros((1, 3)),
         track_ids=("object",),
         vertices=np.empty((0, 2)),
         offsets=np.array([0, 0]),
         footprint_available=np.array([False]),
     )
-    frames = [
-        T4Frame(i, i * 100_000_000, annotations=Annotations(polygons=polygon)) for i in range(2)
-    ]
+    frames = [T4Frame(i, i * 100_000_000, annotations=Objects(polygons=polygon)) for i in range(2)]
     scene = T4Scene.from_frames(SceneMetadata("empty-footprints"), frames)
     scene.validate()
     packed = scene.annotations.values.polygons

@@ -3,7 +3,7 @@ package t4scene.protobuf;
 
 import "common.proto";
 
-message BoxAnnotations {
+message BoxObjects {
   NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
   NumericArray headings = 2; // float64 [N], yaw in Frame/Scene axes, radians.
   NumericArray velocities = 3; // float64 [N,2], m/s, Frame/Scene axes.
@@ -13,7 +13,7 @@ message BoxAnnotations {
   NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
   NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
 }
-message CylinderAnnotations {
+message CylinderObjects {
   NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
   NumericArray headings = 2; // float64 [N], yaw in Frame/Scene axes, radians.
   NumericArray velocities = 3; // float64 [N,2], m/s, Frame/Scene axes.
@@ -23,7 +23,7 @@ message CylinderAnnotations {
   NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
   NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
 }
-message PolygonAnnotations {
+message PolygonObjects {
   NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
   NumericArray headings = 2; // float64 [N], yaw in Frame/Scene axes, radians.
   NumericArray velocities = 3; // float64 [N,2], m/s, Frame/Scene axes.
@@ -36,9 +36,9 @@ message PolygonAnnotations {
   NumericArray footprint_available = 10; // bool [N], known; false requires zero vertices.
   NumericArray heights = 11; // float64 [N], object-axis height, metres; not a 3D mesh.
 }
-message Annotations {
-  BoxAnnotations boxes = 1;
-  CylinderAnnotations cylinders = 2;
-  PolygonAnnotations polygons = 3;
+message Objects {
+  BoxObjects boxes = 1;
+  CylinderObjects cylinders = 2;
+  PolygonObjects polygons = 3;
   optional int64 timestamp_ns = 4; // Batch reference ns; unset for packed values.
 }

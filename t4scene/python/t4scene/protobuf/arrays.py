@@ -97,9 +97,9 @@ SPECS = {
             )
         },
     },
-    "BoxAnnotations": {**_ANNOTATIONS, "dimensions": _spec(_F64, (None, 3))},
-    "CylinderAnnotations": {**_ANNOTATIONS, "dimensions": _spec(_F64, (None, 3))},
-    "PolygonAnnotations": {
+    "BoxObjects": {**_ANNOTATIONS, "dimensions": _spec(_F64, (None, 3))},
+    "CylinderObjects": {**_ANNOTATIONS, "dimensions": _spec(_F64, (None, 3))},
+    "PolygonObjects": {
         **_ANNOTATIONS,
         "vertices": _spec(_F64, (None, 2), allow_mask=False),
         "offsets": _spec(_I64, (None,), allow_mask=False),
@@ -145,7 +145,7 @@ SPECS = {
         "label_probabilities": _spec(_F64, (None,)),
         "existence_probabilities": _spec(_F64, (None,)),
     },
-    "EgoPlan": {
+    "PlanningOutput": {
         "poses": _spec(_F64, (None, None, 3), allow_mask=False),
         "scores": _spec(_F64, (None,), allow_mask=False),
     },
