@@ -74,6 +74,7 @@ struct SceneMetadata {
   std::optional<TagTaxonomy> tag_taxonomy{};
   ObjectAnnotationSource object_annotation_source =
       ObjectAnnotationSource::Unspecified;
+  std::map<std::string, std::string> attributes{};
 };
 
 struct EgoShape {
@@ -207,6 +208,7 @@ struct SceneOutput {
   int64_t timestamp_ns{};
   std::optional<PerceptionOutput> perception_output{};
   std::optional<PlanningOutput> planning_output{};
+  std::map<std::string, std::string> attributes{};
   static SceneOutput for_scene(const T4Scene &);
   bool is_for(const T4Scene &) const;
   void validate() const;
@@ -396,6 +398,7 @@ struct T4Frame {
   std::optional<Array<double>> start_pose_3d{};
   std::optional<PerceptionOutput> perception_output{};
   std::optional<PlanningOutput> planning_output{};
+  std::optional<std::map<std::string, std::string>> output_attributes{};
 };
 
 } // namespace t4scene

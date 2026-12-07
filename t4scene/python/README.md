@@ -178,7 +178,8 @@ import numpy as np
 
 poses = np.zeros((1, 3, 3))
 plan = PlanningOutput(interval_ns=100_000_000, poses=poses)
-scene.output = SceneOutput.for_scene(scene, planning_output=plan)
+scene.scene_metadata.attributes["dataset.collection"] = "tokyo-night"
+scene.output = SceneOutput.for_scene(scene, planning_output=plan, attributes={"evaluation.run_id": "007"})
 payload = scene.output.to_proto().SerializeToString()
 ```
 

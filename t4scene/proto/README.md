@@ -275,6 +275,13 @@ snapshot they match `scene.scene_metadata.scene_id` and
 `scene.timestamps_ns[scene.current_index]`. Use the corresponding Scene for
 the coordinate frame and label taxonomy when reading standalone output.
 
+`SceneMetadata.attributes` describes the Scene, for example
+`dataset.collection = "tokyo-night"`. `SceneOutput.attributes` describes one
+output snapshot, for example `evaluation.run_id = "007"`. Each is an independent
+string-to-string map, empty by default. Attaching or detaching the snapshot
+preserves its entries. Consumers can ignore unfamiliar keys. Fields such as
+`label_taxonomy` supply the shared information needed to interpret the data.
+
 Each snapshot can carry one perception observation, one planning decision, or
 both. The observation keeps its own measurement time. The plan can supply its
 own trajectory time origin. Slicing the Scene around the same anchor preserves

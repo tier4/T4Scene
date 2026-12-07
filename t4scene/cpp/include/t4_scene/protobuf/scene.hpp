@@ -178,6 +178,8 @@ inline ::t4scene::ModelData read(const wire::ModelData &in) {
 inline void write(const ::t4scene::SceneMetadata &in,
                   wire::SceneMetadata &out) {
   out.Clear();
+  for (const auto &[key, value] : in.attributes)
+    (*out.mutable_attributes())[key] = value;
   out.set_scene_id(in.scene_id);
   out.set_object_annotation_source(
       static_cast<wire::SceneMetadata::ObjectAnnotationSource>(
@@ -206,6 +208,8 @@ inline void write(const ::t4scene::SceneMetadata &in,
 }
 inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   ::t4scene::SceneMetadata out;
+  for (const auto &entry : in.attributes())
+    out.attributes.emplace(entry.first, entry.second);
   out.scene_id = in.scene_id();
   require(wire::SceneMetadata::ObjectAnnotationSource_IsValid(
               in.object_annotation_source()),
@@ -950,6 +954,9 @@ inline ::t4scene::PlanningOutput read(const wire::PlanningOutput &in) {
   return out;
 }
 inline void write(const ::t4scene::SceneOutput &in, wire::SceneOutput &out) {
+  out.Clear();
+  for (const auto &[key, value] : in.attributes)
+    (*out.mutable_attributes())[key] = value;
   out.set_scene_id(in.scene_id);
   out.set_timestamp_ns(in.timestamp_ns);
   if (in.perception_output)
@@ -960,6 +967,8 @@ inline void write(const ::t4scene::SceneOutput &in, wire::SceneOutput &out) {
 inline ::t4scene::SceneOutput read(const wire::SceneOutput &in) {
   require(in.has_timestamp_ns(), "output timestamp_ns must be present");
   ::t4scene::SceneOutput out{in.scene_id(), in.timestamp_ns()};
+  for (const auto &entry : in.attributes())
+    out.attributes.emplace(entry.first, entry.second);
   if (in.has_perception_output())
     out.perception_output = read(in.perception_output());
   if (in.has_planning_output())

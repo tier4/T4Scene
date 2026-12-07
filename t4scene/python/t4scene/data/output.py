@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Sequence
 
+from ._attributes import validate_attributes
 from .array_ops import contains_tensor, to_numpy
 from .perception import PerceptionOutput
 from .plan import PlanningOutput
@@ -15,14 +16,16 @@ class SceneOutput:
     timestamp_ns: int
     perception_output: PerceptionOutput | None = None
     planning_output: PlanningOutput | None = None
+    attributes: dict[str, str] = field(default_factory=dict, kw_only=True)
 
     @classmethod
-    def for_scene(cls, scene, *, perception_output=None, planning_output=None):
+    def for_scene(cls, scene, *, perception_output=None, planning_output=None, attributes=None):
         return cls(
             scene.scene_metadata.scene_id,
             int(scene.timestamps_ns[scene.current_index]),
             perception_output,
             planning_output,
+            attributes={} if attributes is None else attributes.copy(),
         )
 
     def is_for(self, scene) -> bool:
@@ -33,6 +36,7 @@ class SceneOutput:
     def validate(self):
         if not isinstance(self.scene_id, str) or not self.scene_id:
             raise ValueError("output scene_id must be a nonempty string")
+        validate_attributes(self.attributes)
         anchor = as_int64(self.timestamp_ns, "output timestamp_ns")
         if self.planning_output is not None:
             self.planning_output.validate(anchor)
@@ -50,6 +54,7 @@ class SceneOutput:
         message = output_pb2.SceneOutput(
             scene_id=value.scene_id,
             timestamp_ns=as_int64(value.timestamp_ns, "output timestamp_ns"),
+            attributes=value.attributes,
         )
         if value.perception_output is not None:
             write_block(value.perception_output, message.perception_output)
@@ -70,6 +75,7 @@ class SceneOutput:
             if message.HasField("perception_output")
             else None,
             read_planning(message.planning_output) if message.HasField("planning_output") else None,
+            attributes=dict(message.attributes),
         )
         if validate:
             result.validate()

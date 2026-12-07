@@ -36,6 +36,7 @@ message SceneMetadata {
   TagTaxonomy tag_taxonomy = 7; // Unset for free-form key/value tags.
   // Origin of T4Scene.object_annotations only. Omit when unknown.
   ObjectAnnotationSource object_annotation_source = 8;
+  map<string, string> attributes = 9; // Optional descriptive entries about this Scene.
 }
 // Vehicle dimensions. Offsets are along the vehicle x axis from base_link, the
 // origin of the ego vehicle frame: on the ground plane, longitudinally at the

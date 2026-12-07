@@ -768,7 +768,11 @@ class InstalledGenerationTest(unittest.TestCase):
             Tag("event", "boundary", at_ns=0),
         ]
         meta = SceneMetadata(
-            "train", recording_id="bag-1", tags=tags, object_annotation_source="auto_label"
+            "train",
+            recording_id="bag-1",
+            tags=tags,
+            object_annotation_source="auto_label",
+            attributes={"dataset.collection": "東京"},
         )
         scene = builder.build_window(STEP, meta)
         self.assertEqual(scene.scene_metadata, meta)

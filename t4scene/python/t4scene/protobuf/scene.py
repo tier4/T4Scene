@@ -65,6 +65,7 @@ def to_proto(
     result = pb.T4Scene(current_index=scene.current_index)
     metadata = result.scene_metadata
     metadata.scene_id = scene.scene_metadata.scene_id
+    metadata.attributes.update(scene.scene_metadata.attributes)
     if scene.scene_metadata.object_annotation_source is not None:
         metadata.object_annotation_source = pb.SceneMetadata.ObjectAnnotationSource.Value(
             scene.scene_metadata.object_annotation_source.upper()
@@ -256,6 +257,7 @@ def from_proto(
             scene_id=metadata.scene_id,
             recording_id=metadata.recording_id if metadata.HasField("recording_id") else None,
             tags=_read_metadata_tags(metadata),
+            attributes=dict(metadata.attributes),
             object_annotation_source=pb.SceneMetadata.ObjectAnnotationSource.Name(
                 metadata.object_annotation_source
             ).lower()

@@ -84,3 +84,27 @@ def test_from_frames_states_no_source():
     sequence = ObjectSequence.from_frames([Objects(timestamp_ns=1)])
     assert isinstance(sequence.at(0), Objects)
     assert not hasattr(sequence, "source")
+
+
+def test_attributes_stay_with_their_owner_through_frame_repacking():
+    from t4scene import SceneOutput
+
+    scene = _scene()
+    scene.scene_metadata.attributes["collection"] = "urban"
+    scene.output = SceneOutput.for_scene(scene)
+    assert scene.output.attributes == {}
+    scene.output.attributes["collection"] = "experiment"
+    assert scene.frame_at(0).output_attributes is None
+    restored = T4Scene.from_frames(scene.scene_metadata, [scene.frame_at(0), scene.current_frame])
+    assert restored.scene_metadata.attributes == {"collection": "urban"}
+    assert restored.output.attributes == {"collection": "experiment"}
+
+
+@pytest.mark.parametrize("attributes", [{1: "x"}, {"x": 1}])
+def test_scene_and_output_require_string_attributes(attributes):
+    from t4scene import SceneOutput
+
+    with pytest.raises(ValueError, match="string keys and values"):
+        SceneMetadata("input", attributes=attributes)
+    with pytest.raises(ValueError, match="string keys and values"):
+        SceneOutput("input", 0, attributes=attributes).to_proto()

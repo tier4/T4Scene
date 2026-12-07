@@ -13,6 +13,8 @@ compatibility.
   in `SceneMetadata.object_annotation_source`. The v0.1.0 binary layout and Scene
   field number 6 are preserved. Update Scene field access and JSON keys to the
   new name.
+- `SceneMetadata.attributes` and `SceneOutput.attributes` carry independent
+  string-to-string dictionaries for producer-defined descriptions.
 - `SceneOutput` can be exchanged independently or attached at `scene.output`.
   Each snapshot is keyed by Scene ID and anchor timestamp and can carry one perception
   observation and one planning decision. Perception retains its measurement time.

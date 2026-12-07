@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 
+from ._attributes import validate_attributes
 from .array_ops import (
     Array,
     array_mask,
@@ -56,6 +57,7 @@ class SceneMetadata:
     label_taxonomy: LabelTaxonomy | None = None
     tag_taxonomy: TagTaxonomy | None = None
     object_annotation_source: str | None = field(default=None, kw_only=True)
+    attributes: dict[str, str] = field(default_factory=dict, kw_only=True)
 
     def validate(self):
         if self.label_taxonomy is not None:
@@ -64,6 +66,7 @@ class SceneMetadata:
             self.tag_taxonomy.validate()
         if self.object_annotation_source not in (None, "human", "online", "auto_label"):
             raise ValueError("object_annotation_source must be human, online, or auto_label")
+        validate_attributes(self.attributes)
         validate_tags(self.tags)
 
     def __post_init__(self):
@@ -307,6 +310,7 @@ class T4Scene:
         index = integer_index(index)
         if not 0 <= index < len(self.timestamps_ns):
             raise IndexError(index)
+        output = self.output if index == self.current_index else None
         return T4Frame(
             frame_index=int(self.frame_indices[index]) if self.frame_indices is not None else index,
             timestamp_ns=int(self.timestamps_ns[index]),
@@ -318,12 +322,9 @@ class T4Scene:
             route=None if self.routes is None else self.routes[index],
             traffic_lights=None if self.traffic_lights is None else self.traffic_lights.at(index),
             cameras=None if self.cameras is None else self.cameras[index],
-            perception_output=self.output.perception_output
-            if self.output is not None and index == self.current_index
-            else None,
-            planning_output=self.output.planning_output
-            if self.output is not None and index == self.current_index
-            else None,
+            perception_output=output.perception_output if output is not None else None,
+            planning_output=output.planning_output if output is not None else None,
+            output_attributes=output.attributes.copy() if output is not None else None,
             lidar=None if self.lidar is None else self.lidar[index],
             global_origin_3d=self.global_origin_3d,
             goal_pose_3d=optional_row(self.goal_poses_3d, index),
@@ -432,8 +433,13 @@ class T4Scene:
                 int(timestamps_ns[current_index]),
                 current.perception_output,
                 current.planning_output,
+                attributes=dict(current.output_attributes or {}),
             )
-            if current.perception_output is not None or current.planning_output is not None
+            if (
+                current.output_attributes is not None
+                or current.perception_output is not None
+                or current.planning_output is not None
+            )
             else None,
             global_origin_3d=current.global_origin_3d,
             goal_poses_3d=stack_optional([frame.goal_pose_3d for frame in frames], (4, 4)),

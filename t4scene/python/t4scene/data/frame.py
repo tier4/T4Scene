@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ._attributes import validate_attributes
 from .array_ops import Array, validate_snapshot, validate_transform
 from .camera import Cameras
 from .ego import EgoStatus
@@ -43,9 +44,14 @@ class T4Frame:
     perception_output: PerceptionOutput | None = None
 
     planning_output: PlanningOutput | None = None
+    output_attributes: dict[str, str] | None = (
+        None  # None when the frame carries no snapshot attributes.
+    )
 
     @validate_snapshot
     def validate(self) -> None:
+        if self.output_attributes is not None:
+            validate_attributes(self.output_attributes)
         if self.model_data is not None:
             validate_model_data(self.model_data)
         if self.planning_output is not None:

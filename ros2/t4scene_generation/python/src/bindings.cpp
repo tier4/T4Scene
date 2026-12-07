@@ -32,6 +32,8 @@ SceneMetadata metadata(const py::object &value) {
     return {value.cast<std::string>()};
   SceneMetadata out;
   out.scene_id = value.attr("scene_id").cast<std::string>();
+  out.attributes =
+      value.attr("attributes").cast<std::map<std::string, std::string>>();
   out.recording_id =
       value.attr("recording_id").cast<std::optional<std::string>>();
   out.vehicle_id = value.attr("vehicle_id").cast<std::optional<std::string>>();

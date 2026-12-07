@@ -72,6 +72,7 @@ def rich_scene(packed_scene):
     )
     scene.ego.position_covariances_3d.mask[2] = True
     scene.scene_metadata.object_annotation_source = "human"
+    scene.scene_metadata.attributes = {"owner.note": "収録", "dataset.collection": "drive-7"}
     scene.scene_metadata.tag_taxonomy = TagTaxonomy(
         "test/events@1", "weather:rain means rainfall during the sample."
     )
@@ -86,6 +87,7 @@ def rich_scene(packed_scene):
         scene,
         perception_output=PerceptionOutput(objects, scores),
         planning_output=PlanningOutput(100, np.zeros((1, 2, 3)), timestamp_ns=0),
+        attributes={"owner.note": "予測", "evaluation.run_id": "007", "comment": ""},
     )
     scene.scene_metadata.vehicle_id = "vehicle-7"
     scene.map = MapReference(
@@ -206,7 +208,17 @@ def test_all_components_and_numeric_types_roundtrip(cpp_exchange, rich_scene, tm
     subprocess.run([cpp_exchange, str(source), str(output)], check=True)
     actual = pb.T4Scene.FromString(output.read_bytes())
     assert actual == wire
-    T4Scene.from_proto(actual).validate()
+    restored = T4Scene.from_proto(actual)
+    assert restored.scene_metadata.attributes == {
+        "owner.note": "収録",
+        "dataset.collection": "drive-7",
+    }
+    assert restored.output.attributes == {
+        "owner.note": "予測",
+        "evaluation.run_id": "007",
+        "comment": "",
+    }
+    restored.validate()
 
 
 @pytest.mark.parametrize(("start", "stop"), [(0, 4), (1, 4)])
@@ -501,7 +513,12 @@ def _plans(scene):
             SceneOutput.for_scene(
                 scene, planning_output=PlanningOutput(100_000_000, poses, np.array([0.75, 0.25]), 3)
             ),
-            SceneOutput("another-scene", -5, planning_output=PlanningOutput(1, poses[:1, :1])),
+            SceneOutput(
+                "another-scene",
+                -5,
+                planning_output=PlanningOutput(1, poses[:1, :1]),
+                attributes={"run": "trial-2"},
+            ),
             SceneOutput("perception-only", 0, perception_output=PerceptionOutput(Objects())),
         ]
     )
@@ -689,6 +706,7 @@ def test_scene_output_is_the_same_message_attached_or_standalone(
     source.write_bytes(embedded.SerializeToString())
     subprocess.run([cpp_exchange, "--output", source, target], check=True)
     decoded = SceneOutput.from_proto(output_pb2.SceneOutput.FromString(target.read_bytes()))
+    assert decoded.attributes == rich_scene.output.attributes
     assert decoded.to_proto() == embedded
     rich_scene.output = None
     assert not rich_scene.to_proto().HasField("output")

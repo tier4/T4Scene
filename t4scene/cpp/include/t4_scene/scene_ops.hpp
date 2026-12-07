@@ -937,6 +937,7 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
   if (output && index == current_index) {
     out.perception_output = output->perception_output;
     out.planning_output = output->planning_output;
+    out.output_attributes = output->attributes;
   }
   if (lidar)
     out.lidar = lidar->at(index);

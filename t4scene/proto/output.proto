@@ -10,6 +10,7 @@ message SceneOutput {
   optional int64 timestamp_ns = 2; // Required snapshot anchor: scene.timestamps_ns[scene.current_index].
   PerceptionOutput perception_output = 3; // Observation selected for this snapshot.
   PlanningOutput planning_output = 4; // Plan selected for this snapshot.
+  map<string, string> attributes = 5; // Optional descriptive entries about this output snapshot.
 }
 
 // Results from one source of Scenes; each (scene_id, timestamp_ns) occurs once.
