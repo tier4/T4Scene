@@ -471,7 +471,7 @@ Annotations convert_tracked_objects(
 
 void pack(T4Scene &scene, const std::vector<const PerceptionOutput *> &rows) {
   if (scene.scene_metadata.label_taxonomy &&
-      scene.scene_metadata.label_taxonomy->id != default_label_taxonomy)
+      scene.scene_metadata.label_taxonomy->version != default_label_taxonomy)
     throw std::invalid_argument(
         "the ROS tracked-object converter emits t4scene/perception-labels@1");
   auto &outputs = scene.perception_output.emplace();

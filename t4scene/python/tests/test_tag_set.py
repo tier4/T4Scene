@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from t4scene import SceneMetadata, T4Scene
-from t4scene.data.tag_set import TagInterval, TagSet
+from t4scene.data.tag_set import TagInterval, TagSet, TagTaxonomy
 from t4scene.protobuf import t4_scene_pb2 as pb
 
 S = 1_000_000_000
@@ -79,3 +79,17 @@ def test_invalid_interval_on_wire():
     with pytest.raises(ValueError, match="precede"):
         TagSet.from_proto(message)
     assert TagSet.from_proto(message, validate=False).intervals[0].end_ns == -1
+
+
+@pytest.mark.parametrize(
+    "taxonomy",
+    [
+        TagTaxonomy(version="team/events@2"),
+        TagTaxonomy(description="lane_change means the ego crossed into an adjacent lane."),
+        TagTaxonomy("team/events@2", "The maneuver key describes the ego vehicle."),
+    ],
+)
+def test_tag_taxonomy_is_carried_once_on_metadata(taxonomy):
+    sample = scene(0, 1, 0)
+    sample.scene_metadata.tag_taxonomy = taxonomy
+    assert T4Scene.from_proto(sample.to_proto()).scene_metadata.tag_taxonomy == taxonomy

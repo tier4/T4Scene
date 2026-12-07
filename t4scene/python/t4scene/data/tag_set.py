@@ -71,6 +71,20 @@ class TagInterval:
 
 
 @dataclass(slots=True)
+class TagTaxonomy:
+    version: str | None = None
+    description: str | None = None
+
+    def validate(self):
+        if self.version is None and self.description is None:
+            raise ValueError("tag_taxonomy needs a version or description")
+        for name in ("version", "description"):
+            value = getattr(self, name)
+            if value is not None:
+                _label(value, "tag taxonomy " + name)
+
+
+@dataclass(slots=True)
 class TagSet:
     """Semantic labels for the whole sample and optional recording-clock intervals."""
 

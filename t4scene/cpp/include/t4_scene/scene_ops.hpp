@@ -275,7 +275,7 @@ inline void check_polygon(const PolygonAnnotations &group) {
 }
 inline void check_labels(const Annotations &value,
                          const std::optional<LabelTaxonomy> &taxonomy) {
-  bool builtin = !taxonomy || taxonomy->id == default_label_taxonomy;
+  bool builtin = !taxonomy || taxonomy->version == default_label_taxonomy;
   if (!builtin && !taxonomy->mapping)
     return;
   auto check = [&](const auto &group) {
@@ -592,15 +592,20 @@ inline void T4Scene::validate() const {
   auto valid_name = [](const std::string &value) {
     return !value.empty() && !tag_boundary_space(value);
   };
-  if (scene_metadata.tag_taxonomy)
-    require(valid_name(*scene_metadata.tag_taxonomy),
-            "invalid tag taxonomy reference");
+  if (scene_metadata.tag_taxonomy) {
+    const auto &taxonomy = *scene_metadata.tag_taxonomy;
+    require(taxonomy.version || taxonomy.description,
+            "tag taxonomy needs a version or description");
+    for (const auto *text : {&taxonomy.version, &taxonomy.description})
+      require(!*text || valid_name(**text),
+              "tag taxonomy fields must be nonempty and trimmed");
+  }
   if (scene_metadata.label_taxonomy) {
     const auto &taxonomy = *scene_metadata.label_taxonomy;
-    require(valid_name(taxonomy.id), "invalid label taxonomy ID");
+    require(valid_name(taxonomy.version), "invalid label taxonomy version");
     if (taxonomy.mapping) {
       require(!taxonomy.mapping->empty(), "empty inline label mapping");
-      bool builtin = taxonomy.id == default_label_taxonomy;
+      bool builtin = taxonomy.version == default_label_taxonomy;
       if (builtin)
         require(taxonomy.mapping->size() == perception_label_count_v1,
                 "incomplete built-in vocabulary");

@@ -60,8 +60,11 @@ struct TagSet {
   std::vector<std::string> scene_tags(const T4Scene &,
                                       TagScope = TagScope::Window) const;
 };
+struct TagTaxonomy {
+  std::optional<std::string> version{}, description{};
+};
 struct LabelTaxonomy {
-  std::string id;
+  std::string version;
   std::optional<std::map<int64_t, std::string>> mapping{};
 };
 struct SceneMetadata {
@@ -72,7 +75,7 @@ struct SceneMetadata {
   // it.
   std::optional<std::string> vehicle_id{};
   std::optional<LabelTaxonomy> label_taxonomy{};
-  std::optional<std::string> tag_taxonomy{};
+  std::optional<TagTaxonomy> tag_taxonomy{};
 };
 
 struct EgoShape {

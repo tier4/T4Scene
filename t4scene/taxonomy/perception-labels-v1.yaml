@@ -1,4 +1,4 @@
-id: t4scene/perception-labels@1
+version: t4scene/perception-labels@1
 labels:
   0: {name: unknown, description: "Explicitly reported unknown class. A missing label is masked."}
   1: {name: vehicle, description: "Motor vehicle of unspecified subtype."}

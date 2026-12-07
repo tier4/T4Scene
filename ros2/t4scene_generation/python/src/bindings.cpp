@@ -35,12 +35,16 @@ SceneMetadata metadata(const py::object &value) {
   out.recording_id =
       value.attr("recording_id").cast<std::optional<std::string>>();
   out.vehicle_id = value.attr("vehicle_id").cast<std::optional<std::string>>();
-  out.tag_taxonomy =
-      value.attr("tag_taxonomy").cast<std::optional<std::string>>();
+  const auto tag_taxonomy = value.attr("tag_taxonomy");
+  if (!tag_taxonomy.is_none()) {
+    out.tag_taxonomy = t4scene::TagTaxonomy{
+        tag_taxonomy.attr("version").cast<std::optional<std::string>>(),
+        tag_taxonomy.attr("description").cast<std::optional<std::string>>()};
+  }
   const auto taxonomy = value.attr("label_taxonomy");
   if (!taxonomy.is_none()) {
     out.label_taxonomy = t4scene::LabelTaxonomy{
-        taxonomy.attr("id").cast<std::string>(),
+        taxonomy.attr("version").cast<std::string>(),
         taxonomy.attr("mapping")
             .cast<std::optional<std::map<int64_t, std::string>>>()};
   }

@@ -34,7 +34,7 @@ from .map import MapData, MapReference
 from .model_data import ModelData, validate_model_data
 from .objects import AnnotationSequence, LabelTaxonomy
 from .route import RouteData, RouteSequence
-from .tag_set import TagSet
+from .tag_set import TagSet, TagTaxonomy
 from .perception import PerceptionOutput
 from .timestamps import as_int64, scene_interval_ns, validate_current_index
 from .traffic_light import TrafficLightSequence
@@ -54,17 +54,13 @@ class SceneMetadata:
     vehicle_id: str | None = field(default=None, kw_only=True)
 
     label_taxonomy: LabelTaxonomy | None = None
-    tag_taxonomy: str | None = None
+    tag_taxonomy: TagTaxonomy | None = None
 
     def validate(self):
         if self.label_taxonomy is not None:
             self.label_taxonomy.validate()
-        if self.tag_taxonomy is not None and (
-            not isinstance(self.tag_taxonomy, str)
-            or not self.tag_taxonomy
-            or self.tag_taxonomy != self.tag_taxonomy.strip()
-        ):
-            raise ValueError("tag taxonomy reference must be nonempty and trimmed")
+        if self.tag_taxonomy is not None:
+            self.tag_taxonomy.validate()
         self.tags.validate()
 
     def __post_init__(self):

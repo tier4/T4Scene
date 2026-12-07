@@ -185,15 +185,20 @@ inline void write(const ::t4scene::SceneMetadata &in,
   }
   if (in.label_taxonomy) {
     auto *taxonomy = out.mutable_label_taxonomy();
-    taxonomy->set_id(in.label_taxonomy->id);
+    taxonomy->set_version(in.label_taxonomy->version);
     if (in.label_taxonomy->mapping) {
       auto *names = taxonomy->mutable_mapping()->mutable_names();
       for (const auto &[key, value] : *in.label_taxonomy->mapping)
         (*names)[key] = value;
     }
   }
-  if (in.tag_taxonomy)
-    out.set_tag_taxonomy(*in.tag_taxonomy);
+  if (in.tag_taxonomy) {
+    auto *taxonomy = out.mutable_tag_taxonomy();
+    if (in.tag_taxonomy->version)
+      taxonomy->set_version(*in.tag_taxonomy->version);
+    if (in.tag_taxonomy->description)
+      taxonomy->set_description(*in.tag_taxonomy->description);
+  }
   if (!in.tags.sample.empty() || !in.tags.intervals.empty())
     *out.mutable_tags() = to_proto(in.tags);
 }
@@ -208,15 +213,20 @@ inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   }
   if (in.has_label_taxonomy()) {
     auto &taxonomy = out.label_taxonomy.emplace();
-    taxonomy.id = in.label_taxonomy().id();
+    taxonomy.version = in.label_taxonomy().version();
     if (in.label_taxonomy().has_mapping()) {
       auto &names = taxonomy.mapping.emplace();
       for (const auto &entry : in.label_taxonomy().mapping().names())
         names.emplace(entry.first, entry.second);
     }
   }
-  if (in.has_tag_taxonomy())
-    out.tag_taxonomy = in.tag_taxonomy();
+  if (in.has_tag_taxonomy()) {
+    auto &taxonomy = out.tag_taxonomy.emplace();
+    if (in.tag_taxonomy().has_version())
+      taxonomy.version = in.tag_taxonomy().version();
+    if (in.tag_taxonomy().has_description())
+      taxonomy.description = in.tag_taxonomy().description();
+  }
   require(!in.has_tags() || in.legacy_tags().empty(),
           "mixed legacy and structured tags");
   if (in.has_tags())

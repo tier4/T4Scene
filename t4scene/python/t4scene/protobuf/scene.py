@@ -7,7 +7,7 @@ from operator import index
 
 import numpy as np
 
-from t4scene.data.tag_set import TagSet
+from t4scene.data.tag_set import TagSet, TagTaxonomy
 from t4scene.data.perception import PerceptionOutput
 from t4scene.data.ego import EgoSequence
 from t4scene.data.objects import AnnotationSequence, LabelTaxonomy
@@ -65,11 +65,11 @@ def to_proto(
     metadata.scene_id = scene.scene_metadata.scene_id
     taxonomy = scene.scene_metadata.label_taxonomy
     if taxonomy is not None:
-        metadata.label_taxonomy.id = taxonomy.id
+        metadata.label_taxonomy.version = taxonomy.version
         if taxonomy.mapping is not None:
             metadata.label_taxonomy.mapping.names.update(taxonomy.mapping)
     if scene.scene_metadata.tag_taxonomy is not None:
-        metadata.tag_taxonomy = scene.scene_metadata.tag_taxonomy
+        write_block(scene.scene_metadata.tag_taxonomy, metadata.tag_taxonomy)
     tags = scene.scene_metadata.tags
     if tags.sample or tags.intervals:
         metadata.tags.CopyFrom(tags.to_proto(validate=validate))
@@ -244,14 +244,16 @@ def from_proto(
             if metadata.HasField("tags")
             else TagSet.from_legacy(tuple(metadata.legacy_tags)),
             label_taxonomy=LabelTaxonomy(
-                metadata.label_taxonomy.id,
+                metadata.label_taxonomy.version,
                 dict(metadata.label_taxonomy.mapping.names)
                 if metadata.label_taxonomy.HasField("mapping")
                 else None,
             )
             if metadata.HasField("label_taxonomy")
             else None,
-            tag_taxonomy=metadata.tag_taxonomy if metadata.HasField("tag_taxonomy") else None,
+            tag_taxonomy=read_block(metadata.tag_taxonomy, TagTaxonomy)
+            if metadata.HasField("tag_taxonomy")
+            else None,
             vehicle_id=metadata.vehicle_id if metadata.HasField("vehicle_id") else None,
         ),
         current_index=message.current_index if current_index is None else current_index,

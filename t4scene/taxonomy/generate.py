@@ -9,7 +9,7 @@ import yaml
 def generate(source, output):
     taxonomy = yaml.safe_load(source.read_text())
     labels = taxonomy["labels"]
-    reference = taxonomy["id"]
+    reference = taxonomy["version"]
     members = [(entry["name"].upper(), index) for index, entry in labels.items()]
     if output.suffix == ".py":
         lines = [

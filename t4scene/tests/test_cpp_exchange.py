@@ -16,7 +16,7 @@ from t4scene.data.map import MapReference
 from t4scene.data.objects import CylinderAnnotations
 from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
 from t4scene.data.perception import PerceptionOutput
-from t4scene.data.tag_set import TagInterval, TagSet
+from t4scene.data.tag_set import TagInterval, TagSet, TagTaxonomy
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.ego import EgoShape
 from t4scene.protobuf import common_pb2, ego_plan_pb2
@@ -72,6 +72,9 @@ def rich_scene(packed_scene):
     )
     scene.ego.position_covariances_3d.mask[2] = True
     scene.annotations.source = "human"
+    scene.scene_metadata.tag_taxonomy = TagTaxonomy(
+        "test/events@1", "weather:rain means rainfall during the sample."
+    )
     scene.perception_output = []
     for index in range(len(scene.timestamps_ns)):
         objects = scene.annotations.at(index)

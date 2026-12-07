@@ -47,9 +47,9 @@ def test_source_taxonomy_and_vehicle_round_trip_and_follow_slices():
     restored.validate()
     assert restored.annotations.source == "human"
     assert restored.scene_metadata.vehicle_id == "vehicle-7"
-    assert restored.scene_metadata.label_taxonomy.id == "example/objects@1"
+    assert restored.scene_metadata.label_taxonomy.version == "example/objects@1"
     sliced = restored.slice_time(1, 2)
-    assert sliced.scene_metadata.label_taxonomy.id == "example/objects@1"
+    assert sliced.scene_metadata.label_taxonomy.version == "example/objects@1"
 
 
 def test_absent_facts_stay_absent():

@@ -37,14 +37,18 @@ _BUILTIN_NAMES = {int(label): label.name.lower() for label in PerceptionLabelV1}
 
 @dataclass(slots=True)
 class LabelTaxonomy:
-    id: str
+    version: str
     mapping: dict[int, str] | None = None
 
     def validate(self):
         from .timestamps import as_int64
 
-        if not isinstance(self.id, str) or not self.id or self.id != self.id.strip():
-            raise ValueError("label taxonomy requires a nonempty vocabulary ID")
+        if (
+            not isinstance(self.version, str)
+            or not self.version
+            or self.version != self.version.strip()
+        ):
+            raise ValueError("label taxonomy requires a nonempty vocabulary version")
         if self.mapping is not None:
             if not self.mapping:
                 raise ValueError("an inline label mapping must be complete and nonempty")
@@ -52,15 +56,15 @@ class LabelTaxonomy:
                 as_int64(key, "label ID")
                 if not isinstance(name, str) or not name or name != name.strip():
                     raise ValueError("class names must be nonempty and trimmed")
-            if self.id == DEFAULT_LABEL_TAXONOMY and self.mapping != _BUILTIN_NAMES:
+            if self.version == DEFAULT_LABEL_TAXONOMY and self.mapping != _BUILTIN_NAMES:
                 raise ValueError("inline mapping conflicts with the built-in vocabulary")
 
     def name_for(self, label):
         if self.mapping is not None:
             return self.mapping[label]
-        if self.id == DEFAULT_LABEL_TAXONOMY:
+        if self.version == DEFAULT_LABEL_TAXONOMY:
             return _BUILTIN_NAMES[label]
-        raise KeyError(f"load vocabulary {self.id!r} to resolve label {label}")
+        raise KeyError(f"load vocabulary {self.version!r} to resolve label {label}")
 
 
 #: AnnotationSequence.source: who made the annotations.
@@ -330,7 +334,7 @@ class Annotations:
     def validate_labels(self, taxonomy):
         names = (
             _BUILTIN_NAMES
-            if taxonomy is None or taxonomy.id == DEFAULT_LABEL_TAXONOMY
+            if taxonomy is None or taxonomy.version == DEFAULT_LABEL_TAXONOMY
             else taxonomy.mapping
         )
         if names is not None:

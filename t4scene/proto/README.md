@@ -100,7 +100,7 @@ probabilities range from zero to one.
 All object labels in a Scene, including perception and camera annotations, use
 one vocabulary from `scene_metadata.label_taxonomy`. The default is
 [`t4scene/perception-labels@1`](../taxonomy/perception-labels-v1.yaml), with
-the IDs used in v0.1.0. A versioned ID identifies an externally managed
+the IDs used in v0.1.0. The `version` field identifies an externally managed
 vocabulary. A producer can embed the complete ID-to-name mapping once for a
 private vocabulary. Remap detector classes before combining them with reference
 labels from a different vocabulary. In particular, two IDs with the same numeric
@@ -311,7 +311,9 @@ recording-clock range `[start_ns, end_ns)`. Equal endpoints represent one
 instant. The SDK's `scene_tags` query returns whole-sample labels plus the
 intervals overlapping the requested window or containing its anchor.
 
-Keys and values are free-form strings. Producers can set `SceneMetadata.tag_taxonomy`
-to the versioned identifier of a document defining their keys and values.
-A missing reference leaves the vocabulary to the producer and consumer.
+Keys and values are free-form strings. `SceneMetadata.tag_taxonomy.version`
+can reference a vocabulary such as `team/driving-events@2`. Its optional
+`description` can explain the keys and their values directly, for example,
+“maneuver=lane_change means that the ego vehicle crossed into an adjacent lane.”
+A producer can send either field, both, or omit the entire tag taxonomy.
 Vehicle and recording identities are available on the enclosing Scene metadata.
