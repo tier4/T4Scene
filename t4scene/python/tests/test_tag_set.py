@@ -13,10 +13,10 @@ S = 1_000_000_000
 def drive():
     return TagSet(
         intervals=[
-            TagInterval(0, 10 * S, (("lateral", "follow_lane"), ("event", "cruising"))),
+            TagInterval(0, 10 * S, (("lateral", "follow_lane"), ("event", "cruising")), key_ns=0),
             TagInterval(10 * S, 18 * S, (("lateral", "turn_left"),)),
             TagInterval(18 * S, 30 * S, (("lateral", "follow_lane"),)),
-            TagInterval(25 * S, 25 * S, (("event", "stopped"),)),  # one instant
+            TagInterval(25 * S, 25 * S, (("event", "stopped"),), key_ns=25 * S),  # one instant
         ],
     )
 
@@ -64,6 +64,9 @@ def test_a_tag_set_round_trips_as_its_own_message():
         (TagInterval(0, 4, (("k", " v"),)), "surrounding spaces"),
         (TagInterval(0, 4, (("k", ""),)), "nonempty"),
         (TagInterval(0, 4, (("k", "v"), ("k", "v"))), "listed twice"),
+        (TagInterval(0, 4, (("k", "v"),), key_ns=-1), "key_ns"),
+        (TagInterval(0, 4, (("k", "v"),), key_ns=4), "key_ns"),
+        (TagInterval(4, 4, (("k", "v"),), key_ns=3), "key_ns"),
         (TagInterval(0.5, 4, (("k", "v"),)), "integer"),
     ],
 )

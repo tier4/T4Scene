@@ -52,7 +52,8 @@ SceneMetadata metadata(const py::object &value) {
   for (const auto &i : tags.attr("intervals"))
     out.tags.intervals.push_back(
         {i.attr("start_ns").cast<int64_t>(), i.attr("end_ns").cast<int64_t>(),
-         i.attr("tags").cast<std::vector<t4scene::Tag>>()});
+         i.attr("tags").cast<std::vector<t4scene::Tag>>(),
+         i.attr("key_ns").cast<std::optional<int64_t>>()});
   return out;
 }
 py::bytes snapshot(const T4Scene &scene) {

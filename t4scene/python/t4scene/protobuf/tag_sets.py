@@ -18,6 +18,8 @@ def tag_set_to_proto(tags: TagSet, *, validate: bool = True) -> pb.TagSet:
             start_ns=as_int64(interval.start_ns, "tag interval start_ns"),
             end_ns=as_int64(interval.end_ns, "tag interval end_ns"),
         )
+        if interval.key_ns is not None:
+            record.key_ns = as_int64(interval.key_ns, "tag interval key_ns")
         for key, value in interval.tags:
             record.tags.add(key=key, value=value)
     return result
@@ -32,6 +34,7 @@ def tag_set_from_proto(message: pb.TagSet, *, validate: bool = True) -> TagSet:
                 record.start_ns,
                 record.end_ns,
                 tuple((tag.key, tag.value) for tag in record.tags),
+                record.key_ns if record.HasField("key_ns") else None,
             )
             for record in message.intervals
         ],

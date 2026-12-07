@@ -581,9 +581,9 @@ S = 1_000_000_000
 def _tag_set():
     return TagSet(
         intervals=[
-            TagInterval(0, 25, (("lateral", "follow_lane"), ("event", "cruising"))),
+            TagInterval(0, 25, (("lateral", "follow_lane"), ("event", "cruising")), key_ns=0),
             TagInterval(25, 45, (("lateral", "turn_left"),)),
-            TagInterval(30, 30, (("event", "stopped"),)),
+            TagInterval(30, 30, (("event", "stopped"),), key_ns=30),
             TagInterval(45, 90, (("lateral", "follow_lane"),)),
         ],
     )
@@ -610,12 +610,14 @@ def test_both_sdks_project_the_same_scene_tags(cpp_exchange, rich_scene, tmp_pat
     assert T4Scene.from_proto(projected).scene_metadata.tags.scene_tags(rich_scene) == expected
 
 
-@pytest.mark.parametrize("case", ["order", "colon", "space", "twice"])
+@pytest.mark.parametrize("case", ["order", "key-at-end", "colon", "space", "twice"])
 def test_both_decoders_reject_invalid_tag_sets(cpp_exchange, tmp_path, case):
     wire = _tag_set().to_proto()
     interval = wire.intervals[0]
     if case == "order":
         interval.end_ns = -1
+    elif case == "key-at-end":
+        interval.key_ns = interval.end_ns
     elif case == "colon":
         interval.tags[0].key = "lat:eral"
     elif case == "space":

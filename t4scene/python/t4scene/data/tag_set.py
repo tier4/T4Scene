@@ -43,17 +43,22 @@ def _validate_pairs(tags):
 @dataclass(slots=True)
 class TagInterval:
     """Labels of ``[start_ns, end_ns)`` on the recording clock; ``end_ns == start_ns`` is
-    one instant. ``tags`` are ``(key, value)`` pairs; the values' vocabulary is the source's."""
+    one instant. Optional ``key_ns`` marks a representative instant in that range."""
 
     start_ns: int
     end_ns: int
     tags: Sequence[tuple[str, str]]
+    key_ns: int | None = None
 
     def validate(self) -> None:
         start = as_int64(self.start_ns, "tag interval start_ns")
         end = as_int64(self.end_ns, "tag interval end_ns")
         if end < start:
             raise ValueError("tag interval end_ns must not precede start_ns")
+        if self.key_ns is not None and not self.contains(
+            as_int64(self.key_ns, "tag interval key_ns")
+        ):
+            raise ValueError("tag interval key_ns must fall within the interval")
         if not self.tags:
             raise ValueError("a tag interval needs at least one tag")
         _validate_pairs(self.tags)

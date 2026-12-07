@@ -533,6 +533,9 @@ inline void TagSet::validate() const {
     scene_detail::require(interval.end_ns >= interval.start_ns &&
                               !interval.tags.empty(),
                           "invalid tag interval");
+    scene_detail::require(!interval.key_ns ||
+                              interval.contains(*interval.key_ns),
+                          "tag interval key_ns must fall within the interval");
     check(interval.tags);
   }
 }

@@ -20,6 +20,8 @@ inline wire::TagSet to_proto(const ::t4scene::TagSet &tags) {
     auto *record = out.add_intervals();
     record->set_start_ns(interval.start_ns);
     record->set_end_ns(interval.end_ns);
+    if (interval.key_ns)
+      record->set_key_ns(*interval.key_ns);
     for (const auto &tag : interval.tags) {
       auto *item = record->add_tags();
       item->set_key(tag.first);
@@ -37,6 +39,8 @@ inline ::t4scene::TagSet from_proto(const wire::TagSet &in) {
     ::t4scene::TagInterval interval;
     interval.start_ns = record.start_ns();
     interval.end_ns = record.end_ns();
+    if (record.has_key_ns())
+      interval.key_ns = record.key_ns();
     for (const auto &tag : record.tags())
       interval.tags.emplace_back(tag.key(), tag.value());
     out.intervals.push_back(std::move(interval));

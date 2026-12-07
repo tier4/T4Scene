@@ -308,7 +308,10 @@ and by which metrics, belongs to the evaluating tool.
 `SceneMetadata.tags` holds structured key/value pairs. Entries in `sample` apply
 to the whole sample. Each entry in `intervals` carries its own pairs and
 recording-clock range `[start_ns, end_ns)`. Equal endpoints represent one
-instant. The SDK's `scene_tags` query returns whole-sample labels plus the
+instant. An optional `key_ns` marks a representative time within the range.
+For a lane change from 10 s to 15 s, the producer can mark the lane crossing
+at 13 s. For an instant, a supplied `key_ns` must equal both endpoints.
+The SDK's `scene_tags` query uses the endpoints and returns whole-sample labels plus the
 intervals overlapping the requested window or containing its anchor.
 
 Keys and values are free-form strings. `SceneMetadata.tag_taxonomy.version`

@@ -44,6 +44,7 @@ enum class TagScope { Window, Anchor };
 struct TagInterval {
   int64_t start_ns{}, end_ns{};
   std::vector<Tag> tags{};
+  std::optional<int64_t> key_ns{};
   bool contains(int64_t time) const {
     return start_ns == end_ns ? time == start_ns
                               : start_ns <= time && time < end_ns;
