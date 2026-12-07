@@ -4,6 +4,7 @@
 #include <cstring>
 #include <t4_scene/protobuf/arrays.hpp>
 #include <t4_scene/protobuf/model_data.hpp>
+#include <t4_scene/protobuf/t4_scene.pb.h>
 #include <t4_scene/scene.hpp>
 #include <type_traits>
 
