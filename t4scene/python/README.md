@@ -171,8 +171,9 @@ each Scene. See [working with maps](maps.md#exchange-a-map-once).
 ## Assign a Scene ID
 
 Use `generate_scene_id` when publishing a new Scene. For a window built from a
-versioned recording, include the source revision, bounds, anchor and a revision
-covering the generator and its settings. Include any other input that can change
+versioned recording, include the source revision, bounds, anchor, generator
+version and settings. A bug fix that can change the Scene needs a new generator
+version even when run with the same settings. Include any other input that can change
 the published content, such as a separately versioned annotation set.
 
 ```python
@@ -183,7 +184,8 @@ identity = {
     "start_ns": "1000000000",
     "end_ns": "6000000000",
     "anchor_ns": "4000000000",
-    "recipe_revision": "tracked-objects@2",
+    "generator_version": "window-builder@1.4.1",
+    "settings_revision": "tracked-objects@2",
 }
 metadata = SceneMetadata(scene_id=generate_scene_id(identity))
 ```

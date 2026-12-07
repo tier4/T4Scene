@@ -6,7 +6,10 @@
 #include <string>
 
 namespace t4scene {
-// The caller supplies UTF-8 names and values that uniquely determine the input.
+// Supply the generator version (for example, its Git commit) alongside the
+// source revision, window and relevant settings as UTF-8 strings. Producers
+// must change the supplied version whenever a code change can alter the Scene,
+// even when the source and settings are identical.
 inline std::string
 generate_scene_id(const std::map<std::string, std::string> &identity) {
   if (identity.empty() || identity.count("scene_id"))

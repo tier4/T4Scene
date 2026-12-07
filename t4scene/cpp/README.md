@@ -120,7 +120,7 @@ Pass the same named UTF-8 strings as the [Python producer example](../python/REA
 scene.scene_metadata.scene_id = t4scene::generate_scene_id({
     {"recording_revision", "drive-42@3"}, {"start_ns", "1000000000"},
     {"end_ns", "6000000000"}, {"anchor_ns", "4000000000"},
-    {"recipe_revision", "tracked-objects@2"},
+    {"generator_version", "window-builder@1.4.1"}, {"settings_revision", "tracked-objects@2"},
 });
 ```
 
