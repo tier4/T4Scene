@@ -5,27 +5,56 @@ from dataclasses import dataclass
 import numpy as np
 
 from .array_ops import Array, validate_snapshot, contains_tensor, to_numpy
-from .objects import Objects
+from .objects import BoxObjects, CylinderObjects, Objects, PolygonObjects
+from typing import Generic, TypeVar
+
+
+Geometry = TypeVar("Geometry", BoxObjects, CylinderObjects, PolygonObjects)
 
 
 @dataclass(slots=True)
-class PerceptionOutput:
-    objects: Objects
+class Detections(Generic[Geometry]):
+    objects: Geometry
     label_probabilities: Array | None = None
     existence_probabilities: Array | None = None
 
-    @validate_snapshot
-    def validate(self):
-        self.objects.validate()
+    def validate_scores(self):
         for column in (self.label_probabilities, self.existence_probabilities):
             if column is None:
                 continue
             values = np.ma.asarray(column)
             if values.shape != (len(self.objects),) or values.dtype.kind != "f":
-                raise ValueError("perception probabilities require one float per object")
+                raise ValueError(
+                    "perception probabilities require one float per object in the group"
+                )
             known = values.compressed()
             if not ((known >= 0) & (known <= 1)).all():
                 raise ValueError("perception probabilities must be in [0, 1]")
+
+
+@dataclass(slots=True)
+class PerceptionOutput:
+    timestamp_ns: int | None = None
+    boxes: Detections[BoxObjects] | None = None
+    cylinders: Detections[CylinderObjects] | None = None
+    polygons: Detections[PolygonObjects] | None = None
+
+    def as_objects(self) -> Objects:
+        return Objects(
+            boxes=self.boxes.objects if self.boxes else None,
+            cylinders=self.cylinders.objects if self.cylinders else None,
+            polygons=self.polygons.objects if self.polygons else None,
+            timestamp_ns=self.timestamp_ns,
+        )
+
+    @validate_snapshot
+    def validate(self):
+        geometry = self.as_objects()
+        geometry.validate()
+        geometry.validate_labels()
+        for group in (self.boxes, self.cylinders, self.polygons):
+            if group is not None:
+                group.validate_scores()
 
     def to_proto(self, *, validate=True):
         from t4scene.protobuf import output_pb2
@@ -42,8 +71,6 @@ class PerceptionOutput:
     def from_proto(cls, message, *, validate=True):
         from t4scene.protobuf.blocks import read_block
 
-        if not message.HasField("objects"):
-            raise ValueError("perception output requires an objects batch")
         value = read_block(message, cls)
         if validate:
             value.validate()

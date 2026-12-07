@@ -2,7 +2,7 @@ find_package(Protobuf REQUIRED)
 
 set(t4scene_schema_dir "${CMAKE_CURRENT_SOURCE_DIR}/../proto")
 set(t4scene_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/t4_scene/protobuf")
-set(t4scene_schemas common objects output t4_scene)
+set(t4scene_schemas common objects output tags t4_scene)
 set(schema_files)
 set(generated_sources)
 set(generated_headers)

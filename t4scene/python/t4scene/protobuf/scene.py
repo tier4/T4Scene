@@ -6,13 +6,9 @@ from dataclasses import fields
 from operator import index
 
 import numpy as np
-from google.protobuf.unknown_fields import UnknownFieldSet
 
-from t4scene.data.tag_set import TagTaxonomy, legacy_tags
-from .tag_sets import read_tags, write_tags
-from t4scene.data.output import SceneOutput, SceneOutputs
 from t4scene.data.ego import EgoSequence
-from t4scene.data.objects import ObjectSequence, LabelTaxonomy
+from t4scene.data.objects import ObjectSequence
 from t4scene.data.scene import ModelData, SceneMetadata, T4Scene
 
 from ._generated import t4_scene_pb2 as pb
@@ -52,7 +48,6 @@ def to_proto(
         "current_index",
         "ego",
         "object_annotations",
-        "outputs",
         "map",
         "routes",
         "traffic_lights",
@@ -65,20 +60,12 @@ def to_proto(
     result = pb.T4Scene(current_index=scene.current_index)
     metadata = result.scene_metadata
     metadata.scene_id = scene.scene_metadata.scene_id
-    metadata.attributes.update(scene.scene_metadata.attributes)
     if scene.scene_metadata.object_annotation_source is not None:
         metadata.object_annotation_source = pb.SceneMetadata.ObjectAnnotationSource.Value(
             scene.scene_metadata.object_annotation_source.upper()
         )
-    taxonomy = scene.scene_metadata.label_taxonomy
-    if taxonomy is not None:
-        metadata.label_taxonomy.version = taxonomy.version
-        metadata.label_taxonomy.mapping.update(taxonomy.mapping)
-    if scene.scene_metadata.tag_taxonomy is not None:
-        write_block(scene.scene_metadata.tag_taxonomy, metadata.tag_taxonomy)
-    write_tags(scene.scene_metadata.tags, metadata.tags)
-    if scene.outputs is not None:
-        result.outputs.CopyFrom(scene.outputs.to_proto(validate=False))
+    if scene.scene_metadata.label_taxonomy_version is not None:
+        metadata.label_taxonomy_version = scene.scene_metadata.label_taxonomy_version
     if scene.scene_metadata.recording_id is not None:
         metadata.recording_id = scene.scene_metadata.recording_id
     if scene.scene_metadata.vehicle_id is not None:
@@ -171,20 +158,6 @@ def _check_window_offsets(scene, start, stop):
             )
 
 
-def _read_metadata_tags(metadata):
-    # Released v0.1.0 used field 3 for repeated UTF-8 strings.
-    legacy = tuple(
-        field.data.decode("utf-8")
-        for field in UnknownFieldSet(metadata)
-        if field.field_number == 3 and field.wire_type == 2
-    )
-    if metadata.tags:
-        if legacy:
-            raise ValueError("mixed legacy and structured tags")
-        return read_tags(metadata.tags)
-    return legacy_tags(legacy)
-
-
 def from_proto(
     message: pb.T4Scene,
     *,
@@ -227,7 +200,6 @@ def from_proto(
             "current_index",
             "ego",
             "object_annotations",
-            "outputs",
             "map",
             "routes",
             "traffic_lights",
@@ -247,26 +219,13 @@ def from_proto(
         scene_metadata=SceneMetadata(
             scene_id=metadata.scene_id,
             recording_id=metadata.recording_id if metadata.HasField("recording_id") else None,
-            tags=_read_metadata_tags(metadata),
-            attributes=dict(metadata.attributes),
             object_annotation_source=pb.SceneMetadata.ObjectAnnotationSource.Name(
                 metadata.object_annotation_source
             ).lower()
             if metadata.object_annotation_source
             else None,
-            label_taxonomy=LabelTaxonomy(
-                metadata.label_taxonomy.version,
-                dict(metadata.label_taxonomy.mapping),
-            )
-            if metadata.HasField("label_taxonomy")
-            else None,
-            tag_taxonomy=TagTaxonomy(
-                metadata.tag_taxonomy.version,
-                metadata.tag_taxonomy.description
-                if metadata.tag_taxonomy.HasField("description")
-                else None,
-            )
-            if metadata.HasField("tag_taxonomy")
+            label_taxonomy_version=metadata.label_taxonomy_version
+            if metadata.HasField("label_taxonomy_version")
             else None,
             vehicle_id=metadata.vehicle_id if metadata.HasField("vehicle_id") else None,
         ),
@@ -287,32 +246,6 @@ def from_proto(
         scene = scene.slice_time(start, stop, slice_model_data=slice_model_data)
         for name, values in read_sensors(message, start, stop).items():
             setattr(scene, name, values)
-    if message.HasField("outputs"):
-        if window:
-            stamps = set(map(int, scene.timestamps_ns))
-            snapshots = message.outputs.outputs
-            if validate:
-                grid = set(map(int, columns["timestamps_ns"]))
-                seen = set()
-                for row in snapshots:
-                    if (
-                        not row.HasField("timestamp_ns")
-                        or row.scene_id != metadata.scene_id
-                        or row.timestamp_ns not in grid
-                    ):
-                        raise ValueError("output must match the Scene ID and a frame timestamp")
-                    if row.timestamp_ns in seen:
-                        raise ValueError("one output per Scene anchor is allowed")
-                    seen.add(row.timestamp_ns)
-            scene.outputs = SceneOutputs(
-                [
-                    SceneOutput.from_proto(row, validate=False)
-                    for row in snapshots
-                    if row.timestamp_ns in stamps
-                ]
-            )
-        else:
-            scene.outputs = SceneOutputs.from_proto(message.outputs, validate=False)
     if validate:
         scene.validate()
     return scene

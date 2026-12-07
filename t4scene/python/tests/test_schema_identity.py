@@ -6,6 +6,7 @@ from t4scene.protobuf import (
     common_pb2,
     objects_pb2,
     output_pb2,
+    tags_pb2,
     t4_scene_pb2,
 )
 
@@ -32,6 +33,7 @@ def test_message_fields_are_numbered_in_declaration_order():
         common_pb2,
         objects_pb2,
         output_pb2,
+        tags_pb2,
         t4_scene_pb2,
     ):
         schema = FileDescriptorProto()

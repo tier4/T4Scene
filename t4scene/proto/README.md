@@ -7,7 +7,8 @@ coordinates, timestamps, and missing values. All messages share the package
 [objects.proto](objects.proto) defines grouped object geometry and the reference object
 sequence carried by a Scene.
 [output.proto](output.proto) defines perception observations, planning decisions, and
-the `SceneOutput` message that carries them together or independently.
+the `T4SceneOutputs` batch for one Scene. [tags.proto](tags.proto) defines
+`T4SceneTags`, a separate collection of whole-Scene, instant and interval tags.
 
 The fully qualified Scene message name is `t4scene.protobuf.T4Scene`.
 
@@ -20,7 +21,7 @@ python -m pip install .
 ```
 
 Import the generated message modules with `from t4scene.protobuf import t4_scene_pb2`
-for the Scene, `output_pb2` for perception and planning outputs and `common_pb2` for the shared messages,
+for the Scene, `tags_pb2` for grouped tag events, `output_pb2` for perception and planning outputs and `common_pb2` for the shared messages,
 for example `common_pb2.NumericArray`.
 Use serialized bytes when passing a snapshot between worker processes.
 
@@ -103,32 +104,18 @@ v0.1.0. Generated bindings now expose `object_annotations`, with ProtoJSON
 name `objectAnnotations`. In Python use `scene.object_annotations` for the full
 sequence and `scene.frame_at(i).annotations` for the objects at one frame.
 
-Each `SceneOutput.perception_output` holds one observation selected for its snapshot. An absent field means no observation. A present output with an empty objects
-batch means the detector observed zero objects. The observation timestamp is
-`objects.timestamp_ns` on the recording clock, and all positions are in Scene
-axes. The optional label and existence probability columns each have one float64
-per object in box, cylinder, then polygon order. Mask unknown values. Known
-probabilities range from zero to one.
+A present `PerceptionOutput` represents an observation, including an observed
+empty batch. An absent perception block means no observation. Its optional
+`timestamp_ns` is the original measurement time. Each geometry group carries
+its object rows and optional float64 label and existence probabilities, aligned
+one-to-one with those rows. Known probabilities are finite and in [0,1].
+A mask denotes an unknown probability.
 
-All object labels in a Scene, including perception and camera annotations, use
-one vocabulary from `scene_metadata.label_taxonomy`. The default is
-[`t4scene/perception-labels@1`](../taxonomy/perception-labels-v1.yaml), with
-the IDs used in v0.1.0. The `version` field identifies an externally managed
-vocabulary. An empty mapping uses the vocabulary by reference. A producer can embed the complete ID-to-name mapping once for a
-private vocabulary. Remap detector classes before combining them with reference
-labels from a different vocabulary. In particular, two IDs with the same numeric
-value in separate source vocabularies can mean different things. A standalone
-perception message uses the vocabulary of its accompanying Scene metadata.
-
-```python
-from t4scene import SceneMetadata
-from t4scene.data.objects import LabelTaxonomy
-
-metadata = SceneMetadata(
-    "clip-01", label_taxonomy=LabelTaxonomy("warehouse/objects@2", {1: "forklift", 2: "cart"})
-)
-assert metadata.label_taxonomy.name_for(2) == "cart"
-```
+All object labels use the public vocabulary referenced by
+`SceneMetadata.label_taxonomy_version`. Omission selects
+[`t4scene/perception-labels@1`](../taxonomy/perception-labels-v1.yaml).
+Producers map their source classes to this vocabulary. Consumers validate the
+version before interpreting an ID.
 
 ## Canonical ego motion
 
@@ -268,26 +255,11 @@ ownership while providing equivalent lookup.
 
 ## Ego plans
 
-The optional `T4Scene.outputs` holds a `SceneOutputs` batch. The same batch
-can be serialized independently. Each attached snapshot has the owning Scene ID
-and one timestamp from its grid. Use the corresponding Scene for
-the coordinate frame and label taxonomy when reading standalone output.
-
-`SceneMetadata.attributes` describes the Scene, for example
-`dataset.collection = "tokyo-night"`. `SceneOutput.attributes` describes one
-output snapshot, for example `evaluation.run_id = "007"`. Each is an independent
-string-to-string map, empty by default. Attaching or detaching the snapshot
-preserves its entries. Consumers can ignore unfamiliar keys. Fields such as
-`label_taxonomy` supply the shared information needed to interpret the data.
-
-Each snapshot can carry one perception observation, one planning decision, or
-both. The observation keeps its own measurement time. The plan can supply its
-own trajectory time origin. Slicing the Scene retains all snapshots whose grid timestamps fall within the slice.
-`SceneOutputs.outputs` collects these records for batch exchange. Each pair
-`(scene_id, timestamp_ns)` must be unique within the collection. The Scene ID
-is scoped to its data source. Keep results from recordings that reuse a key in
-separate collections. The anchor timestamp has explicit presence because zero
-is a valid decision time.
+A separate `T4SceneOutputs` stores one run against one immutable Scene ID.
+Each snapshot has a unique grid timestamp and can carry perception, planning,
+or both. The batch stores the Scene ID once. A consumer uses the linked Scene
+for axes and the label vocabulary. Persisting changed inputs under a new Scene
+ID keeps previously exported results associated with their original input.
 
 `poses` is float64 `[K,N,3]`: `K` candidates of `N` poses, each `x`, `y` in
 metres and `yaw` in radians. The axes are the vehicle axes at the
@@ -320,25 +292,13 @@ and by which metrics, belongs to the evaluating tool.
 
 ## Tag sets
 
-`SceneMetadata.tags` (field 5) holds structured key/value pairs. Field 3 is
-reserved. Both SDKs migrate its v0.1.0 binary strings into whole-sample tags
-when reading an old Scene. Each entry uses the recording clock:
+`T4SceneTags` stores annotation events for one Scene ID. One optional
+`tag_taxonomy` gives the vocabulary version and a free-text description for
+the entire file. Each `TagGroup` holds one or more key/value pairs from one
+event. Separate groups can share identical time bounds. Omit timing for a
+whole-Scene event, use `at_ns` for an instant, or use a half-open interval
+`[start_ns, end_ns)` with an optional representative `key_ns` inside it.
 
-| Tag timing | Applies to |
-| --- | --- |
-| Omitted | The entire Scene |
-| `at_ns` | One exact instant, including zero |
-| `interval` | The half-open range `[start_ns, end_ns)`, with `end_ns > start_ns` |
-
-An interval may declare a representative `key_ns` within its bounds. For a lane
-change from 10 s to 15 s this can mark a lane crossing at 13 s. A label for just
-the crossing can use `at_ns` directly. The `scene_tags` query returns distinct
-key/value labels that apply at the anchor or anywhere in the window, including
-instants between grid rows. A standalone `TagSet` carries the same list of tags.
-
-Keys and values are free-form strings. `SceneMetadata.tag_taxonomy.version`
-identifies a vocabulary such as `team/driving-events@2`. Its optional
-`description` can explain the keys and their values directly, for example,
-“maneuver=lane_change means that the ego vehicle crossed into an adjacent lane.”
-Omit the entire tag taxonomy for free-form tags. When present, it requires a nonempty version.
-Vehicle and recording identities are available on the enclosing Scene metadata.
+To migrate v0.1 binary tags, read `T4SceneTags.from_legacy_scene(wire_scene)`
+or C++ `protobuf::tags_from_legacy_scene(wire_scene)` from the original bytes.
+Write the resulting tags and the decoded Scene independently.

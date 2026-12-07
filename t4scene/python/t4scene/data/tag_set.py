@@ -11,7 +11,7 @@ from .tags import normalize_tags
 from .timestamps import as_int64
 
 if TYPE_CHECKING:
-    from t4scene.protobuf import t4_scene_pb2
+    from t4scene.protobuf import tags_pb2
 
     from .scene import T4Scene
 
@@ -50,13 +50,26 @@ class TagInterval:
 class Tag:
     key: str
     value: str
-    at_ns: int | None = None
-    interval: TagInterval | None = None
 
     def validate(self):
         if ":" in _label(self.key, "tag key"):
             raise ValueError("a tag key must not contain ':'")
         _label(self.value, "tag value")
+
+
+@dataclass(frozen=True, slots=True)
+class TagGroup:
+    values: tuple[Tag, ...]
+    at_ns: int | None = None
+    interval: TagInterval | None = None
+
+    def validate(self):
+        if not self.values:
+            raise ValueError("tag group requires key/value pairs")
+        for value in self.values:
+            value.validate()
+        if len(set(self.values)) != len(self.values):
+            raise ValueError("duplicate tag in group")
         if self.at_ns is not None:
             as_int64(self.at_ns, "tag at_ns")
             if self.interval is not None:
@@ -73,18 +86,12 @@ class Tag:
 
 
 def validate_tags(tags):
-    seen = set()
-    for tag in tags:
-        if not isinstance(tag, Tag):
-            raise ValueError("tags must contain Tag records")
-        tag.validate()
-        if tag in seen:
-            raise ValueError("tag listed twice with the same timing")
-        seen.add(tag)
+    for group in tags:
+        group.validate()
 
 
 def legacy_tags(strings):
-    return [Tag(*label.split(":", 1)) for label in normalize_tags(strings)]
+    return [TagGroup((Tag(*label.split(":", 1)),)) for label in normalize_tags(strings)]
 
 
 def scene_tags(tags, scene: T4Scene, *, scope: Scope = "window") -> tuple[str, ...]:
@@ -96,7 +103,14 @@ def scene_tags(tags, scene: T4Scene, *, scope: Scope = "window") -> tuple[str, .
         first = last = int(times[scene.current_index])
     else:
         raise ValueError("scope must be 'window' or 'anchor'")
-    return normalize_tags([f"{tag.key}:{tag.value}" for tag in tags if tag.meets(first, last)])
+    return normalize_tags(
+        [
+            f"{tag.key}:{tag.value}"
+            for group in tags
+            if group.meets(first, last)
+            for tag in group.values
+        ]
+    )
 
 
 @dataclass(slots=True)
@@ -111,24 +125,45 @@ class TagTaxonomy:
 
 
 @dataclass(slots=True)
-class TagSet:
+class T4SceneTags:
     """A collection for exchanging tags independently of Scene metadata."""
 
-    tags: list[Tag] = field(default_factory=list)
+    scene_id: str
+    tags: list[TagGroup] = field(default_factory=list)
+
+    tag_taxonomy: TagTaxonomy | None = None
 
     def validate(self):
+        if not isinstance(self.scene_id, str) or not self.scene_id:
+            raise ValueError("tag scene_id must be a nonempty string")
+        if self.tag_taxonomy is not None:
+            self.tag_taxonomy.validate()
         validate_tags(self.tags)
 
     def scene_tags(self, scene: T4Scene, *, scope: Scope = "window") -> tuple[str, ...]:
+        if self.scene_id != scene.scene_metadata.scene_id:
+            raise ValueError("tags must match the Scene ID")
         return scene_tags(self.tags, scene, scope=scope)
 
-    def to_proto(self, *, validate: bool = True) -> t4_scene_pb2.TagSet:
+    def to_proto(self, *, validate: bool = True) -> tags_pb2.T4SceneTags:
         from t4scene.protobuf.tag_sets import tag_set_to_proto
 
         return tag_set_to_proto(self, validate=validate)
 
     @classmethod
-    def from_proto(cls, message: t4_scene_pb2.TagSet, *, validate: bool = True) -> TagSet:
+    def from_proto(cls, message: tags_pb2.T4SceneTags, *, validate: bool = True) -> T4SceneTags:
         from t4scene.protobuf.tag_sets import tag_set_from_proto
 
         return tag_set_from_proto(message, validate=validate)
+
+    @classmethod
+    def from_legacy_scene(cls, scene):
+        """Extract the released string tags before re-encoding a v0.1 Scene."""
+        from google.protobuf.unknown_fields import UnknownFieldSet
+
+        labels = [
+            f.data.decode("utf-8")
+            for f in UnknownFieldSet(scene.scene_metadata)
+            if f.field_number == 3 and f.wire_type == 2
+        ]
+        return cls(scene.scene_metadata.scene_id, legacy_tags(labels))

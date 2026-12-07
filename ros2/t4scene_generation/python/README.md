@@ -64,9 +64,8 @@ aligned with `observation_timestamps_ns("odometry")`. Use these positions to
 screen bags by traveled distance without generating training windows.
 
 The window and range build methods accept a scene ID string or
-`t4scene.SceneMetadata`. Use the latter to store a recording ID and tags,
-for example `SceneMetadata("sample-42", recording_id="drive-01",
-tags=("weather:rain",))` after importing `SceneMetadata` from `t4scene`.
+`t4scene.SceneMetadata`. Use the latter to store a recording ID,
+for example `SceneMetadata("sample-42", recording_id="drive-01")` after importing `SceneMetadata` from `t4scene`.
 
 ## Generate a whole recording or a range
 
@@ -149,11 +148,19 @@ If you only need to convert an observation while keeping your own history,
 `builder.convert(tracked_objects_msg)` returns a one-row Scene at the message's
 measurement time and leaves the buffer untouched.
 
-The generator writes tracked objects to per-frame object annotations by default, with source `ONLINE`.
-Set `resampling.annotations.options.destination: scene_output` to keep confidence values in
-`scene.outputs`. A window contains one snapshot for the current frame. A range contains one
-snapshot per grid timestamp. Use `convert_perception_output()` for a standalone observation.
-It returns one timestamped `Objects` batch. For sensor-frame input, supply
+The Scene-only builders and their `_with_outputs` counterparts both write
+per-frame tracked-object annotations with source `ONLINE` by default. Set
+`include_object_annotations` to false to omit them. The paired builder returns
+the same Scene and a separate `T4SceneOutputs` for the current window frame or
+every range timestamp. Both results come from the same observation selection.
+
+```python
+scene = builder.build_range("drive-01")
+scene, outputs = builder.build_range_with_outputs("drive-01", include_object_annotations=False)
+payload = outputs.to_proto().SerializeToString()
+```
+
+`convert_tracked_objects()` returns one timestamped `Objects` batch. For sensor-frame input, supply
 the 4×4 rigid transform from the message frame to the Scene frame at the
 message stamp. For input already in the Scene frame, omit the transform.
 

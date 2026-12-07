@@ -168,37 +168,16 @@ Serialization takes a CPU snapshot of tensor data. If your Scene has loaded
 map geometry, export the map once and use the resource store when encoding
 each Scene. See [working with maps](maps.md#exchange-a-map-once).
 
-## Exchange perception and planning results
-
-Attach either output to a Scene, or serialize the same record independently:
-
-```python
-from t4scene import PlanningOutput, SceneOutput, SceneOutputs
-import numpy as np
-
-poses = np.zeros((1, 3, 3))
-plan = PlanningOutput(interval_ns=100_000_000, poses=poses)
-scene.scene_metadata.attributes["dataset.collection"] = "tokyo-night"
-snapshot = SceneOutput.for_scene(
-    scene, planning_output=plan, attributes={"evaluation.run_id": "007"}
-)
-scene.outputs = SceneOutputs([snapshot])
-payload = scene.outputs.to_proto().SerializeToString()
-```
-
-`scene.frame_at(i).perception_output` holds the observation selected for that frame and can
-coexist with the reference objects in `scene.object_annotations`.
-
 ## Return a plan for a Scene
 
 Use `SceneOutput.for_scene` to associate one result with the input. Use a
-`SceneOutputs` collection to exchange several decisions from one source of Scenes.
+`T4SceneOutputs` collection to exchange several decisions from one run on the same Scene.
 
 ```python
 from pathlib import Path
 
 import numpy as np
-from t4scene import PlanningOutput, SceneOutput, SceneOutputs
+from t4scene import PlanningOutput, SceneOutput, T4SceneOutputs
 from t4scene.protobuf import output_pb2
 
 poses = np.zeros((2, 3, 3))
@@ -206,29 +185,34 @@ poses[..., 0] = [2.5, 5.0, 7.5]
 plan = PlanningOutput(interval_ns=500_000_000, poses=poses, scores=np.array([0.8, 0.2]))
 output = SceneOutput.for_scene(scene, planning_output=plan)
 print(plan.timestamps_ns(output.timestamp_ns))
-Path("outputs.pb").write_bytes(SceneOutputs([output]).to_proto().SerializeToString())
-batch = SceneOutputs.from_proto(output_pb2.SceneOutputs.FromString(Path("outputs.pb").read_bytes()))
-assert batch.find(scene).is_for(scene)
+Path("outputs.pb").write_bytes(
+    T4SceneOutputs(scene.scene_metadata.scene_id, [output]).to_proto().SerializeToString()
+)
+batch = T4SceneOutputs.from_proto(
+    output_pb2.T4SceneOutputs.FromString(Path("outputs.pb").read_bytes())
+)
+assert batch.find(scene).timestamp_ns == output.timestamp_ns
 ```
 
-The collection uses `(scene_id, timestamp_ns)` as its key. Keep separate collections for
-sources that can reuse a key. Tensor encoding takes a detached CPU snapshot.
-See the [wire contract](../proto/README.md#ego-plans) and [plan examples](tests/test_ego_plan.py).
+The batch stores the Scene ID once. Each snapshot has one grid timestamp.
+Tensor encoding takes a detached CPU snapshot.
+See the [wire contract](../proto/README.md#ego-plans).
 
 ## Label a Scene
 
-Store labels in `scene.scene_metadata.tags`. The same key and value can apply to
-the entire Scene, a recording-clock instant, or a half-open interval.
+Use a separate tag message with the same Scene ID. Each group represents one
+event and keeps its key/value pairs together.
 
 ```python
-from t4scene.data.tag_set import Tag, TagInterval, scene_tags
+from t4scene import T4SceneTags
+from t4scene.data.tag_set import Tag, TagGroup, TagInterval
 
-scene.scene_metadata.tags = [
-    Tag("road_type", "urban"),
-    Tag("event", "lane_crossing", at_ns=12_000_000_000),
-    Tag("maneuver", "lane_change", interval=TagInterval(10_000_000_000, 15_000_000_000)),
-]
-active = scene_tags(scene.scene_metadata.tags, scene, scope="anchor")
+event = TagGroup(
+    (Tag("maneuver", "lane_change"), Tag("traffic", "merging")),
+    interval=TagInterval(10_000_000_000, 15_000_000_000),
+)
+tags = T4SceneTags(scene.scene_metadata.scene_id, [event])
+active = tags.scene_tags(scene, scope="anchor")
 ```
 
 ## Choose an operation

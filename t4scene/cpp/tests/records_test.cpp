@@ -437,8 +437,7 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
                          {1, 0, 0, 2, 0, 0, 1, 0.5, 0.1, 2, 1, 0.2}, {2, 2, 3}),
                      Array<double>::from_values({0.9, 0.1}, {2})};
   plan.validate();
-  check(plan.scene_id == "drive/0001" && plan.timestamp_ns == 1100,
-        "plan is keyed to the Scene anchor");
+  check(plan.timestamp_ns == 1100, "plan is keyed to the Scene anchor");
   const auto times = plan.planning_output->timestamps_ns(plan.timestamp_ns);
   check(times.shape() == std::vector<uint64_t>{2} && times.at(0) == 1200 &&
             times.at(1) == 1300,
@@ -448,15 +447,15 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
   check(
       off_grid.timestamps_ns(plan.timestamp_ns).at(0) == 100,
       "an explicit zero trajectory origin is independent of the Scene anchor");
-  check(plan.is_for(scene), "plan belongs to its Scene");
+  T4SceneOutputs plans{scene.scene_metadata.scene_id, {plan}};
+  check(plans.find(scene), "plan belongs to its Scene");
   auto moved = scene;
   moved.current_index = 2;
   auto other = scene;
   other.scene_metadata.scene_id = "drive/0002";
-  check(!plan.is_for(moved) && !plan.is_for(other),
+  check(!plans.find(moved) && !plans.find(other),
         "another anchor or Scene has no plan");
 
-  SceneOutputs plans{{plan}};
   plans.validate();
   check(plans.find(scene) == &plans.outputs[0] && plans.find(other) == nullptr,
         "plans are found by Scene anchor");
@@ -468,7 +467,7 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
     edit(changed);
     rejects<std::invalid_argument>([&] { changed.validate(); });
   };
-  invalid([](SceneOutput &p) { p.scene_id.clear(); });
+
   invalid([](SceneOutput &p) { p.planning_output->turn_indicator = 5; });
   plan.planning_output->turn_indicator = 2;
   plan.validate();
@@ -506,10 +505,11 @@ void object_probabilities_are_ranged_and_sliced_with_their_objects() {
   BoxObjects boxes;
   boxes.positions = Array<double>({3, 3});
   PerceptionOutput output;
-  output.objects.boxes = boxes;
-  output.label_probabilities = Array<double>::from_values({0.9, 0.4, 1.0}, {3});
+  output.boxes.emplace().objects = boxes;
+  output.boxes->label_probabilities =
+      Array<double>::from_values({0.9, 0.4, 1.0}, {3});
   output.validate();
-  output.label_probabilities->set(1, -0.1);
+  output.boxes->label_probabilities->set(1, -0.1);
   rejects<std::invalid_argument>([&] { output.validate(); });
 }
 
@@ -533,11 +533,13 @@ void tag_sets_project_their_intervals_onto_a_scene() {
   T4Scene scene;
   scene.timestamps_ns = Array<int64_t>::from_values({8, 9, 10, 11, 12}, {5});
   scene.current_index = 2;
-  TagSet tags{{"lateral", "follow_lane", TagInterval{0, 10}},
-              {"event", "cruising", TagInterval{0, 10}},
-              {"lateral", "turn_left", TagInterval{10, 18}},
-              {"event", "stopped", int64_t{11}},
-              {"lateral", "follow_lane", TagInterval{20, 30}}};
+  scene.scene_metadata.scene_id = "drive";
+  T4SceneTags tags{"drive",
+                   {{{{"lateral", "follow_lane"}, {"event", "cruising"}},
+                     TagInterval{0, 10}},
+                    {{{"lateral", "turn_left"}}, TagInterval{10, 18}},
+                    {{{"event", "stopped"}}, int64_t{11}},
+                    {{{"lateral", "follow_lane"}}, TagInterval{20, 30}}}};
   validate_tags(tags);
   const std::vector<std::string> window{"lateral:follow_lane", "event:cruising",
                                         "lateral:turn_left", "event:stopped"};
@@ -552,10 +554,13 @@ void tag_sets_project_their_intervals_onto_a_scene() {
     edit(changed);
     rejects<std::invalid_argument>([&] { validate_tags(changed); });
   };
-  invalid([](TagSet &t) { std::get<TagInterval>(t[0].timing).end_ns = 0; });
-  invalid([](TagSet &t) { t[0].key = "lat:eral"; });
-  invalid([](TagSet &t) { t[0].value = " turn"; });
-  invalid([](TagSet &t) { t.push_back(t[0]); });
+  invalid([](T4SceneTags &t) {
+    std::get<TagInterval>(t.tags[0].timing).end_ns = 0;
+  });
+  invalid([](T4SceneTags &t) { t.tags[0].values[0].key = "lat:eral"; });
+  invalid([](T4SceneTags &t) { t.tags[0].values[0].value = " turn"; });
+  invalid(
+      [](T4SceneTags &t) { t.tags[0].values.push_back(t.tags[0].values[0]); });
 }
 } // namespace
 

@@ -79,39 +79,41 @@ def test_monotonic_odometry_warns_after_pruning_the_buffer(capfd):
 
 def test_tracks_as_annotations_or_output_snapshots():
     for mode in ("window", "range"):
-        for destination in ("object_annotations", "scene_output"):
-            config = yaml.safe_load((CONFIGS / f"{mode}.yaml").read_text())
-            if mode == "window":
-                config["grid"].update(history_steps=1, future_steps=1)
-            config["resampling"]["annotations"]["options"] = {"destination": destination}
-            builder = SceneBuilder(config)
-            for i in range(3):
-                assert builder.ingest(odometry(i), i * STEP)
-            empty = TrackedObjects()
-            empty.header.frame_id = "map"
-            empty.header.stamp.nanosec = STEP
-            assert builder.ingest(empty, STEP)
-            scene = (
-                builder.build_window(STEP, "drive")
-                if mode == "window"
-                else builder.build_range("drive")
+        config = yaml.safe_load((CONFIGS / f"{mode}.yaml").read_text())
+        if mode == "window":
+            config["grid"].update(history_steps=1, future_steps=1)
+        builder = SceneBuilder(config)
+        for i in range(3):
+            assert builder.ingest(odometry(i), i * STEP)
+        empty = TrackedObjects()
+        empty.header.frame_id = "map"
+        empty.header.stamp.nanosec = STEP
+        assert builder.ingest(empty, STEP)
+        args = (STEP, "drive") if mode == "window" else ("drive",)
+        default_scene = getattr(builder, f"build_{mode}")(*args)
+        default_pair, _ = getattr(builder, f"build_{mode}_with_outputs")(*args)
+        assert default_pair.object_annotations is not None
+        assert default_pair.to_proto() == default_scene.to_proto()
+        for include in (True, False):
+            scene = getattr(builder, f"build_{mode}")(*args, include_object_annotations=include)
+            paired, outputs = getattr(builder, f"build_{mode}_with_outputs")(
+                *args, include_object_annotations=include
             )
-            assert scene.timestamps_ns.tolist() == [0, STEP, 2 * STEP]
-            if destination == "object_annotations":
-                assert scene.outputs is None
-                assert scene.scene_metadata.object_annotation_source == "online"
+            assert scene.to_proto() == paired.to_proto()
+            assert "outputs" not in scene.to_proto().DESCRIPTOR.fields_by_name
+            if include:
                 assert scene.object_annotations.available.tolist() == [False, True, True]
-                assert len(scene.frame_at(1).annotations) == 0
+                assert scene.scene_metadata.object_annotation_source == "online"
             else:
                 assert scene.object_annotations is None
-                rows = scene.outputs.outputs
-                assert [row.timestamp_ns for row in rows] == (
-                    [STEP] if mode == "window" else scene.timestamps_ns.tolist()
-                )
-                assert len(scene.frame_at(1).perception_output.objects) == 0
-                if mode == "range":
-                    assert rows[0].perception_output is None
-                    assert rows[2].perception_output.objects.timestamp_ns == STEP
+            assert outputs.scene_id == "drive"
+            assert [row.timestamp_ns for row in outputs.outputs] == (
+                [STEP] if mode == "window" else [0, STEP, 2 * STEP]
+            )
+            assert len(outputs.find(scene, 1).perception_output.as_objects()) == 0
+            if mode == "range":
+                assert outputs.outputs[0].perception_output is None
+                assert outputs.outputs[2].perception_output.timestamp_ns == STEP
 
 
 class InstalledGenerationTest(unittest.TestCase):
@@ -599,18 +601,16 @@ class InstalledGenerationTest(unittest.TestCase):
                 self.assertEqual(row.timestamps_ns.tolist(), [stamp.sec * 10**9 + stamp.nanosec])
             del writer
             scene = builder.build_range("sample")
-            config = yaml.safe_load((CONFIGS / "range.yaml").read_text())
-            config["resampling"]["annotations"]["options"] = {"destination": "scene_output"}
-            output_config = path.parent / "output.yaml"
-            output_config.write_text(yaml.safe_dump(config))
-            output_scene = SceneBuilder.open_bag(path, output_config).build_range("sample")
+            output_scene, outputs = SceneBuilder.open_bag(
+                path, CONFIGS / "range.yaml"
+            ).build_range_with_outputs("sample", include_object_annotations=False)
             self.assertIsNone(output_scene.object_annotations)
             self.assertEqual(
-                [row.timestamp_ns for row in output_scene.outputs.outputs],
+                [row.timestamp_ns for row in outputs.outputs],
                 scene.timestamps_ns.tolist(),
             )
-            for i, row in enumerate(output_scene.outputs.outputs):
-                observed = row.perception_output.objects
+            for i, row in enumerate(outputs.outputs):
+                observed = row.perception_output.as_objects()
                 annotated = scene.frame_at(i).annotations
                 self.assertEqual(observed.timestamp_ns, annotated.timestamp_ns)
                 self.assertEqual(len(observed), len(annotated))
@@ -618,7 +618,7 @@ class InstalledGenerationTest(unittest.TestCase):
                     np.testing.assert_array_equal(observed.boxes.labels, annotated.boxes.labels)
             replay = SceneBuilder.open_bag(path, CONFIGS / "range.yaml")
             self.assertEqual(scene.to_proto(), replay.build_range("sample").to_proto())
-        self.assertIsNone(scene.outputs)
+        self.assertFalse(hasattr(scene, "outputs"))
         self.assertEqual(scene.scene_metadata.object_annotation_source, "online")
         self.assertEqual(len(scene.frame_at(1).annotations), 0)
         empty = builder.build_range("sample", start_ns=STEP).current_frame.annotations
@@ -814,19 +814,11 @@ class InstalledGenerationTest(unittest.TestCase):
             builder.ingest(odometry(i), i * STEP)
         self.assertEqual(builder.window_anchors(2 * STEP), [0, STEP, 4 * STEP])
         from t4scene import SceneMetadata
-        from t4scene.data.tag_set import Tag, TagInterval
 
-        tags = [
-            Tag("weather", "rain"),
-            Tag("maneuver", "turn", interval=TagInterval(0, 2 * STEP, key_ns=STEP)),
-            Tag("event", "boundary", at_ns=0),
-        ]
         meta = SceneMetadata(
             "train",
             recording_id="bag-1",
-            tags=tags,
             object_annotation_source="auto_label",
-            attributes={"dataset.collection": "東京"},
         )
         scene = builder.build_window(STEP, meta)
         self.assertEqual(scene.scene_metadata, meta)
@@ -856,7 +848,7 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertTrue(builder.ingest(odometry(2), 2 * STEP))
         scene = builder.build_latest_window("valid")
         self.assertEqual(scene.current_frame.route.segments[0].preferred_lane_id, 42)
-        self.assertIsNone(scene.current_frame.perception_output)
+        self.assertIsNone(scene.current_frame.annotations)
 
     def test_route_with_legacy_lanes_and_an_area_segment(self):
         builder = SceneBuilder(CONFIGS / "online.yaml")
@@ -954,7 +946,6 @@ class InstalledGenerationTest(unittest.TestCase):
 
     def test_classification_uses_finite_scores_and_preserves_objects(self):
         config = yaml.safe_load((CONFIGS / "online.yaml").read_text())
-        config["resampling"]["annotations"]["options"] = {"destination": "scene_output"}
         builder = SceneBuilder(config)
         car = ObjectClassification.CAR
         pedestrian = ObjectClassification.PEDESTRIAN
@@ -978,14 +969,25 @@ class InstalledGenerationTest(unittest.TestCase):
         msg.header.frame_id = "map"
         self.assertTrue(builder.ingest(odometry(0), 0))
         self.assertTrue(builder.ingest(msg, 0))
-        for scene in (builder.convert(msg), builder.build_latest_window("categories")):
+        for scene, outputs in (
+            builder.convert_with_outputs(msg, "categories", include_object_annotations=False),
+            builder.build_latest_window_with_outputs(
+                "categories", include_object_annotations=False
+            ),
+        ):
             frame = scene.current_frame
             self.assertIsNone(scene.object_annotations)
-            self.assertEqual(len(scene.outputs.outputs), 1)
+            self.assertEqual(len(outputs.outputs), 1)
             self.assertIsNone(frame.annotations)
-            self.assertEqual(frame.perception_output.objects.boxes.labels.tolist(), [2, 7, 0, 2])
-            self.assertAlmostEqual(frame.perception_output.label_probabilities[0], 0.8)
-            self.assertTrue(np.ma.is_masked(frame.perception_output.label_probabilities[2]))
+            self.assertEqual(
+                outputs.find(scene).perception_output.boxes.objects.labels.tolist(), [2, 7, 0, 2]
+            )
+            self.assertAlmostEqual(
+                outputs.find(scene).perception_output.boxes.label_probabilities[0], 0.8
+            )
+            self.assertTrue(
+                np.ma.is_masked(outputs.find(scene).perception_output.boxes.label_probabilities[2])
+            )
 
     def test_nonfinite_motion_masks_only_the_affected_object_field(self):
         builder = SceneBuilder(CONFIGS / "online.yaml")

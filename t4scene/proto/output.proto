@@ -4,26 +4,41 @@ package t4scene.protobuf;
 import "common.proto";
 import "objects.proto";
 
-// Outputs for one input Scene, independently transferable or attached to it.
+// One run against one immutable Scene. Each grid timestamp may occur once.
+message T4SceneOutputs {
+  string scene_id = 1;
+  repeated SceneOutput outputs = 2;
+}
+
+// Results associated with one instant on the input Scene grid.
 message SceneOutput {
-  string scene_id = 1; // Input sample ID within its source.
-  optional int64 timestamp_ns = 2; // Required snapshot anchor: one of scene.timestamps_ns.
-  PerceptionOutput perception_output = 3; // Observation selected for this snapshot.
-  PlanningOutput planning_output = 4; // Plan selected for this snapshot.
-  map<string, string> attributes = 5; // Optional descriptive entries about this output snapshot.
+  optional int64 timestamp_ns = 1; // Required; zero is valid.
+  PerceptionOutput perception_output = 2;
+  PlanningOutput planning_output = 3;
 }
 
-// Results from one source of Scenes; each (scene_id, timestamp_ns) occurs once.
-message SceneOutputs {
-  repeated SceneOutput outputs = 1;
-}
-
-// One perception observation in the owning Scene axes. objects.timestamp_ns is
-// the observation time on the recording clock. An empty objects batch is observed.
+// One observed batch, including an empty observation. Geometry uses the owning Scene axes.
 message PerceptionOutput {
-  Objects objects = 1;
-  // Optional float64 [N], rows in box, cylinder, polygon order. Mask unknown
-  // probabilities. Each known probability is finite and lies in [0,1].
+  optional int64 timestamp_ns = 1; // Original measurement time.
+  BoxDetections boxes = 2;
+  CylinderDetections cylinders = 3;
+  PolygonDetections polygons = 4;
+}
+
+// Scores in each group are optional float64 [N], aligned with its object rows.
+// Mask unknown probabilities. Known values are finite and in [0,1].
+message BoxDetections {
+  BoxObjects objects = 1;
+  NumericArray label_probabilities = 2;
+  NumericArray existence_probabilities = 3;
+}
+message CylinderDetections {
+  CylinderObjects objects = 1;
+  NumericArray label_probabilities = 2;
+  NumericArray existence_probabilities = 3;
+}
+message PolygonDetections {
+  PolygonObjects objects = 1;
   NumericArray label_probabilities = 2;
   NumericArray existence_probabilities = 3;
 }

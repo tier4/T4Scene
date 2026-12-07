@@ -381,8 +381,9 @@ int64_t add_count(int64_t total, uint64_t count) {
 }
 
 template <class G>
-void pack_groups(const std::vector<const Objects *> &rows,
-                 ObjectSequence &batch, std::optional<G> Objects::*member,
+void pack_groups(const std::vector<const PerceptionOutput *> &rows,
+                 std::optional<G> &values,
+                 std::optional<Detections<G>> PerceptionOutput::*member,
                  std::optional<Array<int64_t>> &bounds) {
   std::vector<const G *> groups;
   groups.reserve(rows.size());
@@ -390,7 +391,7 @@ void pack_groups(const std::vector<const Objects *> &rows,
   for (size_t i = 0; i < rows.size(); ++i) {
     offsets[i + 1] = offsets[i];
     if (rows[i] && (rows[i]->*member)) {
-      const auto &group = (rows[i]->*member).value();
+      const auto &group = (rows[i]->*member)->objects;
       groups.push_back(&group);
       offsets[i + 1] = add_count(offsets[i], group.positions->shape()[0]);
     }
@@ -400,7 +401,7 @@ void pack_groups(const std::vector<const Objects *> &rows,
 
   const auto n = uint64_t(offsets.back());
   bounds = Array<int64_t>::from_values(std::move(offsets), {rows.size() + 1});
-  auto &out = (batch.values.*member).emplace();
+  auto &out = values.emplace();
   out.positions = pack_column(groups, &G::positions, {n, 3});
   out.headings = pack_column(groups, &G::headings, {n});
   out.velocities = pack_column(groups, &G::velocities, {n, 2});
@@ -438,22 +439,24 @@ template <class T> void detach(std::optional<Array<T>> &column) {
   if (column)
     column = column->clone();
 }
-template <class G> void detach_group(std::optional<G> &group) {
+template <class G> void detach_group(std::optional<Detections<G>> &group) {
   if (!group)
     return;
-  detach(group->positions);
-  detach(group->orientations);
-  detach(group->headings);
-  detach(group->labels);
-  detach(group->velocities);
-  detach(group->accelerations);
+  detach(group->label_probabilities);
+  detach(group->existence_probabilities);
+  detach(group->objects.positions);
+  detach(group->objects.orientations);
+  detach(group->objects.headings);
+  detach(group->objects.labels);
+  detach(group->objects.velocities);
+  detach(group->objects.accelerations);
   if constexpr (std::is_same_v<G, PolygonObjects>) {
-    detach(group->vertices);
-    detach(group->offsets);
-    detach(group->heights);
-    detach(group->footprint_available);
+    detach(group->objects.vertices);
+    detach(group->objects.offsets);
+    detach(group->objects.heights);
+    detach(group->objects.footprint_available);
   } else
-    detach(group->dimensions);
+    detach(group->objects.dimensions);
 }
 Array<double> probabilities(std::vector<double> values) {
   const auto count = values.size();
@@ -488,24 +491,24 @@ perception_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
                     const Eigen::Isometry3d *frame) {
   check_observation(msg);
   PerceptionOutput output;
-  auto &out = output.objects;
-  std::vector<double> label_scores, existence_scores;
-  out.timestamp_ns = measurement_time(msg.header.stamp);
+  output.timestamp_ns = measurement_time(msg.header.stamp);
   std::array<std::vector<const autoware_perception_msgs::msg::TrackedObject *>,
              3>
       groups;
   for (const auto &object : msg.objects)
     groups[object.shape.type].push_back(&object);
   auto emit = [&](size_t k, auto &field) {
-    if (!groups[k].empty())
-      group(groups[k], &field.emplace(), expansion, frame, label_scores,
-            existence_scores);
+    if (groups[k].empty())
+      return;
+    auto &detected = field.emplace();
+    std::vector<double> labels, existence;
+    group(groups[k], &detected.objects, expansion, frame, labels, existence);
+    detected.label_probabilities = probabilities(std::move(labels));
+    detected.existence_probabilities = probabilities(std::move(existence));
   };
-  emit(0, out.boxes);
-  emit(1, out.cylinders);
-  emit(2, out.polygons);
-  output.label_probabilities = probabilities(std::move(label_scores));
-  output.existence_probabilities = probabilities(std::move(existence_scores));
+  emit(0, output.boxes);
+  emit(1, output.cylinders);
+  emit(2, output.polygons);
   return output;
 }
 } // namespace
@@ -547,49 +550,42 @@ Objects convert_tracked_objects(
     const autoware_perception_msgs::msg::TrackedObjects &msg,
     const BoxExpansion &expansion,
     const std::optional<Transform3D> &transform) {
-  return convert_perception_output(msg, expansion, transform).objects;
+  return convert_perception_output(msg, expansion, transform).as_objects();
 }
 
 void pack_tracks(T4Scene &scene,
                  const std::vector<const PerceptionOutput *> &rows,
-                 bool as_output, bool current_only) {
-  const size_t first = as_output && current_only ? scene.current_index : 0;
-  const size_t stop = as_output && current_only ? first + 1 : rows.size();
-  const bool observed =
-      std::any_of(rows.begin() + first, rows.begin() + stop,
-                  [](const auto *row) { return row != nullptr; });
-  if (observed && scene.scene_metadata.label_taxonomy &&
-      scene.scene_metadata.label_taxonomy->version != default_label_taxonomy)
-    throw std::invalid_argument(
-        "the ROS tracked-object converter emits t4scene/perception-labels@1");
-  if (as_output) {
-    auto &batch = scene.outputs.emplace().outputs;
+                 bool include_object_annotations, bool current_only,
+                 T4SceneOutputs *outputs) {
+  const bool observed = std::any_of(
+      rows.begin(), rows.end(), [](const auto *row) { return row != nullptr; });
+  if (outputs) {
+    const size_t first = current_only ? scene.current_index : 0;
+    const size_t stop = current_only ? first + 1 : rows.size();
+    auto &batch = outputs->outputs;
     batch.reserve(stop - first);
     for (size_t i = first; i < stop; ++i) {
-      batch.push_back(
-          {scene.scene_metadata.scene_id, scene.timestamps_ns.at(i)});
+      batch.push_back({scene.timestamps_ns.at(i)});
       if (!rows[i])
         continue;
       auto &out = batch.back().perception_output.emplace(*rows[i]);
-      detach_group(out.objects.boxes);
-      detach_group(out.objects.cylinders);
-      detach_group(out.objects.polygons);
-      detach(out.label_probabilities);
-      detach(out.existence_probabilities);
+      detach_group(out.boxes);
+      detach_group(out.cylinders);
+      detach_group(out.polygons);
     }
-    return;
   }
-  std::vector<const Objects *> objects;
-  objects.reserve(rows.size());
-  for (auto *row : rows)
-    objects.push_back(row ? &row->objects : nullptr);
+  if (!include_object_annotations)
+    return;
   auto &batch = scene.object_annotations.emplace();
-  batch.available = availability(objects);
+  batch.available = availability(rows);
   batch.timestamps_ns = timestamps(
-      objects, [](const auto &row) { return row.timestamp_ns.value(); });
-  pack_groups(objects, batch, &Objects::boxes, batch.box_offsets);
-  pack_groups(objects, batch, &Objects::cylinders, batch.cylinder_offsets);
-  pack_groups(objects, batch, &Objects::polygons, batch.polygon_offsets);
+      rows, [](const auto &row) { return row.timestamp_ns.value(); });
+  pack_groups(rows, batch.values.boxes, &PerceptionOutput::boxes,
+              batch.box_offsets);
+  pack_groups(rows, batch.values.cylinders, &PerceptionOutput::cylinders,
+              batch.cylinder_offsets);
+  pack_groups(rows, batch.values.polygons, &PerceptionOutput::polygons,
+              batch.polygon_offsets);
   if (observed)
     scene.scene_metadata.object_annotation_source =
         ObjectAnnotationSource::Online;

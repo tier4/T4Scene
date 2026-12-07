@@ -48,9 +48,10 @@ void write_file(const char *path, const std::string &bytes) {
 
 // Decode the plans in INPUT.pb, or make one natively, and encode them again.
 void exchange_outputs(const std::string &input, const char *output) {
-  SceneOutputs batch;
+  T4SceneOutputs batch;
   if (input == "--make") {
     T4Scene scene = native_scene();
+    batch.scene_id = scene.scene_metadata.scene_id;
     auto output = SceneOutput::for_scene(scene);
     output.planning_output = PlanningOutput{
         100, Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3})};
@@ -60,7 +61,7 @@ void exchange_outputs(const std::string &input, const char *output) {
         found->planning_output->timestamps_ns(found->timestamp_ns).at(1) != 400)
       throw std::runtime_error("plan pose times do not follow its anchor");
   } else {
-    auto message = codec::parse<wire::SceneOutputs>(read_file(input.c_str()));
+    auto message = codec::parse<wire::T4SceneOutputs>(read_file(input.c_str()));
     batch = codec::from_proto(message);
     message.Clear(); // Decoded arrays must not depend on the message lifetime.
   }
@@ -74,27 +75,24 @@ int tag_modes(int argc, char **argv) {
   const std::string mode = argv[1];
   if (mode == "--tags" && argc == 4) {
     auto tags =
-        codec::from_proto(codec::parse<wire::TagSet>(read_file(argv[2])));
+        codec::from_proto(codec::parse<wire::T4SceneTags>(read_file(argv[2])));
     write_file(argv[3], codec::serialize(codec::to_proto(tags)));
     return 0;
   }
   if (mode == "--project" && argc == 6) {
     auto tags =
-        codec::from_proto(codec::parse<wire::TagSet>(read_file(argv[2])));
+        codec::from_proto(codec::parse<wire::T4SceneTags>(read_file(argv[2])));
     auto scene =
         codec::from_proto(codec::parse<wire::T4Scene>(read_file(argv[3])));
     const std::string scope = argv[5];
     if (scope != "window" && scope != "anchor")
       throw std::invalid_argument("scope must be window or anchor");
-    scene.scene_metadata.tags = {};
+    std::string labels;
     for (const auto &label :
          scene_tags(tags, scene,
-                    scope == "window" ? TagScope::Window : TagScope::Anchor)) {
-      auto split = label.find(':');
-      scene.scene_metadata.tags.push_back(
-          {label.substr(0, split), label.substr(split + 1)});
-    }
-    write_file(argv[4], codec::serialize(codec::to_proto(scene)));
+                    scope == "window" ? TagScope::Window : TagScope::Anchor))
+      labels += label + "\n";
+    write_file(argv[4], labels);
     return 0;
   }
   return -1;
@@ -102,6 +100,12 @@ int tag_modes(int argc, char **argv) {
 
 int main(int argc, char **argv) {
   try {
+    if (argc == 4 && std::string(argv[1]) == "--legacy-tags") {
+      auto tags = codec::tags_from_legacy_scene(
+          codec::parse<wire::T4Scene>(read_file(argv[2])));
+      write_file(argv[3], codec::serialize(codec::to_proto(tags)));
+      return 0;
+    }
     if (argc == 4 && std::string(argv[1]) == "--output") {
       auto output = codec::from_proto(
           codec::parse<wire::SceneOutput>(read_file(argv[2])));

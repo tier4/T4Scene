@@ -24,6 +24,7 @@ template <typename T> wire::NumericArray rewrite(const wire::NumericArray &a) {
 
 void check_map_alignment_roundtrip() {
   t4scene::T4Scene scene;
+  scene.scene_metadata.scene_id = "map-alignment";
   scene.timestamps_ns = t4scene::Array<int64_t>::from_values({1}, {1});
   scene.global_origin_3d = t4scene::Transform3D{
       0, -1, 0, 1'000'000, 1, 0, 0, 2'000'000, 0, 0, 1, 3, 0, 0, 0, 1};
@@ -63,6 +64,7 @@ void check_reanchor_roundtrip() {
   const double x = 1e15, y = 2e15, yaw = 0.7;
   const double c = std::cos(yaw), s = std::sin(yaw);
   t4scene::T4Scene scene;
+  scene.scene_metadata.scene_id = "reanchor";
   scene.timestamps_ns = Array<int64_t>::from_values({0, 1}, {2});
   scene.global_origin_3d =
       Transform3D{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1e-9, 0, 0, 1};
@@ -153,25 +155,25 @@ void check_reanchor_roundtrip() {
 }
 
 void check_plan_roundtrip() {
-  t4scene::SceneOutputs batch;
+  t4scene::T4SceneOutputs batch{"drive/0001"};
   batch.outputs.push_back(
-      {"drive/0001", 1100, std::nullopt,
+      {1100, std::nullopt,
        t4scene::PlanningOutput{100,
                                t4scene::Array<double>::from_values(
                                    {1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3}),
                                t4scene::Array<double>::from_values({0.9}, {1}),
                                3}});
   batch.outputs.push_back(
-      {"drive/0002", 5000, std::nullopt,
+      {5000, std::nullopt,
        t4scene::PlanningOutput{
            250, t4scene::Array<double>::from_values({1, 0, 0}, {1, 1, 3})}});
-  auto message = parse<wire::SceneOutputs>(serialize(to_proto(batch)));
+  auto message = parse<wire::T4SceneOutputs>(serialize(to_proto(batch)));
   const auto restored = from_proto(message);
   message.Clear();
   require(restored.outputs.size() == 2, "output count survives exchange");
   const auto &first = restored.outputs[0];
   const auto &plan = *first.planning_output;
-  require(first.scene_id == "drive/0001" && first.timestamp_ns == 1100 &&
+  require(restored.scene_id == "drive/0001" && first.timestamp_ns == 1100 &&
               plan.interval_ns == 100 && plan.poses.at(4) == 0.5 &&
               plan.scores && plan.scores->at(0) == 0.9 &&
               plan.turn_indicator == 3,
@@ -198,7 +200,8 @@ void check_plan_roundtrip() {
   unset.mutable_planning_output()->set_interval_ns(0);
   auto indicator = valid;
   indicator.mutable_planning_output()->set_turn_indicator(5);
-  wire::SceneOutputs twice;
+  wire::T4SceneOutputs twice;
+  twice.set_scene_id("drive/0001");
   *twice.add_outputs() = valid;
   *twice.add_outputs() = valid;
   require(rejected(missing) && rejected(narrow) && rejected(unset) &&

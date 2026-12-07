@@ -273,17 +273,12 @@ inline void check_polygon(const PolygonObjects &group) {
       check_ring(*group.vertices, group.offsets->at(i),
                  group.offsets->at(i + 1));
 }
-inline void check_labels(const Objects &value,
-                         const std::optional<LabelTaxonomy> &taxonomy) {
-  bool builtin = !taxonomy || taxonomy->version == default_label_taxonomy;
-  if (!builtin && taxonomy->mapping.empty())
-    return;
+inline void check_labels(const Objects &value) {
   auto check = [&](const auto &group) {
     if (group && group->labels)
       for (std::size_t i = 0; i < group->labels->size(); ++i)
         if (auto id = group->labels->get(i))
-          require(builtin ? perception_label_name_v1(*id) != nullptr
-                          : taxonomy->mapping.count(*id) != 0,
+          require(perception_label_name_v1(*id) != nullptr,
                   "unknown public category index");
   };
   check(value.boxes);
@@ -516,77 +511,92 @@ inline void check_ids(const Objects &objects,
 
 // Validate the shared physical data contract independently of consumer
 // profiles.
-inline void validate_tags(const TagSet &tags) {
+inline void validate_tags(const T4SceneTags &collection) {
   using namespace scene_detail;
-  std::set<std::tuple<std::string, std::string, decltype(Tag::timing)>> seen;
-  for (const auto &tag : tags) {
-    require(!tag.key.empty() && tag.key.find(':') == std::string::npos &&
-                !tag_boundary_space(tag.key),
-            "invalid tag key");
-    require(!tag.value.empty() && !tag_boundary_space(tag.value),
-            "invalid tag value");
-    if (const auto *span = std::get_if<TagInterval>(&tag.timing)) {
+  require(!collection.scene_id.empty(), "tag scene_id must be nonempty");
+  if (collection.tag_taxonomy) {
+    const auto &v = *collection.tag_taxonomy;
+    require(!v.version.empty() && !tag_boundary_space(v.version),
+            "invalid tag taxonomy version");
+    require(!v.description || (!v.description->empty() &&
+                               !tag_boundary_space(*v.description)),
+            "invalid tag taxonomy description");
+  }
+  for (const auto &group : collection.tags) {
+    require(!group.values.empty(), "tag group requires key/value pairs");
+    std::set<std::pair<std::string, std::string>> seen;
+    for (const auto &tag : group.values) {
+      require(seen.emplace(tag.key, tag.value).second,
+              "duplicate tag in group");
+      require(!tag.key.empty() && tag.key.find(':') == std::string::npos &&
+                  !tag_boundary_space(tag.key),
+              "invalid tag key");
+      require(!tag.value.empty() && !tag_boundary_space(tag.value),
+              "invalid tag value");
+    }
+    if (const auto *span = std::get_if<TagInterval>(&group.timing)) {
       require(span->start_ns < span->end_ns, "invalid tag interval");
       require(!span->key_ns || (span->start_ns <= *span->key_ns &&
                                 *span->key_ns < span->end_ns),
               "tag interval key_ns must fall within the interval");
     }
-    require(seen.emplace(tag.key, tag.value, tag.timing).second,
-            "duplicate tag");
   }
 }
-inline std::vector<std::string> scene_tags(const TagSet &tags,
+inline std::vector<std::string> scene_tags(const T4SceneTags &collection,
                                            const T4Scene &scene,
                                            TagScope scope = TagScope::Window) {
+  scene_detail::require(collection.scene_id == scene.scene_metadata.scene_id,
+                        "tags must match the Scene ID");
   const auto first = scene.timestamps_ns.at(
       scope == TagScope::Anchor ? scene.current_index : 0);
   const auto last = scene.timestamps_ns.at(
       scope == TagScope::Anchor ? scene.current_index : scene.size() - 1);
   std::vector<std::string> result;
-  for (const auto &tag : tags) {
-    if (const auto *at = std::get_if<int64_t>(&tag.timing)) {
+  for (const auto &group : collection.tags) {
+    if (const auto *at = std::get_if<int64_t>(&group.timing)) {
       if (*at < first || *at > last)
         continue;
-    } else if (const auto *span = std::get_if<TagInterval>(&tag.timing)) {
+    } else if (const auto *span = std::get_if<TagInterval>(&group.timing)) {
       if (span->start_ns > last || span->end_ns <= first)
         continue;
     }
-    result.push_back(tag.key + ":" + tag.value);
+    for (const auto &tag : group.values)
+      result.push_back(tag.key + ":" + tag.value);
   }
   return scene_detail::normalized_tags(result);
 }
 inline void PerceptionOutput::validate() const {
   using namespace scene_detail;
+  const auto objects = as_objects();
   check_annotations(objects);
   std::vector<std::string_view> ids;
   check_ids(objects, ids);
-  const auto n = (objects.boxes ? object_count(*objects.boxes) : 0) +
-                 (objects.cylinders ? object_count(*objects.cylinders) : 0) +
-                 (objects.polygons ? object_count(*objects.polygons) : 0);
-  for (const auto *column : {&label_probabilities, &existence_probabilities}) {
-    check_column(*column, n);
-    check_range<double>(*column, 0.0, 1.0);
-  }
+  check_labels(objects);
+  auto scores = [](const auto &group) {
+    if (!group)
+      return;
+    for (const auto *column :
+         {&group->label_probabilities, &group->existence_probabilities}) {
+      check_column(*column, object_count(group->objects));
+      check_range<double>(*column, 0.0, 1.0);
+    }
+  };
+  scores(boxes);
+  scores(cylinders);
+  scores(polygons);
 }
 inline SceneOutput SceneOutput::for_scene(const T4Scene &scene) {
-  return {scene.scene_metadata.scene_id,
-          scene.timestamps_ns.at(scene.current_index)};
+  return {scene.timestamps_ns.at(scene.current_index)};
 }
-inline bool SceneOutput::is_for(const T4Scene &scene) const {
-  return scene_id == scene.scene_metadata.scene_id &&
-         scene.current_index < scene.size() &&
-         timestamp_ns == scene.timestamps_ns.at(scene.current_index);
-}
-inline const SceneOutput *SceneOutputs::find(const T4Scene &scene) const {
+inline const SceneOutput *T4SceneOutputs::find(const T4Scene &scene) const {
   return find(scene, scene.current_index);
 }
-inline const SceneOutput *SceneOutputs::find(const T4Scene &scene,
-                                             size_t index) const {
-  if (index >= scene.size())
+inline const SceneOutput *T4SceneOutputs::find(const T4Scene &scene,
+                                               size_t index) const {
+  if (scene_id != scene.scene_metadata.scene_id || index >= scene.size())
     return nullptr;
   const auto matches = [&](const SceneOutput &row) {
-    return row.scene_id == scene.scene_metadata.scene_id &&
-           row.timestamp_ns == scene.timestamps_ns.at(index);
+    return row.timestamp_ns == scene.timestamps_ns.at(index);
   };
   if (index < outputs.size() && matches(outputs[index]))
     return &outputs[index];
@@ -595,18 +605,17 @@ inline const SceneOutput *SceneOutputs::find(const T4Scene &scene,
       return &output;
   return nullptr;
 }
-inline void SceneOutputs::validate() const {
-  std::set<std::pair<std::string, int64_t>> keys;
+inline void T4SceneOutputs::validate() const {
+  scene_detail::require(!scene_id.empty(),
+                        "output scene_id must be a nonempty string");
+  std::set<int64_t> keys;
   for (const auto &output : outputs) {
     output.validate();
-    scene_detail::require(
-        keys.emplace(output.scene_id, output.timestamp_ns).second,
-        "one output per Scene anchor is allowed");
+    scene_detail::require(keys.emplace(output.timestamp_ns).second,
+                          "one output per Scene anchor is allowed");
   }
 }
 inline void SceneOutput::validate() const {
-  scene_detail::require(!scene_id.empty(),
-                        "output scene_id must be a nonempty string");
   if (planning_output)
     planning_output->validate(timestamp_ns);
   if (perception_output)
@@ -635,53 +644,18 @@ inline void T4Scene::validate() const {
     known(*frame_indices);
   check_column(goal_poses_3d, count, {4, 4});
   check_column(start_poses_3d, count, {4, 4});
-  validate_tags(scene_metadata.tags);
   require(scene_metadata.object_annotation_source >=
                   ObjectAnnotationSource::Unspecified &&
               scene_metadata.object_annotation_source <=
                   ObjectAnnotationSource::AutoLabel,
           "unknown object annotation source");
-  auto valid_name = [](const std::string &value) {
-    return !value.empty() && !tag_boundary_space(value);
-  };
-  if (scene_metadata.tag_taxonomy) {
-    const auto &taxonomy = *scene_metadata.tag_taxonomy;
-    require(valid_name(taxonomy.version), "invalid tag taxonomy version");
-    require(!taxonomy.description || valid_name(*taxonomy.description),
-            "invalid tag taxonomy description");
-  }
-  if (scene_metadata.label_taxonomy) {
-    const auto &taxonomy = *scene_metadata.label_taxonomy;
-    require(valid_name(taxonomy.version), "invalid label taxonomy version");
-    if (!taxonomy.mapping.empty()) {
-      bool builtin = taxonomy.version == default_label_taxonomy;
-      if (builtin)
-        require(taxonomy.mapping.size() == perception_label_count_v1,
-                "incomplete built-in vocabulary");
-      for (const auto &[id, name] : taxonomy.mapping) {
-        require(valid_name(name), "invalid class name");
-        if (builtin)
-          require(perception_label_name_v1(id) &&
-                      name == perception_label_name_v1(id),
-                  "inline mapping conflicts with built-in vocabulary");
-      }
-    }
-  }
+  require(!scene_metadata.scene_id.empty(),
+          "scene_id must be a nonempty string");
+  if (scene_metadata.label_taxonomy_version)
+    require(*scene_metadata.label_taxonomy_version == default_label_taxonomy,
+            "unsupported public label taxonomy version");
   if (object_annotations)
-    check_labels(object_annotations->values, scene_metadata.label_taxonomy);
-  if (outputs) {
-    outputs->validate();
-    for (const auto &row : outputs->outputs) {
-      require(row.scene_id == scene_metadata.scene_id &&
-                  std::binary_search(timestamps_ns.data(),
-                                     timestamps_ns.data() + count,
-                                     row.timestamp_ns),
-              "output must match the Scene ID and a frame timestamp");
-      if (row.perception_output)
-        check_labels(row.perception_output->objects,
-                     scene_metadata.label_taxonomy);
-    }
-  }
+    check_labels(object_annotations->values);
   if (global_origin_3d)
     check_pose(global_origin_3d->data());
   if (goal_poses_3d)
@@ -788,7 +762,7 @@ inline void T4Scene::validate() const {
             shape(*camera.distortion, {camera.distortion->size()});
           if (camera.annotations) {
             check_annotations(*camera.annotations);
-            check_labels(*camera.annotations, scene_metadata.label_taxonomy);
+            check_labels(*camera.annotations);
             check_ids(*camera.annotations, ids);
           }
         }
@@ -826,13 +800,6 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
     out.model_data = slice_model_data(*model_data, start, stop);
   } else
     out.model_data = model_data;
-  if (outputs) {
-    auto &rows = out.outputs.emplace().outputs;
-    for (const auto &row : outputs->outputs)
-      if (timestamps_ns.at(start) <= row.timestamp_ns &&
-          row.timestamp_ns <= timestamps_ns.at(stop - 1))
-        rows.push_back(row);
-  }
   out.timestamps_ns = timestamps_ns.slice_rows(start, count);
   out.current_index = current_index - start;
   out.frame_indices = cut(frame_indices, start, count);
@@ -956,11 +923,6 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
   }
   if (cameras)
     out.cameras = cameras->at(index);
-  if (const auto *output = outputs ? outputs->find(*this, index) : nullptr) {
-    out.perception_output = output->perception_output;
-    out.planning_output = output->planning_output;
-    out.output_attributes = output->attributes;
-  }
   if (lidar)
     out.lidar = lidar->at(index);
   return out;

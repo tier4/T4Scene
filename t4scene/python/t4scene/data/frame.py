@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ._attributes import validate_attributes
 from .array_ops import Array, validate_snapshot, validate_transform
 from .camera import Cameras
 from .ego import EgoStatus
@@ -12,8 +11,6 @@ from .lidar import Lidar
 from .map import MapData, MapReference
 from .model_data import ModelData, validate_model_data
 from .objects import Objects
-from .perception import PerceptionOutput
-from .plan import PlanningOutput
 from .route import RouteData
 from .timestamps import as_int64
 from .traffic_light import TrafficLights
@@ -41,21 +38,10 @@ class T4Frame:
     goal_pose_3d: Array | None = None  # [4,4]: goal coordinates -> Frame
     start_pose_3d: Array | None = None  # [4,4]: the route's start coordinates -> Frame
 
-    perception_output: PerceptionOutput | None = None
-
-    planning_output: PlanningOutput | None = None
-    output_attributes: dict[str, str] | None = (
-        None  # None when the frame carries no snapshot attributes.
-    )
-
     @validate_snapshot
     def validate(self) -> None:
-        if self.output_attributes is not None:
-            validate_attributes(self.output_attributes)
         if self.model_data is not None:
             validate_model_data(self.model_data)
-        if self.planning_output is not None:
-            self.planning_output.validate(as_int64(self.timestamp_ns, "timestamp_ns"))
         as_int64(self.frame_index, "frame_index")
         as_int64(self.timestamp_ns, "timestamp_ns")
         validate_transform(self.global_origin_3d, "global_origin_3d")
@@ -64,7 +50,6 @@ class T4Frame:
         for value in (
             self.ego_status,
             self.annotations,
-            self.perception_output,
             self.map,
             self.route,
             self.traffic_lights,

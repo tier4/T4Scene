@@ -13,32 +13,23 @@ compatibility.
   in `SceneMetadata.object_annotation_source`. The v0.1.0 binary layout and Scene
   field number 6 are preserved. Update Scene field access and JSON keys to the
   new name.
-- `SceneMetadata.attributes` and `SceneOutput.attributes` carry independent
-  string-to-string dictionaries for producer-defined descriptions.
-- `SceneOutputs` can be exchanged independently or attached at `scene.outputs`.
-  Each snapshot is keyed by Scene ID and anchor timestamp and can carry one perception
-  observation and one planning decision. Perception retains its measurement time.
-  Planning uses its optional trajectory origin or defaults to the snapshot anchor.
-- `PlanningOutput` holds candidate poses, pose spacing, optional scores and the turn
-  decision. `SceneOutputs.outputs` exchanges a collection of perception or planning results
-  keyed by input Scene and decision time. Evaluation runs keep model names and revisions.
-- `SceneMetadata.label_taxonomy` declares one vocabulary for reference annotations
-  and perception output. Omitting it selects the released object category IDs.
-  The v1 vocabulary is shipped as YAML with both SDKs. Private vocabularies may
-  carry a complete ID-to-name mapping in Scene metadata.
-- `PerceptionOutput` carries detected objects and optional label and existence
-  probabilities. ROS tracked objects populate per-frame object annotations by default,
-  with source `ONLINE`. Set `resampling.annotations.options.destination` to
-  `scene_output` to export scored observations at the current frame in window
-  mode or at every grid timestamp in range mode.
-- Breaking change (`breaking-change`): `SceneMetadata.tags` is a list of key/value tags. Each tag applies
-  to the entire Scene, one instant (`at_ns`), or a half-open interval. Scene metadata may also
-  carry a tag vocabulary version and a plain-text description of its keys and values. Both SDKs read the v0.1.0
-  string column (now reserved field 3) and split each label at its first colon. New writers
-  use field 5. Upgrade readers before writing structured tags. For example,
-  `weather:rain` becomes a sample tag with key `weather` and value `rain`.
+- `T4SceneOutputs` stores one run for one Scene. Each snapshot selects a grid
+  timestamp and can carry perception, planning, or both. Each detection group
+  stores its own probability columns. Module timestamps retain their measurement
+  time or trajectory origin.
+- `SceneMetadata.label_taxonomy_version` references the public object vocabulary.
+  Omitting it selects the released v1 IDs. Both SDKs derive these from the same YAML.
+- Breaking change (`breaking-change`): tags now travel in `T4SceneTags`,
+  keyed by Scene ID. Each event groups its key/value pairs under one timing.
+  During migration, extract the old metadata field 3 from the original wire
+  message using `T4SceneTags.from_legacy_scene` or C++ `tags_from_legacy_scene`
+  before writing the new Scene and tags separately.
+- ROS builders write per-frame tracked-object annotations by default. Each
+  `build_*_with_outputs` entry point also returns a separate result batch.
+  Both APIs accept `include_object_annotations`. A window returns its current
+  snapshot and a range returns one per grid timestamp.
 - The generated protobuf definitions are split across `common.proto`,
-  `objects.proto`, `output.proto`, and `t4_scene.proto`.
+  `objects.proto`, `tags.proto`, `output.proto`, and `t4_scene.proto`.
   Compile the full set when generating your own bindings. In Python import
   shared arrays from `common_pb2` and object geometry from `objects_pb2`.
   C++ consumers use the corresponding generated headers in `t4_scene/protobuf/`.

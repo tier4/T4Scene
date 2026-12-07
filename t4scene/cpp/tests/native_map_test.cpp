@@ -13,6 +13,7 @@ static void check_map_exchange(wire::MapResource::Encoding encoding) {
     auto map = std::make_shared<lanelet::LaneletMap>();
     map->add(lanelet::Point3d(1, 100, 102, 3));
     T4Scene scene;
+    scene.scene_metadata.scene_id = "native-map";
     scene.timestamps_ns = Array<int64_t>::from_values({10, 20}, {2});
     scene.map.emplace();
     scene.map->scope = MapScope::Full;

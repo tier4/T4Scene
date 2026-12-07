@@ -105,19 +105,11 @@ On ROS2 Humble, when combining xtensor with the maps-enabled SDK, call
 `find_package(t4scene CONFIG REQUIRED)` so xtensor can find the system oneTBB
 configuration.
 
-Use `SceneOutput::for_scene(scene)` to associate one optional perception observation and one
-optional planning decision with the current input timestamp. Collect snapshots in a `SceneOutputs` batch, attach the batch at `scene.outputs`, or call
-`t4scene::protobuf::to_proto(output)` from `<t4_scene/protobuf/scene.hpp>`
-to exchange it separately.
-
-Use `scene.scene_metadata.attributes` for descriptive strings about the Scene
-and `output.attributes` for strings about that output snapshot. Both default to
-empty string-to-string maps.
-
-Store tags directly in `scene.scene_metadata.tags`. A `Tag` carries its key and
-value, and its timing can hold `std::monostate` (entire Scene), an `int64_t`
-instant, or a `TagInterval`. Query the tags active at the current timestamp with
-`scene_tags(scene.scene_metadata.tags, scene, TagScope::Anchor)`.
+Use `SceneOutput::for_scene(scene)` for the current grid timestamp.
+Collect snapshots from this run in `T4SceneOutputs{scene.scene_metadata.scene_id, rows}`.
+Serialize the batch using `t4scene::protobuf::to_proto(batch)`. Grouped tags
+travel in `T4SceneTags` with the same ID. Use
+`scene_tags(tags, scene, TagScope::Anchor)` for the labels active at the current frame.
 
 ## Choose an operation
 
@@ -127,7 +119,7 @@ instant, or a `TagInterval`. Query the tags active at the current timestamp with
 | Work in ego or local coordinates | `scene.reanchor()` uses the current ego pose when available. Supply `scene.reanchor(t4scene::Pose2D{x, y, yaw})` for an explicit origin in metres and radians. The result retains the same timestamps and current row. |
 | Align map geometry, find a lane's lights, or send maps between workers | Follow the [C++ map guide](maps.md) for the headers, encoding choice and resource lifetime. |
 | Validate Scene data | Call `scene.validate()` for structural checks. Use [consumer requirements](#declare-the-scene-inputs-a-consumer-needs) for required blocks and frame counts. |
-| Return or read a planner's trajectories | Set `SceneOutput::planning_output` for one decision. Use `SceneOutputs::find(scene)` to retrieve the matching result in a collection. Include `<t4_scene/protobuf/scene.hpp>` for the codecs. See the [plan contract](../proto/README.md#ego-plans). |
+| Return or read a planner's trajectories | Set `SceneOutput::planning_output` for one decision. Use `T4SceneOutputs::find(scene)` to retrieve the matching result in a collection. Include `<t4_scene/protobuf/scene.hpp>` for the codecs. See the [plan contract](../proto/README.md#ego-plans). |
 | Work with xtensor | Include `<t4_scene/xtensor.hpp>` in a consumer with xtensor installed. See [borrowing, copying and adapting arrays](tests/xtensor_test.cpp). |
 | Generate a Scene from ROS2 | Use the [ROS2 Scene generator](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/cpp/README.md) for bags and live message buffers. |
 

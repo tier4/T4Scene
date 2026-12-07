@@ -36,39 +36,6 @@ _BUILTIN_NAMES = {int(label): label.name.lower() for label in PerceptionLabelV1}
 
 
 @dataclass(slots=True)
-class LabelTaxonomy:
-    version: str
-    mapping: dict[int, str] = field(default_factory=dict)
-
-    def validate(self):
-        from .timestamps import as_int64
-
-        if (
-            not isinstance(self.version, str)
-            or not self.version
-            or self.version != self.version.strip()
-        ):
-            raise ValueError("label taxonomy requires a nonempty vocabulary version")
-        for key, name in self.mapping.items():
-            as_int64(key, "label ID")
-            if not isinstance(name, str) or not name or name != name.strip():
-                raise ValueError("class names must be nonempty and trimmed")
-        if (
-            self.mapping
-            and self.version == DEFAULT_LABEL_TAXONOMY
-            and self.mapping != _BUILTIN_NAMES
-        ):
-            raise ValueError("inline mapping conflicts with the built-in vocabulary")
-
-    def name_for(self, label):
-        if self.mapping:
-            return self.mapping[label]
-        if self.version == DEFAULT_LABEL_TAXONOMY:
-            return _BUILTIN_NAMES[label]
-        raise KeyError(f"load vocabulary {self.version!r} to resolve label {label}")
-
-
-@dataclass(slots=True)
 class ObjectAttributes:
     """One row per observed object; None fields are absent.
 
@@ -82,7 +49,9 @@ class ObjectAttributes:
         None  # [N,2]: vx/vy, m/s in Frame/Scene axes; mask each missing component.
     )
     accelerations: Array | None = None  # [N,2]: ax/ay, m/s^2 in Frame/Scene axes.
-    labels: Array | None = None  # [N]: integer IDs in SceneMetadata.label_taxonomy
+    labels: Array | None = (
+        None  # [N]: integer IDs in the public vocabulary selected by SceneMetadata.label_taxonomy_version
+    )
     track_ids: Sequence[str | None] | None = (
         None  # [N] stable source IDs; None per row if identity is unavailable.
     )
@@ -328,19 +297,15 @@ class Objects:
         return None
 
     @validate_snapshot
-    def validate_labels(self, taxonomy):
-        names = (
-            _BUILTIN_NAMES
-            if taxonomy is None or taxonomy.version == DEFAULT_LABEL_TAXONOMY
-            else taxonomy.mapping
-        )
-        if names:
-            for _, group in self.iter_groups():
-                if (
-                    group.labels is not None
-                    and not np.isin(np.ma.asarray(group.labels).compressed(), list(names)).all()
-                ):
-                    raise ValueError("labels contain an unknown public category index")
+    def validate_labels(self):
+        for _, group in self.iter_groups():
+            if (
+                group.labels is not None
+                and not np.isin(
+                    np.ma.asarray(group.labels).compressed(), list(_BUILTIN_NAMES)
+                ).all()
+            ):
+                raise ValueError("labels contain an unknown public category index")
 
     @validate_snapshot
     def validate(self, *, unique_ids=True):

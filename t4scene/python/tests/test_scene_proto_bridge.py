@@ -31,7 +31,7 @@ def sample():
         timestamp_ns=BASE - 20,
     )
     return T4Scene(
-        SceneMetadata("independent-python", "recording", ("source:synthetic",)),
+        SceneMetadata("independent-python", "recording"),
         BASE + np.array([0, 100, 200], dtype=np.int64),
         1,
         object_annotations=ObjectSequence.from_frames([first, None, last]),

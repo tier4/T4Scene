@@ -48,6 +48,10 @@ print(restored.current_frame.ego_status.ego_velocity_3d.tolist())
 # [5.0, 0.0, 0.0] in Scene coordinates, m/s
 ```
 
+A `T4Scene` describes one input. Exchange event tags in `T4SceneTags` and
+perception or planning results in `T4SceneOutputs`. Each file references the
+same immutable Scene ID. One Scene can be evaluated across multiple runs.
+
 ## Use T4Scene in your project
 
 | Task | Guide |

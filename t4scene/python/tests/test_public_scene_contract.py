@@ -85,10 +85,10 @@ def test_frame_indices_must_be_integers_and_fit_in_wire_type():
 def test_missing_empty_and_masked_categories_differ():
     Objects(boxes=BoxObjects(np.empty((0, 3)), labels=np.empty(0, dtype=np.int32))).validate()
     labels = np.ma.array([0, 999], mask=[False, True], dtype=np.int32)
-    Objects(boxes=BoxObjects(np.zeros((2, 3)), labels=labels)).validate_labels(None)
+    Objects(boxes=BoxObjects(np.zeros((2, 3)), labels=labels)).validate_labels()
     labels.mask[1] = False
     with pytest.raises(ValueError, match="unknown public category"):
-        Objects(boxes=BoxObjects(np.zeros((2, 3)), labels=labels)).validate_labels(None)
+        Objects(boxes=BoxObjects(np.zeros((2, 3)), labels=labels)).validate_labels()
     with pytest.raises(ValueError, match="shape"):
         Objects(boxes=BoxObjects(np.zeros((2, 3)), velocities=np.ones((1, 2)))).validate()
 

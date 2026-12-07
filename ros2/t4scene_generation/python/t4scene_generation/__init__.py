@@ -15,6 +15,14 @@ def _scene(payload):
     return T4Scene.from_proto(t4_scene_pb2.T4Scene.FromString(payload), validate=False)
 
 
+def _outputs(payload):
+    from t4scene import T4SceneOutputs
+    from t4scene.protobuf import output_pb2
+
+    scene, outputs = payload
+    return _scene(scene), T4SceneOutputs.from_proto(output_pb2.T4SceneOutputs.FromString(outputs))
+
+
 # Legacy Perception boxes omit mirrors. Width and front extension are in metres.
 LEGACY_VEHICLE_BOX_EXPANSION = MappingProxyType(
     {
@@ -29,7 +37,7 @@ def convert_tracked_objects(msg, *, scene_from_message=None, box_expansion=None)
     """Return geometry and labels for callers that only use object rows."""
     return convert_perception_output(
         msg, scene_from_message=scene_from_message, box_expansion=box_expansion
-    ).objects
+    ).as_objects()
 
 
 def convert_perception_output(msg, *, scene_from_message=None, box_expansion=None):
@@ -72,27 +80,77 @@ class SceneBuilder:
         component, payload = _serialize(msg)
         return getattr(self._builder, "ingest_" + component)(payload, received_ns)
 
-    def convert(self, msg):
-        """Return a single observation at the message timestamp."""
+    def convert(self, msg, *, include_object_annotations=True):
+        """Convert one observation at its measurement time."""
         component, payload = _serialize(msg)
+        if component == "annotations":
+            return _scene(self._builder.convert_annotations(payload, include_object_annotations))
         return _scene(getattr(self._builder, "convert_" + component)(payload))
 
-    def build_window(self, anchor_ns, scene_id, *, received_through_ns=None):
-        return _scene(self._builder.window(anchor_ns, scene_id, received_through_ns))
+    def convert_with_outputs(self, msg, scene_id, *, include_object_annotations=True):
+        """Convert one tracked-object message and return both independent records."""
+        component, payload = _serialize(msg)
+        if component != "annotations":
+            raise TypeError("convert_with_outputs expects TrackedObjects")
+        return _outputs(
+            self._builder.convert_annotations_with_outputs(
+                payload, scene_id, include_object_annotations
+            )
+        )
 
-    def build_recorded_window(self, anchor_ns, scene_id, *, received_through_ns=None):
-        """Limit input receipts without limiting future rows.
+    def build_window(
+        self, anchor_ns, scene_id, *, received_through_ns=None, include_object_annotations=True
+    ):
+        return _scene(
+            self._builder.window(
+                anchor_ns, scene_id, received_through_ns, include_object_annotations
+            )
+        )
 
-        By default the cutoff is the recorded receipt of the odometry anchor.
-        """
-        return _scene(self._builder.recorded_window(anchor_ns, scene_id, received_through_ns))
+    def build_window_with_outputs(
+        self, anchor_ns, scene_id, *, received_through_ns=None, include_object_annotations=True
+    ):
+        return _outputs(
+            self._builder.window_with_outputs(
+                anchor_ns, scene_id, received_through_ns, include_object_annotations
+            )
+        )
 
-    def build_latest_window(self, scene_id):
-        return _scene(self._builder.latest_window(scene_id))
+    def build_recorded_window(
+        self, anchor_ns, scene_id, *, received_through_ns=None, include_object_annotations=True
+    ):
+        return _scene(
+            self._builder.recorded_window(
+                anchor_ns, scene_id, received_through_ns, include_object_annotations
+            )
+        )
 
-    def build_range(self, scene_id, *, start_ns=None, end_ns=None):
-        """Build the half-open interval, defaulting to the recording's extent."""
-        return _scene(self._builder.range(scene_id, start_ns, end_ns))
+    def build_recorded_window_with_outputs(
+        self, anchor_ns, scene_id, *, received_through_ns=None, include_object_annotations=True
+    ):
+        return _outputs(
+            self._builder.recorded_window_with_outputs(
+                anchor_ns, scene_id, received_through_ns, include_object_annotations
+            )
+        )
+
+    def build_latest_window(self, scene_id, *, include_object_annotations=True):
+        return _scene(self._builder.latest_window(scene_id, include_object_annotations))
+
+    def build_latest_window_with_outputs(self, scene_id, *, include_object_annotations=True):
+        return _outputs(
+            self._builder.latest_window_with_outputs(scene_id, include_object_annotations)
+        )
+
+    def build_range(self, scene_id, *, start_ns=None, end_ns=None, include_object_annotations=True):
+        return _scene(self._builder.range(scene_id, start_ns, end_ns, include_object_annotations))
+
+    def build_range_with_outputs(
+        self, scene_id, *, start_ns=None, end_ns=None, include_object_annotations=True
+    ):
+        return _outputs(
+            self._builder.range_with_outputs(scene_id, start_ns, end_ns, include_object_annotations)
+        )
 
     def discard_before(self, measurement_ns):
         self._builder.discard_before(measurement_ns)

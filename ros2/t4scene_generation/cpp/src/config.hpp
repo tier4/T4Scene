@@ -38,7 +38,6 @@ struct Config {
   int64_t interval_ns;
   uint32_t history_steps{}, future_steps{};
   bool window, monotonic;
-  bool tracked_objects_as_output = false;
   bool validate_scene = true;
   Visibility visibility;
   std::string scene_frame, body_frame;

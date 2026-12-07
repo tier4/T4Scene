@@ -5,14 +5,16 @@ from .data.array_ops import Array
 from .data.scene import SceneMetadata, T4Scene
 
 from .data.objects import ObjectSequence
-from .data.output import SceneOutput, SceneOutputs
+from .data.tag_set import T4SceneTags
+from .data.output import SceneOutput, T4SceneOutputs
 from .data.plan import PlanningOutput
 
 __all__ = [
     "ObjectSequence",
     "Array",
     "SceneOutput",
-    "SceneOutputs",
+    "T4SceneTags",
+    "T4SceneOutputs",
     "PlanningOutput",
     "SceneMetadata",
     "T4Frame",

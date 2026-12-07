@@ -448,18 +448,19 @@ int main(int argc, char **argv) {
               !window.ego->tire_steering_angles->masked(36) &&
               window.ego->tire_steering_angles->at(36) == 0.25,
           "rows before the first admitted steering measurement must be missing");
-    SceneMetadata invalid_tags{"invalid"};
-    invalid_tags.tags.push_back({"", "invalid"});
-    const auto rejects_invalid_tag = [](auto &&operation) {
+    SceneMetadata invalid_metadata{"invalid"};
+    invalid_metadata.label_taxonomy_version = "private";
+    const auto rejects_invalid_metadata = [](auto &&operation) {
       try {
         operation();
       } catch (const std::invalid_argument &error) {
-        return std::string_view(error.what()) == "invalid tag key";
+        return std::string_view(error.what()) ==
+               "unsupported public label taxonomy version";
       }
       return false;
     };
-    const auto unchecked = live.build_latest_window(invalid_tags);
-    check(rejects_invalid_tag([&] { unchecked.validate(); }),
+    const auto unchecked = live.build_latest_window(invalid_metadata);
+    check(rejects_invalid_metadata([&] { unchecked.validate(); }),
           "online scene must still be checked by explicit validation");
     const auto replay =
         generation::open_bag(bag, configs / "online.yaml");
@@ -493,13 +494,14 @@ int main(int argc, char **argv) {
       check(strict->build_latest_window({"strict"})
                 .ego->tire_steering_angles->masked(36),
             "late message leaked into at_anchor");
-      check(rejects_invalid_tag(
-                [&] { strict->build_latest_window(invalid_tags); }),
+      check(rejects_invalid_metadata(
+                [&] { strict->build_latest_window(invalid_metadata); }),
             "enabled validation must reject invalid scene metadata");
     }
     auto offline =
         generation::open_bag(bag, configs / "range.yaml");
-    check(rejects_invalid_tag([&] { offline->build_range(invalid_tags); }),
+    check(rejects_invalid_metadata(
+              [&] { offline->build_range(invalid_metadata); }),
           "validation must be enabled when the setting is absent");
     auto range = offline->build_range({"range"}, 34 * step + 1, 36 * step + 1);
     check(range.current_index == 0 && range.size() == 2 &&

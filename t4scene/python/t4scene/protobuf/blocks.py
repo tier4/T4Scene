@@ -4,6 +4,7 @@ from dataclasses import fields
 
 import numpy as np
 
+from t4scene.data.perception import Detections
 from t4scene.data.camera import Camera, Cameras
 from t4scene.data.ego import EgoShape
 from t4scene.data.lidar import Lidar
@@ -37,6 +38,11 @@ _BLOCK_TYPES = {
         PolygonObjects,
     )
 }
+
+
+_BLOCK_TYPES.update(
+    {name: Detections for name in ("BoxDetections", "CylinderDetections", "PolygonDetections")}
+)
 
 
 def _write_strings(values, target):
@@ -152,6 +158,8 @@ def read_fields(message, *, exclude=(), lazy_strings=False):
                 "PolygonObjects",
             ) and not value.HasField("positions"):
                 raise ValueError("annotations require positions")
+            if _BLOCK_TYPES[kind] is Detections and not value.HasField("objects"):
+                raise ValueError("detection group requires objects")
             decoded = read_block(value, _BLOCK_TYPES[kind], lazy_strings=lazy_strings)
         else:
             raise ValueError(f"unsupported block: {kind}")

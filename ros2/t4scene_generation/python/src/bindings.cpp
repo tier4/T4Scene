@@ -32,8 +32,6 @@ SceneMetadata metadata(const py::object &value) {
     return {value.cast<std::string>()};
   SceneMetadata out;
   out.scene_id = value.attr("scene_id").cast<std::string>();
-  out.attributes =
-      value.attr("attributes").cast<std::map<std::string, std::string>>();
   out.recording_id =
       value.attr("recording_id").cast<std::optional<std::string>>();
   out.vehicle_id = value.attr("vehicle_id").cast<std::optional<std::string>>();
@@ -46,35 +44,8 @@ SceneMetadata metadata(const py::object &value) {
     out.object_annotation_source =
         static_cast<t4scene::ObjectAnnotationSource>(parsed);
   }
-  const auto tag_taxonomy = value.attr("tag_taxonomy");
-  if (!tag_taxonomy.is_none()) {
-    out.tag_taxonomy = t4scene::TagTaxonomy{
-        tag_taxonomy.attr("version").cast<std::string>(),
-        tag_taxonomy.attr("description").cast<std::optional<std::string>>()};
-  }
-  const auto taxonomy = value.attr("label_taxonomy");
-  if (!taxonomy.is_none()) {
-    out.label_taxonomy = t4scene::LabelTaxonomy{
-        taxonomy.attr("version").cast<std::string>(),
-        taxonomy.attr("mapping").cast<std::map<int64_t, std::string>>()};
-  }
-  for (const auto &item : value.attr("tags")) {
-    t4scene::Tag tag{item.attr("key").cast<std::string>(),
-                     item.attr("value").cast<std::string>()};
-    const auto at = item.attr("at_ns");
-    const auto span = item.attr("interval");
-    if (!at.is_none() && !span.is_none())
-      throw std::invalid_argument(
-          "tag at_ns and interval are mutually exclusive");
-    if (!at.is_none())
-      tag.timing = at.cast<int64_t>();
-    else if (!span.is_none())
-      tag.timing = t4scene::TagInterval{
-          span.attr("start_ns").cast<int64_t>(),
-          span.attr("end_ns").cast<int64_t>(),
-          span.attr("key_ns").cast<std::optional<int64_t>>()};
-    out.tags.push_back(std::move(tag));
-  }
+  out.label_taxonomy_version =
+      value.attr("label_taxonomy_version").cast<std::optional<std::string>>();
   return out;
 }
 py::bytes snapshot(const T4Scene &scene) {
@@ -83,16 +54,36 @@ py::bytes snapshot(const T4Scene &scene) {
   t4scene::protobuf::record_io::write(scene, message);
   return py::bytes(message.SerializeAsString());
 }
+py::tuple snapshot(const t4scene::ros2::generation::SceneWithOutputs &result) {
+  return py::make_tuple(
+      snapshot(result.scene),
+      py::bytes(
+          t4scene::protobuf::to_proto(result.outputs).SerializeAsString()));
+}
 template <class Msg>
 void bind_message(py::class_<SceneBuilder> &api, const std::string &name) {
   api.def(("ingest_" + name).c_str(),
           [](SceneBuilder &b, const py::bytes &payload, int64_t received) {
             return b.ingest(decode<Msg>(payload), received);
           });
-  api.def(("convert_" + name).c_str(),
-          [](const SceneBuilder &b, const py::bytes &payload) {
-            return snapshot(b.convert(decode<Msg>(payload)));
-          });
+  if constexpr (std::is_same_v<Msg,
+                               autoware_perception_msgs::msg::TrackedObjects>) {
+    api.def("convert_annotations",
+            [](const SceneBuilder &b, const py::bytes &payload, bool include) {
+              return snapshot(b.convert(decode<Msg>(payload), include));
+            });
+    api.def("convert_annotations_with_outputs",
+            [](const SceneBuilder &b, const py::bytes &payload,
+               const py::object &id, bool include) {
+              return snapshot(b.convert_with_outputs(decode<Msg>(payload),
+                                                     metadata(id), include));
+            });
+  } else {
+    api.def(("convert_" + name).c_str(),
+            [](const SceneBuilder &b, const py::bytes &payload) {
+              return snapshot(b.convert(decode<Msg>(payload)));
+            });
+  }
 }
 } // namespace
 PYBIND11_MODULE(_native, m) {
@@ -134,23 +125,49 @@ PYBIND11_MODULE(_native, m) {
           py::call_guard<py::gil_scoped_release>())
       .def("window",
            [](const SceneBuilder &b, int64_t anchor, const py::object &id,
-              std::optional<int64_t> through) {
-             return snapshot(b.build_window(anchor, metadata(id), through));
+              std::optional<int64_t> through, bool include) {
+             return snapshot(
+                 b.build_window(anchor, metadata(id), through, include));
+           })
+      .def("window_with_outputs",
+           [](const SceneBuilder &b, int64_t anchor, const py::object &id,
+              std::optional<int64_t> through, bool include) {
+             return snapshot(b.build_window_with_outputs(anchor, metadata(id),
+                                                         through, include));
            })
       .def("recorded_window",
            [](const SceneBuilder &b, int64_t anchor, const py::object &id,
-              std::optional<int64_t> through) {
-             return snapshot(
-                 b.build_recorded_window(anchor, metadata(id), through));
+              std::optional<int64_t> through, bool include) {
+             return snapshot(b.build_recorded_window(anchor, metadata(id),
+                                                     through, include));
+           })
+      .def("recorded_window_with_outputs",
+           [](const SceneBuilder &b, int64_t anchor, const py::object &id,
+              std::optional<int64_t> through, bool include) {
+             return snapshot(b.build_recorded_window_with_outputs(
+                 anchor, metadata(id), through, include));
            })
       .def("latest_window",
-           [](const SceneBuilder &b, const py::object &id) {
-             return snapshot(b.build_latest_window(metadata(id)));
+           [](const SceneBuilder &b, const py::object &id, bool include) {
+             return snapshot(b.build_latest_window(metadata(id), include));
+           })
+      .def("latest_window_with_outputs",
+           [](const SceneBuilder &b, const py::object &id, bool include) {
+             return snapshot(
+                 b.build_latest_window_with_outputs(metadata(id), include));
            })
       .def("range",
            [](const SceneBuilder &b, const py::object &id,
-              std::optional<int64_t> start, std::optional<int64_t> end) {
-             return snapshot(b.build_range(metadata(id), start, end));
+              std::optional<int64_t> start, std::optional<int64_t> end,
+              bool include) {
+             return snapshot(b.build_range(metadata(id), start, end, include));
+           })
+      .def("range_with_outputs",
+           [](const SceneBuilder &b, const py::object &id,
+              std::optional<int64_t> start, std::optional<int64_t> end,
+              bool include) {
+             return snapshot(
+                 b.build_range_with_outputs(metadata(id), start, end, include));
            })
       .def("window_anchors", &SceneBuilder::window_anchors)
       .def("observation_timestamps_ns",
@@ -164,18 +181,19 @@ PYBIND11_MODULE(_native, m) {
              std::copy(stamps.begin(), stamps.end(), result.mutable_data());
              return result;
            })
-      .def("odometry_positions", [](const SceneBuilder &b) {
-        auto positions = [&] {
-          py::gil_scoped_release release;
-          return b.odometry_positions();
-        }();
-        py::array_t<double> result(std::array<py::ssize_t, 2>{
-            static_cast<py::ssize_t>(positions.size()), 3});
-        auto *data = result.mutable_data();
-        for (const auto &position : positions)
-          data = std::copy(position.begin(), position.end(), data);
-        return result;
-      })
+      .def("odometry_positions",
+           [](const SceneBuilder &b) {
+             auto positions = [&] {
+               py::gil_scoped_release release;
+               return b.odometry_positions();
+             }();
+             py::array_t<double> result(std::array<py::ssize_t, 2>{
+                 static_cast<py::ssize_t>(positions.size()), 3});
+             auto *data = result.mutable_data();
+             for (const auto &position : positions)
+               data = std::copy(position.begin(), position.end(), data);
+             return result;
+           })
       .def("topic", &SceneBuilder::topic)
       .def("reset", &SceneBuilder::reset)
       .def("discard_before", &SceneBuilder::discard_before);

@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 
-from ._attributes import validate_attributes
 from .array_ops import (
     Array,
     array_mask,
@@ -33,10 +32,8 @@ from .frame import T4Frame
 from .lidar import Lidar
 from .map import MapData, MapReference
 from .model_data import ModelData, validate_model_data
-from .objects import ObjectSequence, LabelTaxonomy
+from .objects import ObjectSequence, DEFAULT_LABEL_TAXONOMY
 from .route import RouteData, RouteSequence
-from .tag_set import Tag, TagTaxonomy, legacy_tags, validate_tags
-from .output import SceneOutput, SceneOutputs
 from .timestamps import as_int64, scene_interval_ns, validate_current_index
 from .traffic_light import TrafficLightSequence
 
@@ -46,34 +43,25 @@ if TYPE_CHECKING:
 
 @dataclass(slots=True)
 class SceneMetadata:
-    """Sample identity and descriptive tags, independent of storage format."""
+    """Scene identity, recording provenance and object label vocabulary."""
 
-    scene_id: str  # Sample identity within the source.
+    scene_id: str  # Unique identity of this version of the input Scene.
     recording_id: str | None = None  # Recording boundary identity; never joins separate recordings.
-    tags: list[Tag] = field(default_factory=list)
     # The vehicle that recorded the Scene, as its source names it.
     vehicle_id: str | None = field(default=None, kw_only=True)
 
-    label_taxonomy: LabelTaxonomy | None = None
-    tag_taxonomy: TagTaxonomy | None = None
+    label_taxonomy_version: str | None = None
     object_annotation_source: str | None = field(default=None, kw_only=True)
-    attributes: dict[str, str] = field(default_factory=dict, kw_only=True)
 
     def validate(self):
-        if self.label_taxonomy is not None:
-            self.label_taxonomy.validate()
-        if self.tag_taxonomy is not None:
-            self.tag_taxonomy.validate()
+        if not isinstance(self.scene_id, str) or not self.scene_id:
+            raise ValueError("scene_id must be a nonempty string")
+        if self.label_taxonomy_version not in (None, DEFAULT_LABEL_TAXONOMY):
+            raise ValueError("unsupported public label taxonomy version")
         if self.object_annotation_source not in (None, "human", "online", "auto_label"):
             raise ValueError("object_annotation_source must be human, online, or auto_label")
-        validate_attributes(self.attributes)
-        validate_tags(self.tags)
 
     def __post_init__(self):
-        if isinstance(self.tags, (list, tuple)) and all(isinstance(tag, Tag) for tag in self.tags):
-            self.tags = list(self.tags)
-        else:
-            self.tags = legacy_tags(self.tags)
         self.validate()
         if self.vehicle_id is not None and (
             not isinstance(self.vehicle_id, str) or not self.vehicle_id
@@ -90,7 +78,7 @@ class T4Scene:
     the component observations associated with it.
     """
 
-    scene_metadata: SceneMetadata  # Sample identity and sample-level tags.
+    scene_metadata: SceneMetadata  # Scene identity and provenance.
     timestamps_ns: (
         Array  # [T] equally spaced, increasing integer nanoseconds on the recording clock.
     )
@@ -117,8 +105,6 @@ class T4Scene:
     start_poses_3d: Array | None = (
         None  # [T,4,4]: start-to-Scene transforms of the route each row follows.
     )
-
-    outputs: SceneOutputs | None = None
 
     def __post_init__(self) -> None:
         validate_current_index(self.current_index, len(self.timestamps_ns))
@@ -292,17 +278,6 @@ class T4Scene:
             routes = None
         return replace(
             self,
-            outputs=None
-            if self.outputs is None
-            else SceneOutputs(
-                [
-                    row
-                    for row in self.outputs.outputs
-                    if int(self.timestamps_ns[start])
-                    <= row.timestamp_ns
-                    <= int(self.timestamps_ns[stop - 1])
-                ]
-            ),
             timestamps_ns=cut(self.timestamps_ns),
             current_index=integer_index(self.current_index) - start,
             model_data=model_data,
@@ -321,7 +296,6 @@ class T4Scene:
         index = integer_index(index)
         if not 0 <= index < len(self.timestamps_ns):
             raise IndexError(index)
-        output = self.outputs.find(self, index) if self.outputs is not None else None
         return T4Frame(
             frame_index=int(self.frame_indices[index]) if self.frame_indices is not None else index,
             timestamp_ns=int(self.timestamps_ns[index]),
@@ -333,9 +307,6 @@ class T4Scene:
             route=None if self.routes is None else self.routes[index],
             traffic_lights=None if self.traffic_lights is None else self.traffic_lights.at(index),
             cameras=None if self.cameras is None else self.cameras[index],
-            perception_output=output.perception_output if output is not None else None,
-            planning_output=output.planning_output if output is not None else None,
-            output_attributes=output.attributes.copy() if output is not None else None,
             lidar=None if self.lidar is None else self.lidar[index],
             global_origin_3d=self.global_origin_3d,
             goal_pose_3d=optional_row(self.goal_poses_3d, index),
@@ -354,10 +325,6 @@ class T4Scene:
     @property
     def route(self) -> RouteData | None:
         return None if self.routes is None else self.routes[self.current_index]
-
-    @property
-    def current_output(self) -> SceneOutput | None:
-        return self.outputs.find(self) if self.outputs is not None else None
 
     @property
     def current_frame(self) -> T4Frame:
@@ -421,19 +388,6 @@ class T4Scene:
             values = [getattr(frame, name) for frame in frames]
             return values if any(value is not None for value in values) else None
 
-        outputs = [
-            SceneOutput(
-                scene_metadata.scene_id,
-                int(stamp),
-                frame.perception_output,
-                frame.planning_output,
-                attributes=dict(frame.output_attributes or {}),
-            )
-            for stamp, frame in zip(timestamps_ns, frames, strict=True)
-            if frame.output_attributes is not None
-            or frame.perception_output is not None
-            or frame.planning_output is not None
-        ]
         statuses = [frame.ego_status for frame in frames]
         annotations = [frame.annotations for frame in frames]
         return cls(
@@ -456,7 +410,6 @@ class T4Scene:
             else None,
             cameras=sequence("cameras"),
             lidar=sequence("lidar"),
-            outputs=SceneOutputs(outputs) if outputs else None,
             global_origin_3d=current.global_origin_3d,
             goal_poses_3d=stack_optional([frame.goal_pose_3d for frame in frames], (4, 4)),
             start_poses_3d=stack_optional([frame.start_pose_3d for frame in frames], (4, 4)),
@@ -485,11 +438,9 @@ class T4Scene:
         validate_transforms(self.start_poses_3d, "start_poses_3d")
         if self.ego is not None:
             self.ego.validate(count)
-        if self.outputs is not None:
-            self.outputs.validate_for(self)
         if self.object_annotations is not None:
             self.object_annotations.validate(count)
-            self.object_annotations.values.validate_labels(self.scene_metadata.label_taxonomy)
+            self.object_annotations.values.validate_labels()
         if self.map is not None:
             self.map.validate()
         for name in ("cameras", "lidar"):
@@ -504,9 +455,7 @@ class T4Scene:
                     if name == "cameras":
                         for camera in observation.cameras.values():
                             if camera.annotations is not None:
-                                camera.annotations.validate_labels(
-                                    self.scene_metadata.label_taxonomy
-                                )
+                                camera.annotations.validate_labels()
         if self.traffic_lights is not None:
             self.traffic_lights.validate(count)
         if self.routes is not None:

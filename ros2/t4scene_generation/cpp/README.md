@@ -179,10 +179,12 @@ gen::BoxExpansion expansion{{ObjectClassification::CAR, {0.2, 0.5}}};
 auto builder = gen::SceneBuilder::from_yaml(profile_yaml, expansion);
 ```
 
-The generator writes tracked objects to per-frame object annotations by default, with source `ONLINE`.
-Set `resampling.annotations.options.destination: scene_output` to keep confidence values in
-`scene.outputs`. A window contains one snapshot for the current frame. A range contains one
-snapshot per grid timestamp. Use `convert_perception_output()` for a standalone observation.
+The Scene-only builders and their `_with_outputs` counterparts both write
+per-frame tracked-object annotations with source `ONLINE` by default. Set
+`include_object_annotations` to false to omit them. The paired builder returns
+the same Scene and a separate `T4SceneOutputs` for the current window frame or
+every range timestamp. Both results come from the same observation selection.
+
 
 For a standalone tracked-object message in sensor coordinates, pass its
 message-to-Scene rigid transform to `convert_tracked_objects()`. The 4×4

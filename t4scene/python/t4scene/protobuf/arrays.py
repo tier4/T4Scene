@@ -141,9 +141,12 @@ SPECS = {
         "distortion": _spec(_F64, (None,)),
     },
     "Lidar": {"lidar_pc": _spec("<f4", (None, 5))},
-    "PerceptionOutput": {
-        "label_probabilities": _spec(_F64, (None,)),
-        "existence_probabilities": _spec(_F64, (None,)),
+    **{
+        kind: {
+            "label_probabilities": _spec(_F64, (None,)),
+            "existence_probabilities": _spec(_F64, (None,)),
+        }
+        for kind in ("BoxDetections", "CylinderDetections", "PolygonDetections")
     },
     "PlanningOutput": {
         "poses": _spec(_F64, (None, None, 3), allow_mask=False),

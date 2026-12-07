@@ -52,29 +52,29 @@ struct TagInterval {
 };
 struct Tag {
   std::string key, value;
+};
+struct TagGroup {
+  std::vector<Tag> values;
   std::variant<std::monostate, int64_t, TagInterval> timing{};
 };
-using TagSet = std::vector<Tag>;
 struct TagTaxonomy {
   std::string version;
   std::optional<std::string> description{};
 };
-struct LabelTaxonomy {
-  std::string version;
-  std::map<int64_t, std::string> mapping{};
+struct T4SceneTags {
+  std::string scene_id;
+  std::vector<TagGroup> tags;
+  std::optional<TagTaxonomy> tag_taxonomy{};
 };
 struct SceneMetadata {
   std::string scene_id{};
   std::optional<std::string> recording_id{};
-  TagSet tags{};
   // Nonempty when set: the vehicle that recorded the Scene, as its source names
   // it.
   std::optional<std::string> vehicle_id{};
-  std::optional<LabelTaxonomy> label_taxonomy{};
-  std::optional<TagTaxonomy> tag_taxonomy{};
+  std::optional<std::string> label_taxonomy_version{};
   ObjectAnnotationSource object_annotation_source =
       ObjectAnnotationSource::Unspecified;
-  std::map<std::string, std::string> attributes{};
 };
 
 struct EgoShape {
@@ -197,23 +197,38 @@ using BoxAnnotations = BoxObjects;
 using CylinderAnnotations = CylinderObjects;
 using PolygonAnnotations = PolygonObjects;
 
-struct PerceptionOutput {
-  Objects objects{};
+template <class G> struct Detections {
+  G objects{};
   std::optional<Array<double>> label_probabilities{}, existence_probabilities{};
+};
+struct PerceptionOutput {
+  std::optional<int64_t> timestamp_ns{};
+  std::optional<Detections<BoxObjects>> boxes{};
+  std::optional<Detections<CylinderObjects>> cylinders{};
+  std::optional<Detections<PolygonObjects>> polygons{};
+  Objects as_objects() const {
+    Objects out;
+    out.timestamp_ns = timestamp_ns;
+    if (boxes)
+      out.boxes = boxes->objects;
+    if (cylinders)
+      out.cylinders = cylinders->objects;
+    if (polygons)
+      out.polygons = polygons->objects;
+    return out;
+  }
   void validate() const;
 };
 
 struct SceneOutput {
-  std::string scene_id{};
   int64_t timestamp_ns{};
   std::optional<PerceptionOutput> perception_output{};
   std::optional<PlanningOutput> planning_output{};
-  std::map<std::string, std::string> attributes{};
   static SceneOutput for_scene(const T4Scene &);
-  bool is_for(const T4Scene &) const;
   void validate() const;
 };
-struct SceneOutputs {
+struct T4SceneOutputs {
+  std::string scene_id{};
   std::vector<SceneOutput> outputs{};
   const SceneOutput *find(const T4Scene &) const;
   const SceneOutput *find(const T4Scene &, size_t index) const;
@@ -354,8 +369,6 @@ struct T4Scene {
   // float64 [T,4,4] start-to-Scene transforms of the route each row follows.
   std::optional<Array<double>> start_poses_3d{};
 
-  std::optional<SceneOutputs> outputs{};
-
   std::size_t size() const { return timestamps_ns.size(); }
   void validate() const;
   // [start, stop) must retain the current row. Only nonempty model_data
@@ -397,9 +410,6 @@ struct T4Frame {
   std::optional<Array<double>> goal_pose_3d;
   std::optional<ModelData> model_data;
   std::optional<Array<double>> start_pose_3d{};
-  std::optional<PerceptionOutput> perception_output{};
-  std::optional<PlanningOutput> planning_output{};
-  std::optional<std::map<std::string, std::string>> output_attributes{};
 };
 
 } // namespace t4scene
