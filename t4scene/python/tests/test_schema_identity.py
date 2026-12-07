@@ -17,10 +17,15 @@ def test_generated_schema_identity():
 
 def test_message_fields_are_numbered_in_declaration_order():
     def check(message):
-        assert not message.reserved_range and not message.reserved_name, message.name
-        assert [field.number for field in message.field] == list(
-            range(1, len(message.field) + 1)
-        ), message.name
+        numbers = [field.number for field in message.field]
+        reserved = {n for span in message.reserved_range for n in range(span.start, span.end)}
+        assert numbers == [n for n in range(1, max(numbers, default=0) + 1) if n not in reserved], (
+            message.name
+        )
+        if message.name == "SceneMetadata":
+            assert reserved == {3}
+            assert "legacy_tags" in message.reserved_name
+            assert "legacy_tags" not in {field.name for field in message.field}
         for nested in message.nested_type:
             check(nested)
 

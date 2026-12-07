@@ -334,6 +334,8 @@ def test_single_row_route_table(cpp_exchange, rich_scene, tmp_path, row):
         "polygon",
         "tag",
         "tag-space",
+        "tag-utf8",
+        "mixed-tags",
         "tag-version",
     ],
 )
@@ -384,8 +386,18 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
         wire.map.global_origin.cos_yaw = 0
     if case == "tag-version":
         wire.scene_metadata.tag_taxonomy.ClearField("version")
-    elif case in ("tag", "tag-space"):
-        wire.scene_metadata.legacy_tags.append("rain" if case == "tag" else "rain:\u3000heavy")
+    elif case in ("tag", "tag-space", "tag-utf8", "mixed-tags"):
+        # Field 3, wire type 2, as emitted by a v0.1.0 metadata writer.
+        legacy = {
+            "tag": b"\x1a\x04rain",
+            "tag-space": b"\x1a\x0drain:\xe3\x80\x80heavy",
+            "tag-utf8": b"\x1a\x06rain:\xff",
+            "mixed-tags": b"\x1a\x08road:wet",
+        }
+        wire.scene_metadata.ClearField("tags")
+        if case == "mixed-tags":
+            wire.scene_metadata.tags.SetInParent()
+        wire.scene_metadata.MergeFromString(legacy[case])
     with pytest.raises(ValueError):
         T4Scene.from_proto(wire)
     source = tmp_path / "invalid.pb"
@@ -454,11 +466,22 @@ def test_existing_wire_heading_round_trips_through_both_sdks(cpp_exchange, rich_
 def test_tags_normalized_in_both_decoders(cpp_exchange, rich_scene, tmp_path):
     wire = rich_scene.to_proto()
     wire.scene_metadata.ClearField("tags")
-    wire.scene_metadata.legacy_tags.extend(["road:wet", "road:wet", "season:winter"])
+    released_tags = b"\x1a\x08road:wet\x1a\x08road:wet\x1a\x0dseason:winter"
+    wire.scene_metadata.MergeFromString(released_tags)
     source, output = tmp_path / "in", tmp_path / "out"
     source.write_bytes(wire.SerializeToString())
     subprocess.run([cpp_exchange, source, output], check=True)
-    expected = T4Scene.from_proto(wire).scene_metadata.tags
+    migrated = T4Scene.from_proto(wire)
+    for metadata in (
+        migrated.to_proto().scene_metadata,
+        pb.T4Scene.FromString(output.read_bytes()).scene_metadata,
+    ):
+        assert metadata.HasField("tags")
+        clean = pb.SceneMetadata()
+        clean.CopyFrom(metadata)
+        clean.DiscardUnknownFields()
+        assert clean == metadata
+    expected = migrated.scene_metadata.tags
     assert expected.sample == (("road", "wet"), ("season", "winter"))
     assert (
         T4Scene.from_proto(pb.T4Scene.FromString(output.read_bytes())).scene_metadata.tags

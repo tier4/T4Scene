@@ -18,10 +18,11 @@ message TagTaxonomy {
   optional string description = 2; // Human-readable explanation of the keys and values.
 }
 message SceneMetadata {
+  // v0.1.0 stored whole-sample strings here. New writers use tags (field 5).
+  reserved 3;
+  reserved "legacy_tags";
   string scene_id = 1;
   optional string recording_id = 2;
-  // v0.1.0 whole-sample labels. New writers use structured tags.
-  repeated string legacy_tags = 3;
   // Nonempty when set: the vehicle that recorded the Scene, as its source names it.
   optional string vehicle_id = 4;
   TagSet tags = 5;
@@ -211,6 +212,6 @@ message TagInterval {
   optional int64 key_ns = 4; // Representative instant within the interval.
 }
 message TagSet {
-  repeated Tag sample = 1; // Whole-Scene labels without timestamps, including migrated v0.1.0 tags.
+  repeated Tag sample = 1; // Key/value labels that apply to the entire Scene.
   repeated TagInterval intervals = 2;
 }

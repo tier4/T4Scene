@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <google/protobuf/unknown_field_set.h>
+#include <google/protobuf/wire_format_lite.h>
 #include <t4_scene/protobuf/arrays.hpp>
 #include <t4_scene/protobuf/model_data.hpp>
 #include <t4_scene/protobuf/t4_scene.pb.h>
@@ -220,13 +222,26 @@ inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
     if (in.tag_taxonomy().has_description())
       taxonomy.description = in.tag_taxonomy().description();
   }
-  require(!in.has_tags() || in.legacy_tags().empty(),
-          "mixed legacy and structured tags");
+  // Released v0.1.0 used field 3 for repeated UTF-8 strings.
+  std::vector<std::string> legacy;
+  const auto &unknown = in.GetReflection()->GetUnknownFields(in);
+  for (int i = 0; i < unknown.field_count(); ++i) {
+    const auto &field = unknown.field(i);
+    if (field.number() == 3 &&
+        field.type() == google::protobuf::UnknownField::TYPE_LENGTH_DELIMITED) {
+      const auto &label = field.length_delimited();
+      using google::protobuf::internal::WireFormatLite;
+      require(WireFormatLite::VerifyUtf8String(label.data(), label.size(),
+                                               WireFormatLite::PARSE,
+                                               "SceneMetadata.tags"),
+              "legacy tag must contain UTF-8");
+      legacy.push_back(label);
+    }
+  }
+  require(!in.has_tags() || legacy.empty(), "mixed legacy and structured tags");
   if (in.has_tags())
     out.tags = from_proto(in.tags());
   else {
-    std::vector<std::string> legacy(in.legacy_tags().begin(),
-                                    in.legacy_tags().end());
     for (const auto &item : scene_detail::normalized_tags(legacy)) {
       auto split = item.find(':');
       out.tags.sample.emplace_back(item.substr(0, split),

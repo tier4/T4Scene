@@ -314,7 +314,9 @@ and by which metrics, belongs to the evaluating tool.
 
 ## Tag sets
 
-`SceneMetadata.tags` holds structured key/value pairs. Entries in `sample` apply
+`SceneMetadata.tags` (field 5) holds structured key/value pairs. Field 3 is
+reserved. Both SDKs migrate its v0.1.0 binary strings into whole-sample tags
+when reading an old Scene. Entries in `sample` apply
 to the whole sample. Each entry in `intervals` carries its own pairs and
 recording-clock range `[start_ns, end_ns)`. Equal endpoints represent one
 instant. An optional `key_ns` marks a representative time within the range.

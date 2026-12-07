@@ -30,7 +30,7 @@ compatibility.
 - Breaking change (`breaking-change`): `SceneMetadata.tags` is a structured
   `TagSet` with whole-sample and interval labels. Scene metadata may also
   carry a tag vocabulary version and a plain-text description of its keys and values. Both SDKs read the v0.1.0
-  string column (field 3) and split each label at its first colon. New writers
+  string column (now reserved field 3) and split each label at its first colon. New writers
   use field 5. Upgrade readers before writing structured tags. For example,
   `weather:rain` becomes a sample tag with key `weather` and value `rain`.
 - The generated protobuf definitions are split across `common.proto`,

@@ -6,6 +6,7 @@ from dataclasses import fields
 from operator import index
 
 import numpy as np
+from google.protobuf.unknown_fields import UnknownFieldSet
 
 from t4scene.data.tag_set import TagSet, TagTaxonomy
 from t4scene.data.output import SceneOutput
@@ -166,6 +167,20 @@ def _check_window_offsets(scene, start, stop):
             )
 
 
+def _read_metadata_tags(metadata):
+    # Released v0.1.0 used field 3 for repeated UTF-8 strings.
+    legacy = tuple(
+        field.data.decode("utf-8")
+        for field in UnknownFieldSet(metadata)
+        if field.field_number == 3 and field.wire_type == 2
+    )
+    if metadata.HasField("tags"):
+        if legacy:
+            raise ValueError("mixed legacy and structured tags")
+        return TagSet.from_proto(metadata.tags)
+    return TagSet.from_legacy(legacy)
+
+
 def from_proto(
     message: pb.T4Scene,
     *,
@@ -224,8 +239,6 @@ def from_proto(
             if not block.HasField(name):
                 raise ValueError(f"missing required annotations field: {name}")
         annotations = read_block(block, ObjectAnnotationSequence, lazy_strings=window)
-    if metadata.legacy_tags and metadata.HasField("tags"):
-        raise ValueError("mixed legacy and structured tags")
     if message.HasField("output"):
         output = message.output
         times = columns["timestamps_ns"]
@@ -239,9 +252,7 @@ def from_proto(
         scene_metadata=SceneMetadata(
             scene_id=metadata.scene_id,
             recording_id=metadata.recording_id if metadata.HasField("recording_id") else None,
-            tags=TagSet.from_proto(metadata.tags)
-            if metadata.HasField("tags")
-            else TagSet.from_legacy(tuple(metadata.legacy_tags)),
+            tags=_read_metadata_tags(metadata),
             label_taxonomy=LabelTaxonomy(
                 metadata.label_taxonomy.version,
                 dict(metadata.label_taxonomy.mapping),
