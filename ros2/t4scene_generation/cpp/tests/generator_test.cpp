@@ -446,7 +446,7 @@ int main(int argc, char **argv) {
       try {
         operation();
       } catch (const std::invalid_argument &error) {
-        return std::string_view(error.what()) == "expected key:value tag";
+        return std::string_view(error.what()) == "invalid tag key";
       }
       return false;
     };
