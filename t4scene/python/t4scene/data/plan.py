@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Sequence
+
+from .output import OutputMetadata, check_scene_digest, validate_output_keys
 
 import numpy as np
 
@@ -61,13 +64,13 @@ class PlanningOutput:
         return np.int64(self.timestamp_ns) + steps * np.int64(self.interval_ns)
 
     def to_proto(self, *, validate=True):
-        from t4scene.protobuf import output_pb2
+        from t4scene.protobuf import planning_output_pb2
         from t4scene.protobuf.plans import write_planning
 
         value = to_numpy(self, detach=True, copy_arrays=False) if contains_tensor(self) else self
         if validate:
             value.validate()
-        message = output_pb2.PlanningOutput()
+        message = planning_output_pb2.PlanningOutput()
         write_planning(value, message)
         return message
 
@@ -79,3 +82,44 @@ class PlanningOutput:
         if validate:
             value.validate()
         return value
+
+
+@dataclass(slots=True)
+class PlanningOutputs:
+    """Module outputs for one input Scene."""
+
+    meta: OutputMetadata
+    outputs: Sequence[PlanningOutput] = field(default_factory=list)
+
+    def validate(self):
+        validate_output_keys(self.outputs, PlanningOutput)
+        self.meta.validate()
+        for row in self.outputs:
+            row.validate()
+
+    def to_proto(self, *, validate=True):
+        from t4scene.protobuf import planning_output_pb2
+
+        if validate:
+            validate_output_keys(self.outputs, PlanningOutput)
+            self.meta.validate()
+        return planning_output_pb2.PlanningOutputs(
+            meta=self.meta.to_proto(),
+            outputs=[row.to_proto(validate=validate) for row in self.outputs],
+        )
+
+    @classmethod
+    def from_proto(cls, message, *, validate=True, expected_scene_sha256=None):
+        if not message.HasField("meta"):
+            raise ValueError("output meta is required")
+        meta = OutputMetadata.from_proto(message.meta)
+        check_scene_digest(meta, expected_scene_sha256)
+        if validate:
+            meta.validate()
+        batch = cls(
+            meta,
+            [PlanningOutput.from_proto(row, validate=validate) for row in message.outputs],
+        )
+        if validate:
+            validate_output_keys(batch.outputs, PlanningOutput)
+        return batch

@@ -153,6 +153,13 @@ Group cut_columns(const Group &value, std::size_t first, std::size_t count) {
   out.accelerations = cut(value.accelerations, first, count);
   out.labels = cut(value.labels, first, count);
   out.orientations = cut(value.orientations, first, count);
+  if (value.source_label) {
+    require(first <= value.source_label->size() &&
+                count <= value.source_label->size() - first,
+            "source_label count mismatch");
+    out.source_label.emplace(value.source_label->begin() + first,
+                             value.source_label->begin() + first + count);
+  }
   if (value.track_ids) {
     require(first <= value.track_ids->size() &&
                 count <= value.track_ids->size() - first,
@@ -208,6 +215,11 @@ template <typename Group> void check_objects(const Group &group) {
               (known_count == 4 && close(std::sqrt(squared), 1)),
           "object orientation must be a known unit quaternion or fully masked");
     }
+  }
+  if (group.source_label) {
+    require(group.source_label->size() == n, "source_label count mismatch");
+    for (const auto &name : *group.source_label)
+      require(!name || !name->empty(), "source_label must be nonempty");
   }
   if (group.track_ids)
     require(group.track_ids->size() == n, "track ID count mismatch");
@@ -511,59 +523,6 @@ inline void check_ids(const Objects &objects,
 
 // Validate the shared physical data contract independently of consumer
 // profiles.
-inline void validate_tags(const T4SceneTags &collection) {
-  using namespace scene_detail;
-  require(!collection.scene_id.empty(), "tag scene_id must be nonempty");
-  if (collection.tag_taxonomy) {
-    const auto &v = *collection.tag_taxonomy;
-    require(!v.version.empty() && !tag_boundary_space(v.version),
-            "invalid tag taxonomy version");
-    require(!v.description || (!v.description->empty() &&
-                               !tag_boundary_space(*v.description)),
-            "invalid tag taxonomy description");
-  }
-  for (const auto &group : collection.tags) {
-    require(!group.values.empty(), "tag group requires key/value pairs");
-    std::set<std::pair<std::string, std::string>> seen;
-    for (const auto &tag : group.values) {
-      require(seen.emplace(tag.key, tag.value).second,
-              "duplicate tag in group");
-      require(!tag.key.empty() && tag.key.find(':') == std::string::npos &&
-                  !tag_boundary_space(tag.key),
-              "invalid tag key");
-      require(!tag.value.empty() && !tag_boundary_space(tag.value),
-              "invalid tag value");
-    }
-    if (const auto &span = group.interval_ns) {
-      require(span->start_ns < span->end_ns, "invalid time interval");
-      require(!group.at_ns || (span->start_ns <= *group.at_ns &&
-                               *group.at_ns < span->end_ns),
-              "tag at_ns must fall within interval_ns");
-    }
-  }
-}
-inline std::vector<std::string> scene_tags(const T4SceneTags &collection,
-                                           const T4Scene &scene,
-                                           TagScope scope = TagScope::Window) {
-  scene_detail::require(collection.scene_id == scene.scene_metadata.scene_id,
-                        "tags must match the Scene ID");
-  const auto first = scene.timestamps_ns.at(
-      scope == TagScope::Anchor ? scene.current_index : 0);
-  const auto last = scene.timestamps_ns.at(
-      scope == TagScope::Anchor ? scene.current_index : scene.size() - 1);
-  std::vector<std::string> result;
-  for (const auto &group : collection.tags) {
-    if (const auto &span = group.interval_ns) {
-      if (span->start_ns > last || span->end_ns <= first)
-        continue;
-    } else if (group.at_ns && (*group.at_ns < first || *group.at_ns > last)) {
-      continue;
-    }
-    for (const auto &tag : group.values)
-      result.push_back(tag.key + ":" + tag.value);
-  }
-  return scene_detail::normalized_tags(result);
-}
 inline void PerceptionOutput::validate() const {
   using namespace scene_detail;
   const auto objects = as_objects();
@@ -584,19 +543,42 @@ inline void PerceptionOutput::validate() const {
   scores(cylinders);
   scores(polygons);
 }
-inline void T4SceneOutputs::validate() const {
-  scene_detail::require(!scene_id.empty(),
-                        "output scene_id must be a nonempty string");
-  const auto check = [](const auto &records) {
-    std::set<int64_t> stamps;
-    for (const auto &record : records) {
-      scene_detail::require(stamps.insert(record.timestamp_ns).second,
-                            "duplicate module output timestamp_ns");
-      record.validate();
-    }
-  };
-  check(perception_outputs);
-  check(planning_outputs);
+namespace scene_detail {
+inline void check_output_metadata(
+    const OutputMetadata &meta,
+    const std::optional<std::string> &expected = std::nullopt) {
+  if (expected)
+    require(meta.scene_sha256 && *meta.scene_sha256 == *expected,
+            "output Scene digest missing or mismatched");
+  require(!meta.scene_id.empty(), "output scene_id must be a nonempty string");
+  if (const auto &digest = meta.scene_sha256)
+    require(digest->size() == 64 &&
+                digest->find_first_not_of("0123456789abcdef") ==
+                    std::string::npos,
+            "scene_sha256 requires 64 lowercase hex digits");
+  if (const auto &producer = meta.producer)
+    require(!producer->name.empty() &&
+                (!producer->revision || !producer->revision->empty()) &&
+                (!producer->training_data || !producer->training_data->empty()),
+            "output producer fields must be nonempty");
+}
+template <typename Output>
+void validate_module_outputs(const std::vector<Output> &records) {
+  std::set<int64_t> stamps;
+  for (const auto &record : records) {
+    require(stamps.insert(record.timestamp_ns).second,
+            "duplicate module output timestamp_ns");
+    record.validate();
+  }
+}
+} // namespace scene_detail
+inline void PerceptionOutputs::validate() const {
+  scene_detail::check_output_metadata(meta);
+  scene_detail::validate_module_outputs(outputs);
+}
+inline void PlanningOutputs::validate() const {
+  scene_detail::check_output_metadata(meta);
+  scene_detail::validate_module_outputs(outputs);
 }
 inline void T4Scene::validate() const {
   using namespace scene_detail;
@@ -628,9 +610,10 @@ inline void T4Scene::validate() const {
           "unknown object annotation source");
   require(!scene_metadata.scene_id.empty(),
           "scene_id must be a nonempty string");
-  if (scene_metadata.label_version)
-    require(*scene_metadata.label_version == default_label_taxonomy,
-            "unsupported public label taxonomy version");
+  normalized_tags(scene_metadata.tags);
+  require(!scene_metadata.source_label_taxonomy ||
+              !scene_metadata.source_label_taxonomy->empty(),
+          "source_label_taxonomy must be nonempty");
   if (object_annotations)
     check_labels(object_annotations->values);
   if (global_origin_3d)

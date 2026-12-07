@@ -2,40 +2,11 @@ syntax = "proto3";
 package t4scene.protobuf;
 
 import "common.proto";
-import "objects.proto";
 
-// Independent module timelines for one run against one immutable Scene.
-// Timestamps are unique within each module and need not fall on the Scene grid.
-message T4SceneOutputs {
-  string scene_id = 1;
-  repeated PerceptionOutput perception_outputs = 2;
-  repeated PlanningOutput planning_outputs = 3;
-}
-
-// One observed batch, including an empty observation. Geometry uses the owning Scene axes.
-message PerceptionOutput {
-  optional int64 timestamp_ns = 1; // Required measurement time on the recording clock. Zero is valid.
-  BoxDetections boxes = 2;
-  CylinderDetections cylinders = 3;
-  PolygonDetections polygons = 4;
-}
-
-// Scores in each group are optional float64 [N], aligned with its object rows.
-// Mask unknown probabilities. Known values are finite and in [0,1].
-message BoxDetections {
-  BoxObjects objects = 1;
-  NumericArray label_probabilities = 2;
-  NumericArray existence_probabilities = 3;
-}
-message CylinderDetections {
-  CylinderObjects objects = 1;
-  NumericArray label_probabilities = 2;
-  NumericArray existence_probabilities = 3;
-}
-message PolygonDetections {
-  PolygonObjects objects = 1;
-  NumericArray label_probabilities = 2;
-  NumericArray existence_probabilities = 3;
+// Planning results for one Scene. Module timestamps are unique within this batch.
+message PlanningOutputs {
+  OutputMetadata meta = 1; // Required for every batch, including an empty one.
+  repeated PlanningOutput outputs = 2;
 }
 
 // Trajectories in vehicle axes at the plan reference time.

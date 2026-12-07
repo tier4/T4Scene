@@ -1,59 +1,87 @@
-"""Independent perception and planning timelines for one Scene."""
+"""Validation shared by independently exchanged module results."""
 
-from dataclasses import dataclass, field
-from typing import Sequence
+from dataclasses import dataclass
+import re
 
-from .perception import PerceptionOutput
-from .plan import PlanningOutput
 from .timestamps import as_int64
 
 
 @dataclass(slots=True)
-class T4SceneOutputs:
+class OutputProducer:
+    name: str
+    revision: str | None = None
+    training_data: str | None = None
+
+
+@dataclass(slots=True)
+class OutputMetadata:
     scene_id: str
-    perception_outputs: Sequence[PerceptionOutput] = field(default_factory=list)
-    planning_outputs: Sequence[PlanningOutput] = field(default_factory=list)
+    scene_sha256: str | None = None
+    producer: OutputProducer | None = None
 
-    def _validate_keys(self):
-        if not isinstance(self.scene_id, str) or not self.scene_id:
-            raise ValueError("output scene_id must be a nonempty string")
-        for records, record_type in (
-            (self.perception_outputs, PerceptionOutput),
-            (self.planning_outputs, PlanningOutput),
-        ):
-            timestamps = set()
-            for record in records:
-                if not isinstance(record, record_type):
-                    raise ValueError(f"expected {record_type.__name__} records")
-                stamp = as_int64(record.timestamp_ns, "output timestamp_ns")
-                if stamp in timestamps:
-                    raise ValueError(f"duplicate {record_type.__name__} timestamp_ns")
-                timestamps.add(stamp)
+    def to_proto(self):
+        from t4scene.protobuf import common_pb2
 
-    def validate(self):
-        self._validate_keys()
-        for records in (self.perception_outputs, self.planning_outputs):
-            for record in records:
-                record.validate()
-
-    def to_proto(self, *, validate=True):
-        from t4scene.protobuf import output_pb2
-
-        if validate:
-            self._validate_keys()
-        return output_pb2.T4SceneOutputs(
-            scene_id=self.scene_id,
-            perception_outputs=[r.to_proto(validate=validate) for r in self.perception_outputs],
-            planning_outputs=[r.to_proto(validate=validate) for r in self.planning_outputs],
-        )
+        msg = common_pb2.OutputMetadata(scene_id=self.scene_id, scene_sha256=self.scene_sha256)
+        if self.producer is not None:
+            p = self.producer
+            msg.producer.CopyFrom(
+                common_pb2.OutputProducer(
+                    name=p.name, revision=p.revision, training_data=p.training_data
+                )
+            )
+        return msg
 
     @classmethod
-    def from_proto(cls, message, *, validate=True):
-        batch = cls(
-            message.scene_id,
-            [PerceptionOutput.from_proto(r, validate=validate) for r in message.perception_outputs],
-            [PlanningOutput.from_proto(r, validate=validate) for r in message.planning_outputs],
+    def from_proto(cls, msg):
+        producer = None
+        if msg.HasField("producer"):
+            p = msg.producer
+            producer = OutputProducer(
+                p.name,
+                p.revision if p.HasField("revision") else None,
+                p.training_data if p.HasField("training_data") else None,
+            )
+        return cls(
+            msg.scene_id, msg.scene_sha256 if msg.HasField("scene_sha256") else None, producer
         )
-        if validate:
-            batch._validate_keys()
-        return batch
+
+    def validate(self):
+        if not isinstance(self.scene_id, str) or not self.scene_id:
+            raise ValueError("output scene_id must be a nonempty string")
+        if self.scene_sha256 is not None and not (
+            isinstance(self.scene_sha256, str) and re.fullmatch("[0-9a-f]{64}", self.scene_sha256)
+        ):
+            raise ValueError("scene_sha256 requires 64 lowercase hex digits")
+        if self.producer is not None:
+            p = self.producer
+            if (
+                not isinstance(p, OutputProducer)
+                or not isinstance(p.name, str)
+                or not p.name
+                or any(
+                    x is not None and not (isinstance(x, str) and x)
+                    for x in (p.revision, p.training_data)
+                )
+            ):
+                raise ValueError("output producer fields must be nonempty")
+
+
+def check_scene_digest(meta, expected):
+    if expected is not None and (
+        meta.scene_sha256 != expected
+        or not isinstance(expected, str)
+        or not re.fullmatch("[0-9a-f]{64}", expected)
+    ):
+        raise ValueError("output Scene digest missing or mismatched")
+
+
+def validate_output_keys(records, record_type):
+    stamps = set()
+    for record in records:
+        if not isinstance(record, record_type):
+            raise ValueError(f"expected {record_type.__name__} records")
+        stamp = as_int64(record.timestamp_ns, "output timestamp_ns")
+        if stamp in stamps:
+            raise ValueError(f"duplicate {record_type.__name__} timestamp_ns")
+        stamps.add(stamp)

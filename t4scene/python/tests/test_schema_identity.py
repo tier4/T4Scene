@@ -5,8 +5,8 @@ from google.protobuf.descriptor_pb2 import FileDescriptorProto
 from t4scene.protobuf import (
     common_pb2,
     objects_pb2,
-    output_pb2,
-    tags_pb2,
+    planning_output_pb2,
+    perception_output_pb2,
     t4_scene_pb2,
 )
 
@@ -24,7 +24,7 @@ def test_message_fields_are_numbered_in_declaration_order():
             message.name
         )
         if message.name == "SceneMetadata":
-            assert reserved == {3}
+            assert next(field.name for field in message.field if field.number == 3) == "tags"
             assert "legacy_tags" not in {field.name for field in message.field}
         for nested in message.nested_type:
             check(nested)
@@ -32,8 +32,8 @@ def test_message_fields_are_numbered_in_declaration_order():
     for module in (
         common_pb2,
         objects_pb2,
-        output_pb2,
-        tags_pb2,
+        planning_output_pb2,
+        perception_output_pb2,
         t4_scene_pb2,
     ):
         schema = FileDescriptorProto()

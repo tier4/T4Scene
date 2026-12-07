@@ -32,7 +32,8 @@ from .frame import T4Frame
 from .lidar import Lidar
 from .map import MapData, MapReference
 from .model_data import ModelData, validate_model_data
-from .objects import ObjectSequence, DEFAULT_LABEL_TAXONOMY
+from .objects import ObjectSequence
+from .tags import normalize_tags
 from .route import RouteData, RouteSequence
 from .timestamps import as_int64, scene_interval_ns, validate_current_index
 from .traffic_light import TrafficLightSequence
@@ -47,17 +48,21 @@ class SceneMetadata:
 
     scene_id: str  # Unique identity of this version of the input Scene.
     recording_id: str | None = None  # Recording boundary identity; never joins separate recordings.
+    tags: tuple[str, ...] = ()
     # The vehicle that recorded the Scene, as its source names it.
     vehicle_id: str | None = field(default=None, kw_only=True)
 
-    label_version: str | None = None
+    source_label_taxonomy: str | None = field(default=None, kw_only=True)
     object_annotation_source: str | None = field(default=None, kw_only=True)
 
     def validate(self):
         if not isinstance(self.scene_id, str) or not self.scene_id:
             raise ValueError("scene_id must be a nonempty string")
-        if self.label_version not in (None, DEFAULT_LABEL_TAXONOMY):
-            raise ValueError("unsupported public label taxonomy version")
+        normalize_tags(self.tags)
+        if self.source_label_taxonomy is not None and not (
+            isinstance(self.source_label_taxonomy, str) and self.source_label_taxonomy
+        ):
+            raise ValueError("source_label_taxonomy must be nonempty")
         if self.object_annotation_source not in (
             None,
             "human",
@@ -70,6 +75,7 @@ class SceneMetadata:
             )
 
     def __post_init__(self):
+        self.tags = normalize_tags(self.tags)
         self.validate()
         if self.vehicle_id is not None and (
             not isinstance(self.vehicle_id, str) or not self.vehicle_id

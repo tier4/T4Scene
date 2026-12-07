@@ -155,25 +155,33 @@ void check_reanchor_roundtrip() {
 }
 
 void check_plan_roundtrip() {
-  t4scene::T4SceneOutputs batch{"drive/0001"};
-  batch.planning_outputs.push_back(
+  t4scene::PlanningOutputs batch{{"drive/0001"}};
+  batch.outputs.push_back(
       {1100, 100,
        t4scene::Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3}),
        t4scene::Array<double>::from_values({0.9}, {1}), 3});
-  batch.planning_outputs.push_back(
+  batch.outputs.push_back(
       {5000, 250, t4scene::Array<double>::from_values({1, 0, 0}, {1, 1, 3})});
-  auto message = parse<wire::T4SceneOutputs>(serialize(to_proto(batch)));
+  auto message = parse<wire::PlanningOutputs>(serialize(to_proto(batch)));
   const auto restored = from_proto(message);
+  const std::string digest(64, 'a');
+  message.mutable_meta()->set_scene_sha256(digest);
+  require(from_proto(message, digest).meta.scene_sha256 == digest,
+          "matching Scene digest");
+  try {
+    (void)from_proto(message, std::string(64, 'b'));
+    throw std::runtime_error("a mismatched Scene digest was accepted");
+  } catch (const std::invalid_argument &) {
+  }
   message.Clear();
-  require(restored.planning_outputs.size() == 2,
-          "output count survives exchange");
-  const auto &plan = restored.planning_outputs[0];
-  require(restored.scene_id == "drive/0001" && plan.timestamp_ns == 1100 &&
+  require(restored.outputs.size() == 2, "output count survives exchange");
+  const auto &plan = restored.outputs[0];
+  require(restored.meta.scene_id == "drive/0001" && plan.timestamp_ns == 1100 &&
               plan.interval_ns == 100 && plan.poses.at(4) == 0.5 &&
               plan.scores && plan.scores->at(0) == 0.9 &&
               plan.turn_indicator == 3,
           "plan fields round-trip");
-  const auto &second = restored.planning_outputs[1];
+  const auto &second = restored.outputs[1];
   require(!second.scores && !second.turn_indicator,
           "optional plan fields stay absent");
 
@@ -185,7 +193,7 @@ void check_plan_roundtrip() {
     }
     return false;
   };
-  const auto valid = to_proto(batch.planning_outputs[0]);
+  const auto valid = to_proto(batch.outputs[0]);
   auto missing = valid;
   missing.clear_poses();
   auto narrow = valid;
@@ -194,10 +202,10 @@ void check_plan_roundtrip() {
   unset.set_interval_ns(0);
   auto indicator = valid;
   indicator.set_turn_indicator(5);
-  wire::T4SceneOutputs twice;
-  twice.set_scene_id("drive/0001");
-  *twice.add_planning_outputs() = valid;
-  *twice.add_planning_outputs() = valid;
+  wire::PlanningOutputs twice;
+  twice.mutable_meta()->set_scene_id("drive/0001");
+  *twice.add_outputs() = valid;
+  *twice.add_outputs() = valid;
   require(rejected(missing) && rejected(narrow) && rejected(unset) &&
               rejected(indicator) && rejected(twice),
           "invalid plan wires are rejected");

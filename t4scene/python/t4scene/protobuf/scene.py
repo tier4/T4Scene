@@ -6,6 +6,7 @@ from dataclasses import fields
 from operator import index
 
 import numpy as np
+from t4scene.data.tags import normalize_tags
 
 from t4scene.data.ego import EgoSequence
 from t4scene.data.objects import ObjectSequence
@@ -60,12 +61,13 @@ def to_proto(
     result = pb.T4Scene(current_index=scene.current_index)
     metadata = result.scene_metadata
     metadata.scene_id = scene.scene_metadata.scene_id
+    metadata.tags.extend(normalize_tags(scene.scene_metadata.tags))
     if scene.scene_metadata.object_annotation_source is not None:
         metadata.object_annotation_source = pb.SceneMetadata.ObjectAnnotationSource.Value(
             scene.scene_metadata.object_annotation_source.upper()
         )
-    if scene.scene_metadata.label_version is not None:
-        metadata.label_version = scene.scene_metadata.label_version
+    if scene.scene_metadata.source_label_taxonomy is not None:
+        metadata.source_label_taxonomy = scene.scene_metadata.source_label_taxonomy
     if scene.scene_metadata.recording_id is not None:
         metadata.recording_id = scene.scene_metadata.recording_id
     if scene.scene_metadata.vehicle_id is not None:
@@ -218,13 +220,16 @@ def from_proto(
     scene = T4Scene(
         scene_metadata=SceneMetadata(
             scene_id=metadata.scene_id,
+            tags=tuple(metadata.tags),
             recording_id=metadata.recording_id if metadata.HasField("recording_id") else None,
             object_annotation_source=pb.SceneMetadata.ObjectAnnotationSource.Name(
                 metadata.object_annotation_source
             ).lower()
             if metadata.object_annotation_source
             else None,
-            label_version=metadata.label_version if metadata.HasField("label_version") else None,
+            source_label_taxonomy=metadata.source_label_taxonomy
+            if metadata.HasField("source_label_taxonomy")
+            else None,
             vehicle_id=metadata.vehicle_id if metadata.HasField("vehicle_id") else None,
         ),
         current_index=message.current_index if current_index is None else current_index,

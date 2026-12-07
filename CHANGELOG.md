@@ -7,30 +7,26 @@ compatibility.
 
 ### Standalone SDK
 
-- `ObjectSequence` represents packed object batches over time.
+- Breaking change (`breaking-change`): `ObjectSequence` represents packed object batches over time.
   `T4Scene.object_annotations` uses it for reference objects, their offsets,
   availability and observation times. When known, their origin is recorded once
   in `SceneMetadata.object_annotation_source`. Use `SIMULATOR` for ground
   truth exported from simulated world state. The v0.1.0 binary layout and Scene
   field number 6 are preserved. Update Scene field access and JSON keys to the
   new name.
-- `T4SceneOutputs` stores one run for one Scene. Its independent sequences
-  `perception_outputs` and `planning_outputs` use measurement time and
-  trajectory origin respectively. Each detection group stores its own probability columns.
-- `SceneMetadata.label_version` references the public object vocabulary.
-  Omitting it selects the released v1 IDs. Both SDKs derive these from the same YAML.
-- Breaking change (`breaking-change`): tags now travel in `T4SceneTags`,
-  keyed by Scene ID. Each event groups its key/value pairs with optional `at_ns` and
-  `interval_ns`. The shared `TimeInterval` stores the start and end.
-  During migration, extract the old metadata field 3 from the original wire
-  message using `T4SceneTags.from_legacy_scene` or C++ `tags_from_legacy_scene`
-  before writing the new Scene and tags separately.
+- Perception and planning exchange separate batches. Each batch requires
+  `meta.scene_id` and can carry a digest of the original input bytes and producer
+  information. Perception uses measurement time and planning uses trajectory origin.
+- The public object label catalog is append-only. A geometry group can also
+  carry the source's finer class per row in `source_label`. Scene metadata
+  can identify the source vocabulary once in `source_label_taxonomy`.
+- Whole-Scene tags retain the released `SceneMetadata.tags` field 3.
 - ROS builders write per-frame tracked-object annotations by default. Each
   `build_*_with_outputs` entry point also returns a separate result batch.
   Both APIs accept `include_object_annotations`. A window exports the measurement selected at its
   current row. A range exports each distinct selected measurement once.
 - The generated protobuf definitions are split across `common.proto`,
-  `objects.proto`, `tags.proto`, `output.proto`, and `t4_scene.proto`.
+  `objects.proto`, `perception_output.proto`, `planning_output.proto`, and `t4_scene.proto`.
   Compile the full set when generating your own bindings. In Python import
   shared arrays from `common_pb2` and object geometry from `objects_pb2`.
   C++ consumers use the corresponding generated headers in `t4_scene/protobuf/`.

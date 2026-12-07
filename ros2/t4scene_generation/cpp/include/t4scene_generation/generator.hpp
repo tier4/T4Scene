@@ -34,7 +34,7 @@ Objects convert_tracked_objects(
 
 struct SceneWithOutputs {
   T4Scene scene;
-  T4SceneOutputs outputs;
+  PerceptionOutputs outputs;
 };
 
 struct WindowWithRoute {
@@ -150,32 +150,32 @@ public:
 private:
   T4Scene convert_impl(const autoware_perception_msgs::msg::TrackedObjects &msg,
                        SceneMetadata meta, bool include_object_annotations,
-                       T4SceneOutputs *outputs) const;
+                       PerceptionOutputs *outputs) const;
   T4Scene build_window_impl(int64_t anchor, SceneMetadata meta,
                             std::optional<int64_t> received_through,
                             bool include_object_annotations,
-                            T4SceneOutputs *outputs) const;
+                            PerceptionOutputs *outputs) const;
   WindowWithRoute
   build_window_with_route_impl(int64_t anchor, SceneMetadata meta,
                                std::optional<int64_t> received_through,
                                bool include_object_annotations,
-                               T4SceneOutputs *outputs) const;
+                               PerceptionOutputs *outputs) const;
   T4Scene build_recorded_window_impl(int64_t anchor, SceneMetadata meta,
                                      std::optional<int64_t> received_through,
                                      bool include_object_annotations,
-                                     T4SceneOutputs *outputs) const;
+                                     PerceptionOutputs *outputs) const;
   WindowWithRoute
   build_recorded_window_with_route_impl(int64_t anchor, SceneMetadata meta,
                                         std::optional<int64_t> received_through,
                                         bool include_object_annotations,
-                                        T4SceneOutputs *outputs) const;
+                                        PerceptionOutputs *outputs) const;
   T4Scene build_latest_window_impl(SceneMetadata meta,
                                    bool include_object_annotations,
-                                   T4SceneOutputs *outputs) const;
+                                   PerceptionOutputs *outputs) const;
   T4Scene build_range_impl(SceneMetadata meta, std::optional<int64_t> start,
                            std::optional<int64_t> end,
                            bool include_object_annotations,
-                           T4SceneOutputs *outputs) const;
+                           PerceptionOutputs *outputs) const;
   struct Impl;
   explicit SceneBuilder(std::unique_ptr<Impl> impl);
   std::unique_ptr<Impl> impl_;

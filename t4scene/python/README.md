@@ -170,15 +170,13 @@ each Scene. See [working with maps](maps.md#exchange-a-map-once).
 
 ## Return a plan for a Scene
 
-Collect planning decisions in `planning_outputs` with the Scene ID. Each plan
-sets the time origin for its trajectories.
+Collect planning decisions in a batch for the input Scene. Each plan sets the
+time origin for its trajectories.
 
 ```python
-from pathlib import Path
-
 import numpy as np
-from t4scene import PlanningOutput, T4SceneOutputs
-from t4scene.protobuf import output_pb2
+from t4scene import OutputMetadata, PlanningOutput, PlanningOutputs
+from t4scene.protobuf import planning_output_pb2
 
 poses = np.zeros((2, 3, 3))
 poses[..., 0] = [2.5, 5.0, 7.5]
@@ -189,38 +187,21 @@ plan = PlanningOutput(
     scores=np.array([0.8, 0.2]),
 )
 print(plan.timestamps_ns())
-Path("outputs.pb").write_bytes(
-    T4SceneOutputs(scene.scene_metadata.scene_id, planning_outputs=[plan])
-    .to_proto()
-    .SerializeToString()
-)
-batch = T4SceneOutputs.from_proto(
-    output_pb2.T4SceneOutputs.FromString(Path("outputs.pb").read_bytes())
-)
-assert batch.planning_outputs[0].timestamp_ns == plan.timestamp_ns
+meta = OutputMetadata(scene_id=scene.scene_metadata.scene_id)
+payload = PlanningOutputs(meta, outputs=[plan]).to_proto().SerializeToString()
+batch = PlanningOutputs.from_proto(planning_output_pb2.PlanningOutputs.FromString(payload))
+assert batch.meta.scene_id == scene.scene_metadata.scene_id
+assert batch.outputs[0].timestamp_ns == plan.timestamp_ns
 ```
 
-The batch stores the Scene ID once. Perception records can be added independently at their measurement times.
-Tensor encoding takes a detached CPU snapshot.
-See the [wire contract](../proto/README.md#ego-plans).
+Use `PerceptionOutputs` for detections. Each detection batch uses the same
+metadata contract and its records carry their measurement times. Tensor
+encoding takes a detached CPU snapshot. See the [wire contract](../proto/README.md#ego-plans).
 
 ## Label a Scene
 
-Use a separate tag message with the same Scene ID. Each group represents one
-event and keeps its key/value pairs together.
-
-```python
-from t4scene import T4SceneTags
-from t4scene import TimeInterval
-from t4scene.data.tag_set import Tag, TagGroup
-
-event = TagGroup(
-    (Tag("maneuver", "lane_change"), Tag("traffic", "merging")),
-    interval_ns=TimeInterval(10_000_000_000, 15_000_000_000),
-)
-tags = T4SceneTags(scene.scene_metadata.scene_id, [event])
-active = tags.scene_tags(scene, scope="anchor")
-```
+Supply whole-Scene tags when constructing the Scene metadata, for example
+`SceneMetadata("drive/0001", tags=("maneuver:lane_change", "traffic:merging"))`.
 
 ## Choose an operation
 

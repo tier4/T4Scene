@@ -105,12 +105,11 @@ On ROS2 Humble, when combining xtensor with the maps-enabled SDK, call
 `find_package(t4scene CONFIG REQUIRED)` so xtensor can find the system oneTBB
 configuration.
 
-Append observations to `batch.perception_outputs` and decisions to
-`batch.planning_outputs` on a `T4SceneOutputs batch{scene.scene_metadata.scene_id}`.
-Each record carries its own timestamp.
-Serialize the batch using `t4scene::protobuf::to_proto(batch)`. Grouped tags
-travel in `T4SceneTags` with the same ID. Use
-`scene_tags(tags, scene, TagScope::Anchor)` for the labels active at the current frame.
+Create a `t4scene::PlanningOutputs batch{{scene.scene_metadata.scene_id}}`
+and append decisions to `batch.outputs`. Use `t4scene::PerceptionOutputs`
+for observations. Each record carries its own timestamp. Encode a batch with
+`t4scene::protobuf::to_proto(batch)`. To check the original input bytes when
+decoding, pass their SHA-256 hex digest as the second argument to `from_proto`.
 
 ## Choose an operation
 
@@ -120,7 +119,7 @@ travel in `T4SceneTags` with the same ID. Use
 | Work in ego or local coordinates | `scene.reanchor()` uses the current ego pose when available. Supply `scene.reanchor(t4scene::Pose2D{x, y, yaw})` for an explicit origin in metres and radians. The result retains the same timestamps and current row. |
 | Align map geometry, find a lane's lights, or send maps between workers | Follow the [C++ map guide](maps.md) for the headers, encoding choice and resource lifetime. |
 | Validate Scene data | Call `scene.validate()` for structural checks. Use [consumer requirements](#declare-the-scene-inputs-a-consumer-needs) for required blocks and frame counts. |
-| Return or read a planner's trajectories | Append a `PlanningOutput` with a trajectory origin to `batch.planning_outputs`. Include `<t4_scene/protobuf/scene.hpp>` for the codecs. See the [plan contract](../proto/README.md#ego-plans). |
+| Return or read a planner's trajectories | Append a `PlanningOutput` with a trajectory origin to `batch.outputs`. Include `<t4_scene/protobuf/scene.hpp>` for the codecs. See the [plan contract](../proto/README.md#ego-plans). |
 | Work with xtensor | Include `<t4_scene/xtensor.hpp>` in a consumer with xtensor installed. See [borrowing, copying and adapting arrays](tests/xtensor_test.cpp). |
 | Generate a Scene from ROS2 | Use the [ROS2 Scene generator](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/cpp/README.md) for bags and live message buffers. |
 

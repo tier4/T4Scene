@@ -5,7 +5,6 @@
 #include <limits>
 #include <t4_scene/requirements.hpp>
 #include <t4_scene/scene.hpp>
-#include <t4_scene/tag_set.hpp>
 
 using namespace t4scene;
 namespace {
@@ -446,9 +445,9 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
   check(
       off_grid.timestamps_ns().at(0) == 100,
       "an explicit zero trajectory origin is independent of the Scene anchor");
-  T4SceneOutputs plans{scene.scene_metadata.scene_id, {}, {plan}};
+  PlanningOutputs plans{{scene.scene_metadata.scene_id}, {plan}};
   plans.validate();
-  plans.planning_outputs.push_back(plan);
+  plans.outputs.push_back(plan);
   rejects<std::invalid_argument>([&] { plans.validate(); });
 
   const auto invalid = [&](auto edit) {
@@ -511,39 +510,6 @@ void scene_provenance_is_checked_and_follows_slices() {
         "the annotation source and vehicle follow a slice");
 }
 
-void tag_sets_project_their_intervals_onto_a_scene() {
-  T4Scene scene;
-  scene.timestamps_ns = Array<int64_t>::from_values({8, 9, 10, 11, 12}, {5});
-  scene.current_index = 2;
-  scene.scene_metadata.scene_id = "drive";
-  T4SceneTags tags{
-      "drive",
-      {{{{"lateral", "follow_lane"}, {"event", "cruising"}},
-        int64_t{0},
-        TimeInterval{0, 10}},
-       {{{"lateral", "turn_left"}}, std::nullopt, TimeInterval{10, 18}},
-       {{{"event", "stopped"}}, int64_t{11}},
-       {{{"lateral", "follow_lane"}}, std::nullopt, TimeInterval{20, 30}}}};
-  validate_tags(tags);
-  const std::vector<std::string> window{"lateral:follow_lane", "event:cruising",
-                                        "lateral:turn_left", "event:stopped"};
-  check(scene_tags(tags, scene) == window,
-        "a window gets every interval it meets");
-  // Half open: the anchor at 10 is in the turn, not the lane before it.
-  check(scene_tags(tags, scene, TagScope::Anchor) ==
-            std::vector<std::string>{"lateral:turn_left"},
-        "the anchor gets the intervals holding it");
-  auto invalid = [&](auto edit) {
-    auto changed = tags;
-    edit(changed);
-    rejects<std::invalid_argument>([&] { validate_tags(changed); });
-  };
-  invalid([](T4SceneTags &t) { t.tags[0].interval_ns->end_ns = 0; });
-  invalid([](T4SceneTags &t) { t.tags[0].values[0].key = "lat:eral"; });
-  invalid([](T4SceneTags &t) { t.tags[0].values[0].value = " turn"; });
-  invalid(
-      [](T4SceneTags &t) { t.tags[0].values.push_back(t.tags[0].values[0]); });
-}
 } // namespace
 
 int main() {
@@ -561,7 +527,6 @@ int main() {
     a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses();
     object_probabilities_are_ranged_and_sliced_with_their_objects();
     scene_provenance_is_checked_and_follows_slices();
-    tag_sets_project_their_intervals_onto_a_scene();
     std::cout
         << "Native data ownership, selection and validation scenarios passed\n";
     return 0;

@@ -44,8 +44,9 @@ SceneMetadata metadata(const py::object &value) {
     out.object_annotation_source =
         static_cast<t4scene::ObjectAnnotationSource>(parsed);
   }
-  out.label_version =
-      value.attr("label_version").cast<std::optional<std::string>>();
+  out.tags = value.attr("tags").cast<std::vector<std::string>>();
+  out.source_label_taxonomy =
+      value.attr("source_label_taxonomy").cast<std::optional<std::string>>();
   return out;
 }
 py::bytes snapshot(const T4Scene &scene) {

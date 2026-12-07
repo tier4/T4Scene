@@ -6,9 +6,9 @@ coordinates, timestamps, and missing values. All messages share the package
 [common.proto](common.proto) holds arrays, coordinates and `TimeInterval`, and
 [objects.proto](objects.proto) defines grouped object geometry and the reference object
 sequence carried by a Scene.
-[output.proto](output.proto) defines perception observations, planning decisions, and
-the `T4SceneOutputs` batch for one Scene. [tags.proto](tags.proto) defines
-`T4SceneTags`, a separate collection of whole-Scene, instant and interval tags.
+[perception_output.proto](perception_output.proto) defines perception observations
+and [planning_output.proto](planning_output.proto) defines planning decisions.
+Each module exchanges its own batch.
 
 The fully qualified Scene message name is `t4scene.protobuf.T4Scene`.
 
@@ -21,8 +21,9 @@ python -m pip install .
 ```
 
 Import the generated message modules with `from t4scene.protobuf import t4_scene_pb2`
-for the Scene, `tags_pb2` for grouped tag events, `output_pb2` for perception and planning outputs and `common_pb2` for the shared messages,
-for example `common_pb2.NumericArray`.
+for the Scene. Use `perception_output_pb2` or `planning_output_pb2` for the
+corresponding results and `common_pb2` for shared fields such as `NumericArray`.
+
 Use serialized bytes when passing a snapshot between worker processes.
 
 ```python
@@ -108,17 +109,18 @@ name `objectAnnotations`. In Python use `scene.object_annotations` for the full
 sequence and `scene.frame_at(i).annotations` for the objects at one frame.
 
 A present `PerceptionOutput` represents an observation, including an observed
-empty batch. An absent perception block means no observation. Its optional
+empty batch. A missing observation produces no record. Its required
 `timestamp_ns` is the original measurement time. Each geometry group carries
 its object rows and optional float64 label and existence probabilities, aligned
 one-to-one with those rows. Known probabilities are finite and in [0,1].
 A mask denotes an unknown probability.
 
-All object labels use the public vocabulary referenced by
-`SceneMetadata.label_version`. Omission selects
-[`t4scene/perception-labels@1`](../taxonomy/perception-labels-v1.yaml).
-Producers map their source classes to this vocabulary. Consumers validate the
-version before interpreting an ID.
+All object labels use the [public catalog](../taxonomy/perception-labels-v1.yaml).
+Its IDs and meanings are append-only. Producers map source classes to these IDs.
+For example, an adult pedestrian can carry the public label `pedestrian` and
+the optional source string `pedestrian.adult`. Each geometry group's
+`source_label` column follows its object rows and supports missing values.
+`SceneMetadata.source_label_taxonomy` can identify that source vocabulary.
 
 ## Canonical ego motion
 
@@ -258,13 +260,20 @@ ownership while providing equivalent lookup.
 
 ## Ego plans
 
-A separate `T4SceneOutputs` stores one run against one immutable Scene ID.
-The two repeated fields, `perception_outputs` and `planning_outputs`, can have
-different lengths and cadences. Each record carries its own `timestamp_ns` on
-the recording clock. A timestamp is unique within its module and can occur in
-both modules. Records may fall between Scene grid timestamps. A consumer uses the linked Scene
-for axes and the label vocabulary. Persisting changed inputs under a new Scene
-ID keeps previously exported results associated with their original input.
+`PlanningOutputs` and `PerceptionOutputs` each describe one module's results
+for one Scene. Join either batch to the Scene by its required `meta.scene_id`.
+When publishing a changed input, assign a new Scene ID. A producer may keep
+the ID when serializing the same logical Scene again.
+Each batch contains `outputs` with distinct module timestamps on the recording
+clock. Records can fall between Scene grid timestamps. A perception record uses
+measurement time and a planning record uses trajectory origin.
+
+When exact input bytes matter, producers can include their SHA-256 digest in
+`meta.scene_sha256` as 64 lowercase hexadecimal characters. Use the original
+serialized bytes because re-encoding a message may change its byte representation.
+Consumers can supply the expected digest to either SDK's batch decoder.
+`meta.producer` can identify the producing module by name, with an optional
+revision and training dataset reference.
 
 `poses` is float64 `[K,N,3]`: `K` candidates of `N` poses, each `x`, `y` in
 metres and `yaw` in radians. The axes are the vehicle axes at the
@@ -287,24 +296,12 @@ A plan holds no velocity or acceleration: a consumer derives them from the poses
 and `interval_ns`. It has no free-form fields either: model-private values stay
 with the model that produced them.
 
-Model names and revisions belong to the evaluation run metadata.
-
 Both SDKs validate these rules when encoding and decoding. See the
 [Python guide](../python/README.md#return-a-plan-for-a-scene) and
 [C++ guide](../cpp/README.md#choose-an-operation). What a plan is scored against,
 and by which metrics, belongs to the evaluating tool.
 
-## Tag sets
+## Scene tags
 
-`T4SceneTags` stores annotation events for one Scene ID. One optional
-`tag_taxonomy` gives the vocabulary version and a free-text description for
-the entire file. Each `TagGroup` holds one or more key/value pairs from one
-event. Separate groups can share identical time bounds. Omit both `at_ns` and `interval_ns`
-for a whole-Scene event. An `at_ns` alone applies at that instant. An `interval_ns`
-uses the shared `TimeInterval` from `common.proto` and applies throughout
-`[start_ns, end_ns)`. If both fields are present, `at_ns` marks a representative
-instant in the interval. Window and anchor queries match the full interval.
-
-To migrate v0.1 binary tags, read `T4SceneTags.from_legacy_scene(wire_scene)`
-or C++ `protobuf::tags_from_legacy_scene(wire_scene)` from the original bytes.
-Write the resulting tags and the decoded Scene independently.
+`SceneMetadata.tags` stores whole-Scene `key:value` strings in released
+field 3. Dataset tools own event taxonomies and time-scoped annotations.

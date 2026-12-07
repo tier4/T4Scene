@@ -449,13 +449,13 @@ int main(int argc, char **argv) {
               window.ego->tire_steering_angles->at(36) == 0.25,
           "rows before the first admitted steering measurement must be missing");
     SceneMetadata invalid_metadata{"invalid"};
-    invalid_metadata.label_version = "private";
+    invalid_metadata.source_label_taxonomy = "";
     const auto rejects_invalid_metadata = [](auto &&operation) {
       try {
         operation();
       } catch (const std::invalid_argument &error) {
         return std::string_view(error.what()) ==
-               "unsupported public label taxonomy version";
+               "source_label_taxonomy must be nonempty";
       }
       return false;
     };

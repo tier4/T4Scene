@@ -4,7 +4,7 @@ from t4scene.data.ego import TurnIndicator
 from t4scene.data.plan import PlanningOutput
 from t4scene.data.timestamps import as_int64
 
-from ._generated import output_pb2 as pb
+from ._generated import planning_output_pb2 as pb
 from .arrays import array_from_proto, array_to_proto, spec_for
 
 _ARRAYS = ("poses", "scores")

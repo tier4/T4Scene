@@ -109,12 +109,11 @@ def test_tracks_as_annotations_or_output_snapshots():
                 assert scene.scene_metadata.object_annotation_source == "online"
             else:
                 assert scene.object_annotations is None
-            assert outputs.scene_id == "drive"
-            assert [row.timestamp_ns for row in outputs.perception_outputs] == (
+            assert outputs.meta.scene_id == "drive"
+            assert [row.timestamp_ns for row in outputs.outputs] == (
                 [STEP] if mode == "window" else [STEP, later]
             )
-            assert not outputs.planning_outputs
-            assert len(outputs.perception_outputs[0].as_objects()) == 0
+            assert len(outputs.outputs[0].as_objects()) == 0
 
 
 def test_simulator_ground_truth_preserves_explicit_source():
@@ -620,7 +619,7 @@ class InstalledGenerationTest(unittest.TestCase):
                 path, CONFIGS / "range.yaml"
             ).build_range_with_outputs("sample", include_object_annotations=False)
             self.assertIsNone(output_scene.object_annotations)
-            by_time = {row.timestamp_ns: row.as_objects() for row in outputs.perception_outputs}
+            by_time = {row.timestamp_ns: row.as_objects() for row in outputs.outputs}
             selected_times = np.ma.asarray(scene.object_annotations.timestamps_ns).compressed()
             self.assertEqual(set(by_time), set(selected_times.tolist()))
             for i in range(len(scene.timestamps_ns)):
@@ -992,15 +991,11 @@ class InstalledGenerationTest(unittest.TestCase):
         ):
             frame = scene.current_frame
             self.assertIsNone(scene.object_annotations)
-            self.assertEqual(len(outputs.perception_outputs), 1)
+            self.assertEqual(len(outputs.outputs), 1)
             self.assertIsNone(frame.annotations)
-            self.assertEqual(
-                outputs.perception_outputs[0].boxes.objects.labels.tolist(), [2, 7, 0, 2]
-            )
-            self.assertAlmostEqual(outputs.perception_outputs[0].boxes.label_probabilities[0], 0.8)
-            self.assertTrue(
-                np.ma.is_masked(outputs.perception_outputs[0].boxes.label_probabilities[2])
-            )
+            self.assertEqual(outputs.outputs[0].boxes.objects.labels.tolist(), [2, 7, 0, 2])
+            self.assertAlmostEqual(outputs.outputs[0].boxes.label_probabilities[0], 0.8)
+            self.assertTrue(np.ma.is_masked(outputs.outputs[0].boxes.label_probabilities[2]))
 
     def test_nonfinite_motion_masks_only_the_affected_object_field(self):
         builder = SceneBuilder(CONFIGS / "online.yaml")

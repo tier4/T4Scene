@@ -3,10 +3,10 @@
 import numpy as np
 import pytest
 
-from t4scene import SceneMetadata, T4Scene
+from t4scene import OutputMetadata, SceneMetadata, T4Scene
 from t4scene.data.ego import TurnIndicator
-from t4scene import PlanningOutput, T4SceneOutputs
-from t4scene.protobuf import common_pb2, output_pb2
+from t4scene import PlanningOutput, PlanningOutputs
+from t4scene.protobuf import common_pb2, planning_output_pb2
 
 
 @pytest.fixture
@@ -49,13 +49,13 @@ def test_a_plan_is_keyed_to_the_scene_anchor_and_times_its_poses(scene):
 def test_plans_round_trip_with_the_scene_id(scene):
     first = _plan_for(scene, _poses(), 100, np.array([0.9, 0.1]))
     second = _plan(5_000, 250, _poses(1, 2).astype(np.float32))
-    plans = T4SceneOutputs("drive/0001", planning_outputs=[first, second])
+    plans = PlanningOutputs(OutputMetadata("drive/0001"), outputs=[first, second])
     payload = plans.to_proto().SerializeToString()
-    restored = T4SceneOutputs.from_proto(output_pb2.T4SceneOutputs.FromString(payload))
+    restored = PlanningOutputs.from_proto(planning_output_pb2.PlanningOutputs.FromString(payload))
 
-    assert len(restored.planning_outputs) == 2
-    found = restored.planning_outputs[0]
-    assert (restored.scene_id, found.timestamp_ns, found.interval_ns) == (
+    assert len(restored.outputs) == 2
+    found = restored.outputs[0]
+    assert (restored.meta.scene_id, found.timestamp_ns, found.interval_ns) == (
         "drive/0001",
         1_100,
         100,
@@ -63,14 +63,11 @@ def test_plans_round_trip_with_the_scene_id(scene):
     np.testing.assert_array_equal(found.poses, first.poses)
     np.testing.assert_array_equal(found.scores, first.scores)
     # float32 poses widen without loss; an absent score column stays absent.
-    assert (
-        restored.planning_outputs[1].poses.dtype == np.float64
-        and restored.planning_outputs[1].scores is None
-    )
-    np.testing.assert_array_equal(restored.planning_outputs[1].poses, second.poses)
-    assert not restored.planning_outputs[1].poses.flags.writeable
+    assert restored.outputs[1].poses.dtype == np.float64 and restored.outputs[1].scores is None
+    np.testing.assert_array_equal(restored.outputs[1].poses, second.poses)
+    assert not restored.outputs[1].poses.flags.writeable
     single = PlanningOutput.from_proto(
-        output_pb2.PlanningOutput.FromString(first.to_proto().SerializeToString())
+        planning_output_pb2.PlanningOutput.FromString(first.to_proto().SerializeToString())
     )
     np.testing.assert_array_equal(single.poses, first.poses)
 
@@ -82,7 +79,7 @@ def test_a_plan_carries_a_turn_decision(scene):
 
     plan = _plan_for(scene, _poses(), 100, turn_indicator=TurnIndicator.LEFT)
     restored = PlanningOutput.from_proto(
-        output_pb2.PlanningOutput.FromString(plan.to_proto().SerializeToString())
+        planning_output_pb2.PlanningOutput.FromString(plan.to_proto().SerializeToString())
     )
     assert restored.turn_indicator is TurnIndicator.LEFT
 
@@ -127,13 +124,13 @@ def test_the_decoder_checks_the_wire_and_one_plan_per_anchor():
     plan = _plan(1_100, 100, _poses())
     message = plan.to_proto()
 
-    missing = output_pb2.PlanningOutput()
+    missing = planning_output_pb2.PlanningOutput()
     missing.CopyFrom(message)
     missing.ClearField("poses")
     with pytest.raises(ValueError, match="poses must be present"):
         PlanningOutput.from_proto(missing)
 
-    narrow = output_pb2.PlanningOutput()
+    narrow = planning_output_pb2.PlanningOutput()
     narrow.CopyFrom(message)
     narrow.poses.dtype = common_pb2.NumericArray.FLOAT32
     narrow.poses.data = np.zeros((2, 4, 3), dtype="<f4").tobytes()
@@ -141,20 +138,22 @@ def test_the_decoder_checks_the_wire_and_one_plan_per_anchor():
     with pytest.raises(ValueError, match="dtype float64"):
         PlanningOutput.from_proto(narrow, validate=False)
 
-    unset = output_pb2.PlanningOutput()
+    unset = planning_output_pb2.PlanningOutput()
     unset.CopyFrom(message)
     unset.interval_ns = 0
     with pytest.raises(ValueError, match="interval_ns must be positive"):
         PlanningOutput.from_proto(unset)
     assert PlanningOutput.from_proto(unset, validate=False).interval_ns == 0
 
-    twice = output_pb2.T4SceneOutputs(scene_id="drive/0001", planning_outputs=[message, message])
+    twice = planning_output_pb2.PlanningOutputs(
+        meta={"scene_id": "drive/0001"}, outputs=[message, message]
+    )
     with pytest.raises(ValueError, match="duplicate PlanningOutput timestamp_ns"):
-        T4SceneOutputs.from_proto(twice)
+        PlanningOutputs.from_proto(twice)
     with pytest.raises(ValueError, match="duplicate PlanningOutput timestamp_ns"):
-        T4SceneOutputs("drive/0001", planning_outputs=[plan, plan]).to_proto()
+        PlanningOutputs(OutputMetadata("drive/0001"), outputs=[plan, plan]).to_proto()
     later = _plan(1_200, 100, _poses())
-    T4SceneOutputs("drive/0001", planning_outputs=[plan, later]).validate()
+    PlanningOutputs(OutputMetadata("drive/0001"), outputs=[plan, later]).validate()
 
 
 def test_a_tensor_plan_keeps_its_graph_and_encodes_a_detached_copy(scene):
@@ -197,8 +196,8 @@ def test_the_decoder_requires_the_anchor_but_accepts_an_explicit_zero():
     with pytest.raises(ValueError, match="timestamp_ns must be present"):
         PlanningOutput.from_proto(message)
     with pytest.raises(ValueError, match="timestamp_ns must be present"):
-        T4SceneOutputs.from_proto(
-            output_pb2.T4SceneOutputs(scene_id="drive/0001", planning_outputs=[message]),
+        PlanningOutputs.from_proto(
+            planning_output_pb2.PlanningOutputs(meta={"scene_id": "drive/0001"}, outputs=[message]),
             validate=False,
         )
 
@@ -221,5 +220,5 @@ def test_a_torch_plan_is_copied_to_cpu_once_per_plan(scene, monkeypatch):
         _plan_for(scene, torch.tensor(_poses()), 100),
         _plan(5, 100, torch.tensor(_poses())),
     ]
-    T4SceneOutputs("drive/0001", planning_outputs=plans).to_proto()
+    PlanningOutputs(OutputMetadata("drive/0001"), outputs=plans).to_proto()
     assert len(calls) == 2

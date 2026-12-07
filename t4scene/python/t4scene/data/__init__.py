@@ -5,9 +5,9 @@ from .array_ops import Array
 from .scene import SceneMetadata, T4Scene
 
 from .objects import ObjectSequence
-from .tag_set import T4SceneTags
-from .output import T4SceneOutputs
-from .plan import PlanningOutput
+from .output import OutputMetadata, OutputProducer
+from .perception import PerceptionOutputs
+from .plan import PlanningOutput, PlanningOutputs
 
 from .timestamps import TimeInterval
 
@@ -15,8 +15,10 @@ __all__ = [
     "TimeInterval",
     "ObjectSequence",
     "Array",
-    "T4SceneTags",
-    "T4SceneOutputs",
+    "OutputMetadata",
+    "OutputProducer",
+    "PerceptionOutputs",
+    "PlanningOutputs",
     "PlanningOutput",
     "SceneMetadata",
     "T4Frame",

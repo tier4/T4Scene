@@ -8,33 +8,36 @@ message BoxObjects {
   NumericArray headings = 2; // float64 [N], yaw in Frame/Scene axes, radians.
   NumericArray velocities = 3; // float64 [N,2], m/s, Frame/Scene axes.
   NumericArray accelerations = 4; // float64 [N,2], m/s^2, Frame/Scene axes.
-  NumericArray labels = 5; // int64 [N], IDs in the Scene metadata label taxonomy.
+  NumericArray labels = 5; // int64 [N], IDs in the shared append-only public label catalog.
   StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
   NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
   NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
+  StringColumn source_label = 9; // Optional [N], source category per object; missing rows are unknown.
 }
 message CylinderObjects {
   NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
   NumericArray headings = 2; // float64 [N], yaw in Frame/Scene axes, radians.
   NumericArray velocities = 3; // float64 [N,2], m/s, Frame/Scene axes.
   NumericArray accelerations = 4; // float64 [N,2], m/s^2, Frame/Scene axes.
-  NumericArray labels = 5; // int64 [N], IDs in the Scene metadata label taxonomy.
+  NumericArray labels = 5; // int64 [N], IDs in the shared append-only public label catalog.
   StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
   NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
   NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
+  StringColumn source_label = 9; // Optional [N], source category per object; missing rows are unknown.
 }
 message PolygonObjects {
   NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
   NumericArray headings = 2; // float64 [N], yaw in Frame/Scene axes, radians.
   NumericArray velocities = 3; // float64 [N,2], m/s, Frame/Scene axes.
   NumericArray accelerations = 4; // float64 [N,2], m/s^2, Frame/Scene axes.
-  NumericArray labels = 5; // int64 [N], IDs in the Scene metadata label taxonomy.
+  NumericArray labels = 5; // int64 [N], IDs in the shared append-only public label catalog.
   StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
   NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
   NumericArray vertices = 8; // float64 [V,2], finite Frame/Scene XY metres; simple CCW rings, no holes/closing duplicate.
   NumericArray offsets = 9; // int64 [N+1], known vertex boundaries.
   NumericArray footprint_available = 10; // bool [N], known; false requires zero vertices.
   NumericArray heights = 11; // float64 [N], object-axis height, metres; not a 3D mesh.
+  StringColumn source_label = 12; // Optional [N], source category per object; missing rows are unknown.
 }
 // Physical objects in the metric coordinate frame specified by the enclosing field.
 // Boxes and cylinders have 3D dimensions. Polygon footprints use XY vertices

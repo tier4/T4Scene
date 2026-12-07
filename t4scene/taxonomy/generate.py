@@ -9,14 +9,12 @@ import yaml
 def generate(source, output):
     taxonomy = yaml.safe_load(source.read_text())
     labels = taxonomy["labels"]
-    reference = taxonomy["version"]
     members = [(entry["name"].upper(), index) for index, entry in labels.items()]
     if output.suffix == ".py":
         lines = [
             '"""Generated from perception-labels-v1.yaml."""',
             "from enum import IntEnum",
             "",
-            f'DEFAULT_LABEL_TAXONOMY = "{reference}"',
             "",
             "class PerceptionLabelV1(IntEnum):",
             *(f"    {name} = {index}" for name, index in members),
@@ -27,7 +25,6 @@ def generate(source, output):
             "#pragma once",
             "#include <cstdint>",
             "namespace t4scene {",
-            f'inline constexpr char default_label_taxonomy[] = "{reference}";',
             "enum class PerceptionLabelV1 : std::int64_t {",
             *(f"  {name} = {index}," for name, index in members),
             "};",

@@ -49,31 +49,14 @@ struct T4Frame;
 // distinguish absence from a present empty collection or a known zero.
 
 struct T4Scene;
-enum class TagScope { Window, Anchor };
-struct Tag {
-  std::string key, value;
-};
-struct TagGroup {
-  std::vector<Tag> values;
-  std::optional<int64_t> at_ns{};
-  std::optional<TimeInterval> interval_ns{};
-};
-struct TagTaxonomy {
-  std::string version;
-  std::optional<std::string> description{};
-};
-struct T4SceneTags {
-  std::string scene_id;
-  std::vector<TagGroup> tags;
-  std::optional<TagTaxonomy> tag_taxonomy{};
-};
 struct SceneMetadata {
   std::string scene_id{};
   std::optional<std::string> recording_id{};
+  std::vector<std::string> tags{};
   // Nonempty when set: the vehicle that recorded the Scene, as its source names
   // it.
   std::optional<std::string> vehicle_id{};
-  std::optional<std::string> label_version{};
+  std::optional<std::string> source_label_taxonomy{};
   ObjectAnnotationSource object_annotation_source =
       ObjectAnnotationSource::Unspecified;
 };
@@ -137,6 +120,7 @@ struct BoxObjects {
   std::optional<Array<double>> orientations{};
   // float64 [N,3], width/length/height in object axes, metres.
   std::optional<Array<double>> dimensions{};
+  std::optional<std::vector<std::optional<std::string>>> source_label{};
 };
 
 struct CylinderObjects {
@@ -156,6 +140,7 @@ struct CylinderObjects {
   std::optional<Array<double>> orientations{};
   // float64 [N,3], width/length/height in object axes, metres.
   std::optional<Array<double>> dimensions{};
+  std::optional<std::vector<std::optional<std::string>>> source_label{};
 };
 
 struct PolygonObjects {
@@ -182,6 +167,7 @@ struct PolygonObjects {
   std::optional<Array<bool>> footprint_available{};
   // float64 [N], object-axis height, metres; not a 3D mesh.
   std::optional<Array<double>> heights{};
+  std::optional<std::vector<std::optional<std::string>>> source_label{};
 };
 
 struct Objects {
@@ -221,10 +207,23 @@ struct PerceptionOutput {
   void validate() const;
 };
 
-struct T4SceneOutputs {
+struct OutputProducer {
+  std::string name{};
+  std::optional<std::string> revision{}, training_data{};
+};
+struct OutputMetadata {
   std::string scene_id{};
-  std::vector<PerceptionOutput> perception_outputs{};
-  std::vector<PlanningOutput> planning_outputs{};
+  std::optional<std::string> scene_sha256{};
+  std::optional<OutputProducer> producer{};
+};
+struct PerceptionOutputs {
+  OutputMetadata meta{};
+  std::vector<PerceptionOutput> outputs{};
+  void validate() const;
+};
+struct PlanningOutputs {
+  OutputMetadata meta{};
+  std::vector<PlanningOutput> outputs{};
   void validate() const;
 };
 

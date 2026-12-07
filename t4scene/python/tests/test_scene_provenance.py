@@ -1,7 +1,5 @@
 """A Scene states who annotated it, each object's source class, and the recording vehicle."""
 
-from t4scene.data.objects import DEFAULT_LABEL_TAXONOMY
-
 import numpy as np
 import pytest
 
@@ -21,13 +19,16 @@ def _scene():
             np.zeros((2, 3)),
             dimensions=np.ones((2, 3)),
             labels=np.array([2, 3]),
+            source_label=["vehicle.emergency", None],
         ),
         cylinders=CylinderObjects(np.zeros((1, 3)), dimensions=np.ones((1, 3))),
         timestamp_ns=100,
     )
     second = Objects(boxes=BoxObjects(np.zeros((1, 3))), timestamp_ns=200)
     scene = T4Scene.from_frames(
-        SceneMetadata("drive/0001", vehicle_id="vehicle-7", label_version=DEFAULT_LABEL_TAXONOMY),
+        SceneMetadata(
+            "drive/0001", vehicle_id="vehicle-7", source_label_taxonomy="dataset/classes@1"
+        ),
         [T4Frame(0, 100, annotations=first), T4Frame(1, 200, annotations=second)],
     )
     scene.scene_metadata.object_annotation_source = "human"
@@ -43,12 +44,21 @@ def test_source_taxonomy_and_vehicle_round_trip_and_follow_slices():
     assert message.scene_metadata.vehicle_id == "vehicle-7"
     restored = from_proto(message)
     restored.validate()
+    assert list(restored.object_annotations.values.boxes.source_label) == [
+        "vehicle.emergency",
+        None,
+        None,
+    ]
+    assert restored.object_annotations.at(0).boxes.take([1, 0]).source_label == (
+        None,
+        "vehicle.emergency",
+    )
     assert restored.scene_metadata.object_annotation_source == "human"
     assert restored.scene_metadata.vehicle_id == "vehicle-7"
-    assert restored.scene_metadata.label_version == DEFAULT_LABEL_TAXONOMY
+    assert restored.scene_metadata.source_label_taxonomy == "dataset/classes@1"
     sliced = restored.slice_time(1, 2)
     assert sliced.scene_metadata.object_annotation_source == "human"
-    assert sliced.scene_metadata.label_version == DEFAULT_LABEL_TAXONOMY
+    assert sliced.scene_metadata.source_label_taxonomy == "dataset/classes@1"
 
 
 def test_absent_facts_stay_absent():
@@ -58,7 +68,7 @@ def test_absent_facts_stay_absent():
     scene = _scene()
     scene.scene_metadata.object_annotation_source = None
     scene.scene_metadata = SceneMetadata(
-        "drive/0001", label_version=scene.scene_metadata.label_version
+        "drive/0001", source_label_taxonomy=scene.scene_metadata.source_label_taxonomy
     )
     restored = from_proto(to_proto(scene))
     assert restored.scene_metadata.object_annotation_source is None
@@ -81,3 +91,26 @@ def test_from_frames_states_no_source():
     sequence = ObjectSequence.from_frames([Objects(timestamp_ns=1)])
     assert isinstance(sequence.at(0), Objects)
     assert not hasattr(sequence, "source")
+
+
+def test_append_only_label_catalog_preserves_released_ids():
+    from t4scene.data.objects import ObjectCategory
+
+    released_names = (
+        "unknown",
+        "vehicle",
+        "car",
+        "truck",
+        "bus",
+        "motorcycle",
+        "bicycle",
+        "pedestrian",
+        "trailer",
+        "animal",
+        "hazard",
+        "over_drivable",
+        "under_drivable",
+    )
+    assert (
+        tuple(ObjectCategory(i).name.lower() for i in range(len(released_names))) == released_names
+    )

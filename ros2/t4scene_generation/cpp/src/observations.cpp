@@ -556,7 +556,7 @@ Objects convert_tracked_objects(
 void pack_tracks(T4Scene &scene,
                  const std::vector<const PerceptionOutput *> &rows,
                  bool include_object_annotations, bool current_only,
-                 T4SceneOutputs *outputs) {
+                 PerceptionOutputs *outputs) {
   const bool observed = std::any_of(
       rows.begin(), rows.end(), [](const auto *row) { return row != nullptr; });
   if (outputs) {
@@ -566,7 +566,7 @@ void pack_tracks(T4Scene &scene,
     for (size_t i = first; i < stop; ++i) {
       if (!rows[i] || !emitted.insert(rows[i]->timestamp_ns).second)
         continue;
-      auto &out = outputs->perception_outputs.emplace_back(*rows[i]);
+      auto &out = outputs->outputs.emplace_back(*rows[i]);
       detach_group(out.boxes);
       detach_group(out.cylinders);
       detach_group(out.polygons);

@@ -1,4 +1,4 @@
-version: t4scene/perception-labels@1
+# Public, append-only catalog. Retain existing IDs, names and meanings when adding labels.
 labels:
   0: {name: unknown, description: "Explicitly reported unknown class. A missing label is masked."}
   1: {name: vehicle, description: "Motor vehicle of unspecified subtype."}

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 
-from ._perception_labels_v1 import DEFAULT_LABEL_TAXONOMY, PerceptionLabelV1
+from ._perception_labels_v1 import PerceptionLabelV1
 from .array_ops import array_mask
 
 if TYPE_CHECKING:
@@ -49,9 +49,8 @@ class ObjectAttributes:
         None  # [N,2]: vx/vy, m/s in Frame/Scene axes; mask each missing component.
     )
     accelerations: Array | None = None  # [N,2]: ax/ay, m/s^2 in Frame/Scene axes.
-    labels: Array | None = (
-        None  # [N]: integer IDs in the public vocabulary selected by SceneMetadata.label_version
-    )
+    labels: Array | None = None  # [N]: integer IDs in the shared public label catalog
+    source_label: Sequence[str | None] | None = field(default=None, kw_only=True)
     track_ids: Sequence[str | None] | None = (
         None  # [N] stable source IDs; None per row if identity is unavailable.
     )
@@ -80,6 +79,11 @@ class ObjectAttributes:
                 np.linalg.norm(known, axis=1), 1.0, atol=1e-6
             ):
                 raise ValueError("orientations must contain normalized finite quaternions")
+        if self.source_label is not None:
+            if len(self.source_label) != count or any(
+                v is not None and not (isinstance(v, str) and v) for v in self.source_label
+            ):
+                raise ValueError("source_label must contain one nonempty string or None per object")
         if self.track_ids is not None and len(self.track_ids) != count:
             raise ValueError("track_ids must align with positions")
         if self.labels is not None:
@@ -107,7 +111,7 @@ class ObjectAttributes:
                 continue
             if value is None:
                 values[field.name] = None
-            elif field.name == "track_ids" and not isinstance(selection, slice):
+            elif field.name in ("track_ids", "source_label") and not isinstance(selection, slice):
                 values[field.name] = tuple(value[int(i)] for i in indices)
             else:
                 values[field.name] = (
@@ -144,12 +148,14 @@ class ObjectAttributes:
             known = [getattr(group, name) for group in groups if getattr(group, name) is not None]
             if not known:
                 values[name] = np.empty((0, 3)) if name == "positions" else None
-            elif name == "track_ids":
+            elif name in ("track_ids", "source_label"):
                 values[name] = tuple(
                     item
                     for group in groups
                     for item in (
-                        (None,) * len(group) if group.track_ids is None else group.track_ids
+                        (None,) * len(group)
+                        if getattr(group, name) is None
+                        else getattr(group, name)
                     )
                 )
             else:

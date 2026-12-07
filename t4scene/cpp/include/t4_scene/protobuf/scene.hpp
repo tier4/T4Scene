@@ -1,6 +1,6 @@
 #pragma once
-#include <t4_scene/protobuf/output.pb.h>
-#include <t4_scene/protobuf/tag_sets.hpp>
+#include <t4_scene/protobuf/perception_output.pb.h>
+#include <t4_scene/protobuf/planning_output.pb.h>
 
 #include <algorithm>
 #include <cstring>
@@ -189,8 +189,10 @@ inline void write(const ::t4scene::SceneMetadata &in,
   if (in.vehicle_id) {
     out.set_vehicle_id(*in.vehicle_id);
   }
-  if (in.label_version)
-    out.set_label_version(*in.label_version);
+  for (const auto &tag : scene_detail::normalized_tags(in.tags))
+    out.add_tags(tag);
+  if (in.source_label_taxonomy)
+    out.set_source_label_taxonomy(*in.source_label_taxonomy);
 }
 inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   ::t4scene::SceneMetadata out;
@@ -206,8 +208,10 @@ inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   if (in.has_vehicle_id()) {
     out.vehicle_id = in.vehicle_id();
   }
-  if (in.has_label_version())
-    out.label_version = in.label_version();
+  out.tags.assign(in.tags().begin(), in.tags().end());
+  out.tags = scene_detail::normalized_tags(out.tags);
+  if (in.has_source_label_taxonomy())
+    out.source_label_taxonomy = in.source_label_taxonomy();
   return out;
 }
 inline void write(const ::t4scene::EgoShape &in, wire::EgoShape &out) {
@@ -371,6 +375,8 @@ inline void write(const ::t4scene::BoxObjects &in, wire::BoxObjects &out) {
   if (in.labels) {
     write(*in.labels, *out.mutable_labels());
   }
+  if (in.source_label)
+    write(*in.source_label, *out.mutable_source_label());
   if (in.track_ids) {
     write(*in.track_ids, *out.mutable_track_ids());
   }
@@ -398,6 +404,8 @@ inline ::t4scene::BoxObjects read(const wire::BoxObjects &in) {
   if (in.has_labels()) {
     out.labels = read_array<int64_t>(in.labels());
   }
+  if (in.has_source_label())
+    out.source_label = read(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -427,6 +435,8 @@ inline void write(const ::t4scene::CylinderObjects &in,
   if (in.labels) {
     write(*in.labels, *out.mutable_labels());
   }
+  if (in.source_label)
+    write(*in.source_label, *out.mutable_source_label());
   if (in.track_ids) {
     write(*in.track_ids, *out.mutable_track_ids());
   }
@@ -454,6 +464,8 @@ inline ::t4scene::CylinderObjects read(const wire::CylinderObjects &in) {
   if (in.has_labels()) {
     out.labels = read_array<int64_t>(in.labels());
   }
+  if (in.has_source_label())
+    out.source_label = read(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -483,6 +495,8 @@ inline void write(const ::t4scene::PolygonObjects &in,
   if (in.labels) {
     write(*in.labels, *out.mutable_labels());
   }
+  if (in.source_label)
+    write(*in.source_label, *out.mutable_source_label());
   if (in.track_ids) {
     write(*in.track_ids, *out.mutable_track_ids());
   }
@@ -519,6 +533,8 @@ inline ::t4scene::PolygonObjects read(const wire::PolygonObjects &in) {
   if (in.has_labels()) {
     out.labels = read_array<int64_t>(in.labels());
   }
+  if (in.has_source_label())
+    out.source_label = read(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -920,21 +936,58 @@ inline ::t4scene::PlanningOutput read(const wire::PlanningOutput &in) {
     out.turn_indicator = in.turn_indicator();
   return out;
 }
-inline void write(const ::t4scene::T4SceneOutputs &in,
-                  wire::T4SceneOutputs &out) {
+inline void write(const ::t4scene::OutputMetadata &in,
+                  wire::OutputMetadata &out) {
   out.set_scene_id(in.scene_id);
-  for (const auto &row : in.perception_outputs)
-    write(row, *out.add_perception_outputs());
-  for (const auto &row : in.planning_outputs)
-    write(row, *out.add_planning_outputs());
+  if (in.scene_sha256)
+    out.set_scene_sha256(*in.scene_sha256);
+  if (in.producer) {
+    auto *producer = out.mutable_producer();
+    producer->set_name(in.producer->name);
+    if (in.producer->revision)
+      producer->set_revision(*in.producer->revision);
+    if (in.producer->training_data)
+      producer->set_training_data(*in.producer->training_data);
+  }
 }
-inline ::t4scene::T4SceneOutputs read(const wire::T4SceneOutputs &in) {
-  ::t4scene::T4SceneOutputs out;
-  out.scene_id = in.scene_id();
-  for (const auto &row : in.perception_outputs())
-    out.perception_outputs.push_back(read(row));
-  for (const auto &row : in.planning_outputs())
-    out.planning_outputs.push_back(read(row));
+inline ::t4scene::OutputMetadata read(const wire::OutputMetadata &in) {
+  ::t4scene::OutputMetadata result{in.scene_id()};
+  if (in.has_scene_sha256())
+    result.scene_sha256 = in.scene_sha256();
+  if (in.has_producer()) {
+    auto &producer = result.producer.emplace();
+    producer.name = in.producer().name();
+    if (in.producer().has_revision())
+      producer.revision = in.producer().revision();
+    if (in.producer().has_training_data())
+      producer.training_data = in.producer().training_data();
+  }
+  return result;
+}
+inline void write(const ::t4scene::PerceptionOutputs &in,
+                  wire::PerceptionOutputs &out) {
+  write(in.meta, *out.mutable_meta());
+  for (const auto &row : in.outputs)
+    write(row, *out.add_outputs());
+}
+inline ::t4scene::PerceptionOutputs read(const wire::PerceptionOutputs &in) {
+  require(in.has_meta(), "output meta is required");
+  ::t4scene::PerceptionOutputs out{read(in.meta())};
+  for (const auto &row : in.outputs())
+    out.outputs.push_back(read(row));
+  return out;
+}
+inline void write(const ::t4scene::PlanningOutputs &in,
+                  wire::PlanningOutputs &out) {
+  write(in.meta, *out.mutable_meta());
+  for (const auto &row : in.outputs)
+    write(row, *out.add_outputs());
+}
+inline ::t4scene::PlanningOutputs read(const wire::PlanningOutputs &in) {
+  require(in.has_meta(), "output meta is required");
+  ::t4scene::PlanningOutputs out{read(in.meta())};
+  for (const auto &row : in.outputs())
+    out.outputs.push_back(read(row));
   return out;
 }
 inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
@@ -1078,16 +1131,35 @@ from_proto(const wire::PlanningOutput &message) {
   output.validate();
   return output;
 }
-inline wire::T4SceneOutputs to_proto(const ::t4scene::T4SceneOutputs &batch) {
+inline wire::PerceptionOutputs
+to_proto(const ::t4scene::PerceptionOutputs &batch) {
   batch.validate();
-  wire::T4SceneOutputs message;
+  wire::PerceptionOutputs message;
   record_io::write(batch, message);
   return message;
 }
-inline ::t4scene::T4SceneOutputs
-from_proto(const wire::T4SceneOutputs &message) {
+inline ::t4scene::PerceptionOutputs from_proto(
+    const wire::PerceptionOutputs &message,
+    const std::optional<std::string> &expected_scene_sha256 = std::nullopt) {
   auto batch = record_io::read(message);
   batch.validate();
+  if (expected_scene_sha256)
+    scene_detail::check_output_metadata(batch.meta, expected_scene_sha256);
+  return batch;
+}
+inline wire::PlanningOutputs to_proto(const ::t4scene::PlanningOutputs &batch) {
+  batch.validate();
+  wire::PlanningOutputs message;
+  record_io::write(batch, message);
+  return message;
+}
+inline ::t4scene::PlanningOutputs from_proto(
+    const wire::PlanningOutputs &message,
+    const std::optional<std::string> &expected_scene_sha256 = std::nullopt) {
+  auto batch = record_io::read(message);
+  batch.validate();
+  if (expected_scene_sha256)
+    scene_detail::check_output_metadata(batch.meta, expected_scene_sha256);
   return batch;
 }
 inline wire::T4Scene to_proto(const ::t4scene::T4Scene &scene) {

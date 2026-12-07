@@ -3,8 +3,8 @@
 from ._generated import (
     common_pb2,
     objects_pb2,
-    output_pb2,
-    tags_pb2,
+    planning_output_pb2,
+    perception_output_pb2,
     t4_scene_pb2,
 )
 from .maps import MapResourceStore
@@ -14,8 +14,8 @@ __all__ = [
     "MapResourceStore",
     "common_pb2",
     "objects_pb2",
-    "output_pb2",
-    "tags_pb2",
+    "planning_output_pb2",
+    "perception_output_pb2",
     "from_proto",
     "t4_scene_pb2",
     "to_proto",
