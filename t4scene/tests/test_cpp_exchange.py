@@ -70,9 +70,11 @@ def rich_scene(packed_scene):
     )
     scene.ego.position_covariances_3d.mask[2] = True
     scene.scene_metadata.object_annotation_source = "simulator"
-    scene.scene_metadata.source_label_taxonomy = "dataset/classes@1"
+    scene.object_annotations.source_label_names = ("pedestrian.child",)
     boxes = scene.object_annotations.values.boxes
-    boxes.source_label = ["pedestrian.child"] + [None] * (len(boxes) - 1)
+    boxes.source_label = np.ma.array(
+        np.zeros(len(boxes), dtype=np.int16), mask=np.arange(len(boxes)) != 0
+    )
     scene.scene_metadata.vehicle_id = "vehicle-7"
     scene.map = MapReference(
         sha256="a" * 64,
@@ -316,6 +318,9 @@ def test_single_row_route_table(cpp_exchange, rich_scene, tmp_path, row):
         "track-id",
         "polygon",
         "annotation-source",
+        "source-label-index",
+        "source-label-names",
+        "source-label-ownership",
     ],
 )
 def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path, case):
@@ -351,6 +356,12 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
 
         scene.traffic_lights.values = TrafficLights()
         scene.traffic_lights.group_offsets = np.zeros(6, dtype=np.int64)
+    elif case == "source-label-index":
+        boxes.source_label[0] = len(scene.object_annotations.source_label_names)
+    elif case == "source-label-names":
+        scene.object_annotations.source_label_names = ("dup", "dup")
+    elif case == "source-label-ownership":
+        scene.object_annotations.values.source_label_names = ("ambiguous",)
     elif case == "label":
         boxes.labels[0] = 99
     elif case == "quaternion":
@@ -575,7 +586,12 @@ def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
         n = len(geometry)
         return Detections(geometry, np.ma.array(np.full(n, 0.75), mask=np.arange(n) == 1))
 
-    detection = PerceptionOutput(7, boxes=group(objects.boxes), polygons=group(objects.polygons))
+    detection = PerceptionOutput(
+        7,
+        boxes=group(objects.boxes),
+        polygons=group(objects.polygons),
+        source_label_names=objects.source_label_names,
+    )
     batch = PerceptionOutputs(
         OutputMetadata(rich_scene.scene_metadata.scene_id, producer=OutputProducer("tracker")),
         [] if empty else [PerceptionOutput(0), detection],

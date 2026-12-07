@@ -112,6 +112,9 @@ def write_block(source, target, *, exclude=()):
                 raise ValueError(f"unsupported {target.DESCRIPTOR.name}.{field.name}: {value!r}")
             setattr(target, field.name, entry.number)
             continue
+        if descriptor.is_repeated:
+            getattr(target, field.name).extend(value)
+            continue
         if descriptor.message_type is None:
             setattr(target, field.name, value)
             continue
@@ -144,7 +147,7 @@ def read_fields(message, *, exclude=(), lazy_strings=False):
             values[field.name] = entry.name.lower()
             continue
         if field.message_type is None:
-            values[field.name] = value
+            values[field.name] = tuple(value) if field.is_repeated else value
             continue
         kind = field.message_type.name
         if kind in NUMERIC_KINDS:

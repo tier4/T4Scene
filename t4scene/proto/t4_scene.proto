@@ -24,9 +24,8 @@ message SceneMetadata {
   repeated string tags = 3; // Whole-Scene key:value labels.
   // Nonempty when set: the vehicle that recorded the Scene, as its source names it.
   optional string vehicle_id = 4;
-  optional string source_label_taxonomy = 5; // Vocabulary of the optional source_label columns.
   // Origin of T4Scene.object_annotations only. Omit when unknown.
-  ObjectAnnotationSource object_annotation_source = 6;
+  ObjectAnnotationSource object_annotation_source = 5;
 }
 // Vehicle dimensions. Offsets are along the vehicle x axis from base_link, the
 // origin of the ego vehicle frame: on the ground plane, longitudinally at the

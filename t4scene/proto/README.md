@@ -134,9 +134,13 @@ A mask denotes an unknown probability.
 All object labels use the [public catalog](../taxonomy/perception-labels-v1.yaml).
 Its IDs and meanings are append-only. Producers map source classes to these IDs.
 For example, an adult pedestrian can carry the public label `pedestrian` and
-the optional source string `pedestrian.adult`. Each geometry group's
-`source_label` column follows its object rows and supports missing values.
-`SceneMetadata.source_label_taxonomy` can identify that source vocabulary.
+a source label for `pedestrian.adult`. Each geometry group's optional
+`source_label` is an int16 array with one ID per object and a mask for
+unknown values. ID zero is a valid index. For reference objects, index into
+`ObjectSequence.source_label_names`. All groups and timestamps share that table,
+including when the sequence is sliced. A standalone `Objects` (such as camera
+annotations) or `PerceptionOutput` carries its own table. Names must be
+unique and nonempty, with at most 32,768 entries.
 
 ## Canonical ego motion
 

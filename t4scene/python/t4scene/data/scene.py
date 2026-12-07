@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
 @dataclass(slots=True)
 class SceneMetadata:
-    """Scene identity, recording provenance and object label vocabulary."""
+    """Scene identity and recording provenance."""
 
     scene_id: str  # Unique identity of this version of the input Scene.
     recording_id: str | None = None  # Recording boundary identity; never joins separate recordings.
@@ -52,17 +52,12 @@ class SceneMetadata:
     # The vehicle that recorded the Scene, as its source names it.
     vehicle_id: str | None = field(default=None, kw_only=True)
 
-    source_label_taxonomy: str | None = field(default=None, kw_only=True)
     object_annotation_source: str | None = field(default=None, kw_only=True)
 
     def validate(self):
         if not isinstance(self.scene_id, str) or not self.scene_id:
             raise ValueError("scene_id must be a nonempty string")
         normalize_tags(self.tags)
-        if self.source_label_taxonomy is not None and not (
-            isinstance(self.source_label_taxonomy, str) and self.source_label_taxonomy
-        ):
-            raise ValueError("source_label_taxonomy must be nonempty")
         if self.object_annotation_source not in (
             None,
             "human",

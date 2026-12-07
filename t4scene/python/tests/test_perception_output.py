@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from t4scene import OutputMetadata, PerceptionOutputs, SceneMetadata
+from t4scene import OutputMetadata, PerceptionOutputs
 from t4scene.data.objects import BoxObjects, CylinderObjects
 from t4scene.data.perception import Detections, PerceptionOutput
 from t4scene.protobuf import perception_output_pb2
@@ -40,8 +40,6 @@ def test_detection_requires_geometry():
 
 
 def test_labels_are_public_in_scenes_and_standalone_outputs():
-    with pytest.raises(ValueError, match="source_label_taxonomy"):
-        SceneMetadata("drive", source_label_taxonomy="")
     with pytest.raises(ValueError, match="category index"):
         PerceptionOutput(
             0, boxes=Detections(BoxObjects(np.zeros((1, 3)), labels=np.array([101])))

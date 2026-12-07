@@ -43,12 +43,15 @@ class PerceptionOutput:
     cylinders: Detections[CylinderObjects] | None = None
     polygons: Detections[PolygonObjects] | None = None
 
+    source_label_names: tuple[str, ...] = ()
+
     def as_objects(self) -> Objects:
         return Objects(
             boxes=self.boxes.objects if self.boxes else None,
             cylinders=self.cylinders.objects if self.cylinders else None,
             polygons=self.polygons.objects if self.polygons else None,
             timestamp_ns=self.timestamp_ns,
+            source_label_names=self.source_label_names,
         )
 
     @validate_snapshot

@@ -19,23 +19,22 @@ def _scene():
             np.zeros((2, 3)),
             dimensions=np.ones((2, 3)),
             labels=np.array([2, 3]),
-            source_label=["vehicle.emergency", None],
+            source_label=np.ma.array([0, 0], dtype=np.int16, mask=[False, True]),
         ),
         cylinders=CylinderObjects(np.zeros((1, 3)), dimensions=np.ones((1, 3))),
         timestamp_ns=100,
+        source_label_names=("vehicle.emergency",),
     )
     second = Objects(boxes=BoxObjects(np.zeros((1, 3))), timestamp_ns=200)
     scene = T4Scene.from_frames(
-        SceneMetadata(
-            "drive/0001", vehicle_id="vehicle-7", source_label_taxonomy="dataset/classes@1"
-        ),
+        SceneMetadata("drive/0001", vehicle_id="vehicle-7"),
         [T4Frame(0, 100, annotations=first), T4Frame(1, 200, annotations=second)],
     )
     scene.scene_metadata.object_annotation_source = "human"
     return scene
 
 
-def test_source_taxonomy_and_vehicle_round_trip_and_follow_slices():
+def test_source_label_names_and_vehicle_round_trip_and_follow_slices():
     pytest.importorskip("google.protobuf")
     from t4scene.protobuf.scene import from_proto, to_proto
 
@@ -44,21 +43,21 @@ def test_source_taxonomy_and_vehicle_round_trip_and_follow_slices():
     assert message.scene_metadata.vehicle_id == "vehicle-7"
     restored = from_proto(message)
     restored.validate()
-    assert list(restored.object_annotations.values.boxes.source_label) == [
-        "vehicle.emergency",
-        None,
-        None,
-    ]
-    assert restored.object_annotations.at(0).boxes.take([1, 0]).source_label == (
-        None,
-        "vehicle.emergency",
-    )
+    seq = restored.object_annotations
+    assert list(message.object_annotations.source_label_names) == ["vehicle.emergency"]
+    assert not message.object_annotations.values.source_label_names
+    column = message.object_annotations.values.boxes.source_label
+    assert column.dtype == column.INT16 and len(column.data) == 6
+    assert seq.values.boxes.source_label.tolist() == [0, None, None]
+    assert seq.at(0).boxes.take([1, 0]).source_label.tolist() == [None, 0]
+    assert seq.at(0).source_label_names == ("vehicle.emergency",)
     assert restored.scene_metadata.object_annotation_source == "human"
     assert restored.scene_metadata.vehicle_id == "vehicle-7"
-    assert restored.scene_metadata.source_label_taxonomy == "dataset/classes@1"
     sliced = restored.slice_time(1, 2)
     assert sliced.scene_metadata.object_annotation_source == "human"
-    assert sliced.scene_metadata.source_label_taxonomy == "dataset/classes@1"
+    assert sliced.object_annotations.source_label_names == ("vehicle.emergency",)
+    window = from_proto(message, rows=(0, 1), current_index=0)
+    assert window.object_annotations.at(0).source_label_names == seq.source_label_names
 
 
 def test_absent_facts_stay_absent():
@@ -67,9 +66,7 @@ def test_absent_facts_stay_absent():
 
     scene = _scene()
     scene.scene_metadata.object_annotation_source = None
-    scene.scene_metadata = SceneMetadata(
-        "drive/0001", source_label_taxonomy=scene.scene_metadata.source_label_taxonomy
-    )
+    scene.scene_metadata = SceneMetadata("drive/0001")
     restored = from_proto(to_proto(scene))
     assert restored.scene_metadata.object_annotation_source is None
     assert restored.scene_metadata.vehicle_id is None
@@ -114,3 +111,21 @@ def test_append_only_label_catalog_preserves_released_ids():
     assert (
         tuple(ObjectCategory(i).name.lower() for i in range(len(released_names))) == released_names
     )
+
+
+def test_packing_frames_remaps_source_labels_and_keeps_masked_rows():
+    def batch(names, indices):
+        return Objects(
+            boxes=BoxObjects(np.zeros((len(indices), 3)), source_label=indices),
+            source_label_names=names,
+        )
+
+    first = batch(("car", "adult"), np.array([1], dtype=np.int16))
+    second = batch(
+        ("adult", "child"), np.ma.array([0, 1, 123], dtype=np.int16, mask=[False, False, True])
+    )
+    packed = ObjectSequence.from_frames([first, second])
+    packed.validate(2)
+    assert packed.source_label_names == ("car", "adult", "child")
+    assert packed.values.boxes.source_label.tolist() == [1, 1, 2, None]
+    assert second.boxes.source_label.tolist() == [0, 1, None]

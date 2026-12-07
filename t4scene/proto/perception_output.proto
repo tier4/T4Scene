@@ -16,6 +16,7 @@ message PerceptionOutput {
   BoxDetections boxes = 2;
   CylinderDetections cylinders = 3;
   PolygonDetections polygons = 4;
+  repeated string source_label_names = 5; // Index is the source_label ID, shared across geometry groups.
 }
 
 // Scores in each group are optional float64 [N], aligned with its object rows.

@@ -448,14 +448,13 @@ int main(int argc, char **argv) {
               !window.ego->tire_steering_angles->masked(36) &&
               window.ego->tire_steering_angles->at(36) == 0.25,
           "rows before the first admitted steering measurement must be missing");
-    SceneMetadata invalid_metadata{"invalid"};
-    invalid_metadata.source_label_taxonomy = "";
+    SceneMetadata invalid_metadata{};
     const auto rejects_invalid_metadata = [](auto &&operation) {
       try {
         operation();
       } catch (const std::invalid_argument &error) {
         return std::string_view(error.what()) ==
-               "source_label_taxonomy must be nonempty";
+               "scene_id must be a nonempty string";
       }
       return false;
     };

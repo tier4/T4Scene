@@ -191,8 +191,6 @@ inline void write(const ::t4scene::SceneMetadata &in,
   }
   for (const auto &tag : scene_detail::normalized_tags(in.tags))
     out.add_tags(tag);
-  if (in.source_label_taxonomy)
-    out.set_source_label_taxonomy(*in.source_label_taxonomy);
 }
 inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   ::t4scene::SceneMetadata out;
@@ -210,8 +208,6 @@ inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   }
   out.tags.assign(in.tags().begin(), in.tags().end());
   out.tags = scene_detail::normalized_tags(out.tags);
-  if (in.has_source_label_taxonomy())
-    out.source_label_taxonomy = in.source_label_taxonomy();
   return out;
 }
 inline void write(const ::t4scene::EgoShape &in, wire::EgoShape &out) {
@@ -405,7 +401,7 @@ inline ::t4scene::BoxObjects read(const wire::BoxObjects &in) {
     out.labels = read_array<int64_t>(in.labels());
   }
   if (in.has_source_label())
-    out.source_label = read(in.source_label());
+    out.source_label = read_array<int16_t>(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -465,7 +461,7 @@ inline ::t4scene::CylinderObjects read(const wire::CylinderObjects &in) {
     out.labels = read_array<int64_t>(in.labels());
   }
   if (in.has_source_label())
-    out.source_label = read(in.source_label());
+    out.source_label = read_array<int16_t>(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -534,7 +530,7 @@ inline ::t4scene::PolygonObjects read(const wire::PolygonObjects &in) {
     out.labels = read_array<int64_t>(in.labels());
   }
   if (in.has_source_label())
-    out.source_label = read(in.source_label());
+    out.source_label = read_array<int16_t>(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -555,8 +551,19 @@ inline ::t4scene::PolygonObjects read(const wire::PolygonObjects &in) {
   }
   return out;
 }
+template <class Record, class Wire>
+inline void write_source_vocabulary(const Record &in, Wire &out) {
+  for (const auto &name : in.source_label_names)
+    out.add_source_label_names(name);
+}
+template <class Wire, class Record>
+inline void read_source_vocabulary(const Wire &in, Record &out) {
+  out.source_label_names.assign(in.source_label_names().begin(),
+                                in.source_label_names().end());
+}
 inline void write(const ::t4scene::Objects &in, wire::Objects &out) {
   out.Clear();
+  write_source_vocabulary(in, out);
   if (in.boxes) {
     write(*in.boxes, *out.mutable_boxes());
   }
@@ -572,6 +579,7 @@ inline void write(const ::t4scene::Objects &in, wire::Objects &out) {
 }
 inline ::t4scene::Objects read(const wire::Objects &in) {
   ::t4scene::Objects out;
+  read_source_vocabulary(in, out);
   if (in.has_boxes()) {
     out.boxes = read(in.boxes());
   }
@@ -606,6 +614,7 @@ template <class W> inline auto read_detections(const W &in) {
 }
 inline void write(const ::t4scene::PerceptionOutput &in,
                   wire::PerceptionOutput &out) {
+  write_source_vocabulary(in, out);
   out.set_timestamp_ns(in.timestamp_ns);
   if (in.boxes)
     write_detections(*in.boxes, *out.mutable_boxes());
@@ -616,6 +625,7 @@ inline void write(const ::t4scene::PerceptionOutput &in,
 }
 inline ::t4scene::PerceptionOutput read(const wire::PerceptionOutput &in) {
   ::t4scene::PerceptionOutput out;
+  read_source_vocabulary(in, out);
   require(in.has_timestamp_ns(), "output timestamp_ns must be present");
   out.timestamp_ns = in.timestamp_ns();
   if (in.has_boxes())
@@ -629,6 +639,7 @@ inline ::t4scene::PerceptionOutput read(const wire::PerceptionOutput &in) {
 inline void write(const ::t4scene::ObjectSequence &in,
                   wire::ObjectSequence &out) {
   out.Clear();
+  write_source_vocabulary(in, out);
   write(in.values, *out.mutable_values());
   write(in.available, *out.mutable_available());
   if (in.box_offsets) {
@@ -646,6 +657,7 @@ inline void write(const ::t4scene::ObjectSequence &in,
 }
 inline ::t4scene::ObjectSequence read(const wire::ObjectSequence &in) {
   ::t4scene::ObjectSequence out;
+  read_source_vocabulary(in, out);
   require(in.has_values(), "ObjectSequence.values is required");
   out.values = read(in.values());
   require(in.has_available(), "ObjectSequence.available is required");

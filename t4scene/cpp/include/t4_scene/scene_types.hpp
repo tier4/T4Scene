@@ -56,7 +56,6 @@ struct SceneMetadata {
   // Nonempty when set: the vehicle that recorded the Scene, as its source names
   // it.
   std::optional<std::string> vehicle_id{};
-  std::optional<std::string> source_label_taxonomy{};
   ObjectAnnotationSource object_annotation_source =
       ObjectAnnotationSource::Unspecified;
 };
@@ -120,7 +119,7 @@ struct BoxObjects {
   std::optional<Array<double>> orientations{};
   // float64 [N,3], width/length/height in object axes, metres.
   std::optional<Array<double>> dimensions{};
-  std::optional<std::vector<std::optional<std::string>>> source_label{};
+  std::optional<Array<int16_t>> source_label{};
 };
 
 struct CylinderObjects {
@@ -140,7 +139,7 @@ struct CylinderObjects {
   std::optional<Array<double>> orientations{};
   // float64 [N,3], width/length/height in object axes, metres.
   std::optional<Array<double>> dimensions{};
-  std::optional<std::vector<std::optional<std::string>>> source_label{};
+  std::optional<Array<int16_t>> source_label{};
 };
 
 struct PolygonObjects {
@@ -167,7 +166,7 @@ struct PolygonObjects {
   std::optional<Array<bool>> footprint_available{};
   // float64 [N], object-axis height, metres; not a 3D mesh.
   std::optional<Array<double>> heights{};
-  std::optional<std::vector<std::optional<std::string>>> source_label{};
+  std::optional<Array<int16_t>> source_label{};
 };
 
 struct Objects {
@@ -176,6 +175,7 @@ struct Objects {
   std::optional<PolygonObjects> polygons{};
   // Batch reference ns; unset for packed values.
   std::optional<int64_t> timestamp_ns{};
+  std::vector<std::string> source_label_names{};
 };
 
 // SDK names used by v0.1.0 callers.
@@ -193,9 +193,11 @@ struct PerceptionOutput {
   std::optional<Detections<BoxObjects>> boxes{};
   std::optional<Detections<CylinderObjects>> cylinders{};
   std::optional<Detections<PolygonObjects>> polygons{};
+  std::vector<std::string> source_label_names{};
   Objects as_objects() const {
     Objects out;
     out.timestamp_ns = timestamp_ns;
+    out.source_label_names = source_label_names;
     if (boxes)
       out.boxes = boxes->objects;
     if (cylinders)
@@ -239,6 +241,7 @@ struct ObjectSequence {
   std::optional<Array<int64_t>> polygon_offsets{};
   // int64 [T], batch times; mask unknown times.
   std::optional<Array<int64_t>> timestamps_ns{};
+  std::vector<std::string> source_label_names{};
 };
 
 struct MapData {

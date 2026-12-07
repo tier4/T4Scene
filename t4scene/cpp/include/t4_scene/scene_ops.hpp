@@ -153,13 +153,7 @@ Group cut_columns(const Group &value, std::size_t first, std::size_t count) {
   out.accelerations = cut(value.accelerations, first, count);
   out.labels = cut(value.labels, first, count);
   out.orientations = cut(value.orientations, first, count);
-  if (value.source_label) {
-    require(first <= value.source_label->size() &&
-                count <= value.source_label->size() - first,
-            "source_label count mismatch");
-    out.source_label.emplace(value.source_label->begin() + first,
-                             value.source_label->begin() + first + count);
-  }
+  out.source_label = cut(value.source_label, first, count);
   if (value.track_ids) {
     require(first <= value.track_ids->size() &&
                 count <= value.track_ids->size() - first,
@@ -216,11 +210,7 @@ template <typename Group> void check_objects(const Group &group) {
           "object orientation must be a known unit quaternion or fully masked");
     }
   }
-  if (group.source_label) {
-    require(group.source_label->size() == n, "source_label count mismatch");
-    for (const auto &name : *group.source_label)
-      require(!name || !name->empty(), "source_label must be nonempty");
-  }
+  check_column(group.source_label, n);
   if (group.track_ids)
     require(group.track_ids->size() == n, "track ID count mismatch");
 }
@@ -292,6 +282,27 @@ inline void check_labels(const Objects &value) {
         if (auto id = group->labels->get(i))
           require(perception_label_name_v1(*id) != nullptr,
                   "unknown public category index");
+  };
+  check(value.boxes);
+  check(value.cylinders);
+  check(value.polygons);
+}
+template <class Owner>
+inline void check_source_vocabulary(const Objects &value, const Owner &owner) {
+  const auto &names = owner.source_label_names;
+  require(names.size() <= 32768, "source_label_names exceeds int16 capacity");
+  std::set<std::string_view> unique;
+  for (const auto &name : names)
+    require(!name.empty() && unique.insert(name).second,
+            "source_label_names requires unique nonempty names");
+  auto check = [&](const auto &group) {
+    if (!group || !group->source_label)
+      return;
+    const auto &ids = *group->source_label;
+    for (std::size_t i = 0; i < ids.size(); ++i)
+      if (const auto id = ids.get(i))
+        require(*id >= 0 && static_cast<std::size_t>(*id) < names.size(),
+                "source_label index outside source_label_names");
   };
   check(value.boxes);
   check(value.cylinders);
@@ -527,6 +538,7 @@ inline void PerceptionOutput::validate() const {
   using namespace scene_detail;
   const auto objects = as_objects();
   check_annotations(objects);
+  check_source_vocabulary(objects, objects);
   std::vector<std::string_view> ids;
   check_ids(objects, ids);
   check_labels(objects);
@@ -601,9 +613,6 @@ inline void T4Scene::validate() const {
   require(!scene_metadata.scene_id.empty(),
           "scene_id must be a nonempty string");
   normalized_tags(scene_metadata.tags);
-  require(!scene_metadata.source_label_taxonomy ||
-              !scene_metadata.source_label_taxonomy->empty(),
-          "source_label_taxonomy must be nonempty");
   if (object_annotations)
     check_labels(object_annotations->values);
   if (global_origin_3d)
@@ -641,6 +650,9 @@ inline void T4Scene::validate() const {
     require(!s.values.timestamp_ns,
             "packed annotations cannot have a batch timestamp");
     check_annotations(s.values);
+    require(s.values.source_label_names.empty(),
+            "packed source_label_names belong on the object sequence");
+    check_source_vocabulary(s.values, s);
     check_group(s.values.boxes, s.box_offsets, s.available);
     check_group(s.values.cylinders, s.cylinder_offsets, s.available);
     check_group(s.values.polygons, s.polygon_offsets, s.available);
@@ -712,6 +724,7 @@ inline void T4Scene::validate() const {
             shape(*camera.distortion, {camera.distortion->size()});
           if (camera.annotations) {
             check_annotations(*camera.annotations);
+            check_source_vocabulary(*camera.annotations, *camera.annotations);
             check_labels(*camera.annotations);
             check_ids(*camera.annotations, ids);
           }
@@ -759,6 +772,7 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
     out.ego = cut_columns(*ego, start, count);
   if (object_annotations) {
     auto &s = out.object_annotations.emplace();
+    s.source_label_names = object_annotations->source_label_names;
     s.values = cut_annotations(*object_annotations, start, count);
     s.available = object_annotations->available.slice_rows(start, count);
     s.timestamps_ns = cut(object_annotations->timestamps_ns, start, count);
@@ -853,6 +867,8 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
   }
   if (object_annotations && object_annotations->available.at(index)) {
     out.annotations = cut_annotations(*object_annotations, index, 1);
+    out.annotations->source_label_names =
+        object_annotations->source_label_names;
     out.annotations->timestamp_ns =
         scalar(object_annotations->timestamps_ns, index);
   }

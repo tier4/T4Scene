@@ -20,8 +20,8 @@ compatibility.
   `generate_scene_id` for this. Perception uses measurement time and planning
   uses trajectory origin.
 - The public object label catalog is append-only. A geometry group can also
-  carry the source's finer class per row in `source_label`. Scene metadata
-  can identify the source vocabulary once in `source_label_taxonomy`.
+  carry source-specific classes as masked int16 `source_label` IDs. The object
+  annotation sequence stores the corresponding names once in `source_label_names`.
 - Whole-Scene tags retain the released `SceneMetadata.tags` field 3.
 - ROS builders write per-frame tracked-object annotations by default. Each
   `build_*_with_outputs` entry point also returns a separate result batch.
