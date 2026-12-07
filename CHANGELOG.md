@@ -34,6 +34,27 @@ compatibility.
   intervals that meet a Scene, or hold its anchor, onto its `key:value` tags, in
   Python (`t4scene.data.tag_set`) and C++ (`<t4_scene/tag_set.hpp>`). Scenes are
   unchanged. See [tag sets](t4scene/proto/README.md#tag-sets).
+- Breaking change (`breaking-change` label): the Protobuf schema is split into
+  three files of the same package, `t4scene.protobuf`. `common.proto` now holds
+  `NumericArray`, `OptionalString`, `StringColumn`, `Vector3`, `Matrix3x3`,
+  `Pose2D` and `RigidTransform3D`; `ego_plan.proto` holds `EgoPlan`, `EgoPlans`
+  and `PlanSource`; `t4_scene.proto` keeps the Scene messages and imports
+  `common.proto`. Message names, package and field numbers are unchanged, so
+  serialized Scenes, plans and tag sets read as before. Generated bindings move:
+  - Python: the messages are attributes of their own generated module. Replace
+    `t4_scene_pb2.NumericArray` (and the other shared messages above) with
+    `common_pb2.NumericArray`, and `t4_scene_pb2.EgoPlan`, `EgoPlans` and
+    `PlanSource` with `ego_plan_pb2.EgoPlan` and so on. Import them with
+    `from t4scene.protobuf import common_pb2, ego_plan_pb2`. The `t4scene.protobuf`
+    functions and `t4scene.data` types are unchanged; `t4_scene_pb2` still holds
+    every other message.
+  - C++: namespaces and class names are unchanged. Generated code is in
+    `t4_scene/protobuf/common.pb.h`, `ego_plan.pb.h` and `t4_scene.pb.h`; code that
+    includes only `t4_scene.pb.h` still sees the shared messages, and code that
+    uses `EgoPlan`, `EgoPlans` or `PlanSource` includes
+    `<t4_scene/protobuf/ego_plan.pb.h>` (or `plans.hpp` / `messages.hpp`).
+    Projects that compile the `.proto` files themselves use all three, with
+    `-I` at their directory (installed under `share/t4scene`).
 
 ## 0.1.0 - 2026-12-02
 

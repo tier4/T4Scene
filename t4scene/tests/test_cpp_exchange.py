@@ -16,6 +16,7 @@ from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
 from t4scene.data.tag_set import TagInterval, TagSet
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.ego import EgoShape
+from t4scene.protobuf import common_pb2, ego_plan_pb2
 from t4scene.protobuf import t4_scene_pb2 as pb
 from t4scene.requirements import SceneRequirements
 
@@ -233,7 +234,7 @@ def test_invalid_wire_is_rejected(cpp_exchange, rich_scene, tmp_path, invalid):
     elif invalid == "route_index":
         wire.routes.indices.data = b"\x7f" * 40
     elif invalid == "dtype":
-        wire.ego.poses_3d.dtype = pb.NumericArray.FLOAT32
+        wire.ego.poses_3d.dtype = common_pb2.NumericArray.FLOAT32
     source, output = tmp_path / "invalid.pb", tmp_path / "output.pb"
     source.write_bytes(wire.SerializeToString())
     result = subprocess.run([cpp_exchange, str(source), str(output)], capture_output=True)
@@ -472,7 +473,7 @@ def test_plans_roundtrip_through_cpp(cpp_exchange, rich_scene, tmp_path):
     source, output = tmp_path / "plans.pb", tmp_path / "output.pb"
     source.write_bytes(wire.SerializeToString())
     subprocess.run([cpp_exchange, "--plans", str(source), str(output)], check=True)
-    actual = pb.EgoPlans.FromString(output.read_bytes())
+    actual = ego_plan_pb2.EgoPlans.FromString(output.read_bytes())
     assert actual == wire
     assert EgoPlans.from_proto(actual).find(rich_scene).scores.tolist() == [0.75, 0.25]
 
@@ -482,7 +483,7 @@ def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_pa
     subprocess.run([cpp_exchange, "--make", str(scene_file)], check=True)
     subprocess.run([cpp_exchange, "--plans", "--make", str(plans_file)], check=True)
     scene = T4Scene.from_proto(pb.T4Scene.FromString(scene_file.read_bytes()))
-    plans = EgoPlans.from_proto(pb.EgoPlans.FromString(plans_file.read_bytes()))
+    plans = EgoPlans.from_proto(ego_plan_pb2.EgoPlans.FromString(plans_file.read_bytes()))
     plan = plans.find(scene)
     assert plans.source == PlanSource("native-planner") and plan is not None
     assert (plan.timestamp_ns, plan.interval_ns) == (200, 100)
@@ -508,7 +509,7 @@ def test_plan_times_cross_both_codecs_without_overflow(
     source, output = tmp_path / "plans.pb", tmp_path / "output.pb"
     source.write_bytes(wire.SerializeToString())
     subprocess.run([cpp_exchange, "--plans", str(source), str(output)], check=True)
-    assert pb.EgoPlans.FromString(output.read_bytes()) == wire
+    assert ego_plan_pb2.EgoPlans.FromString(output.read_bytes()) == wire
 
 
 @pytest.mark.parametrize(
@@ -542,7 +543,7 @@ def test_both_decoders_reject_invalid_plans(cpp_exchange, rich_scene, tmp_path, 
     elif case == "shape":
         plan.poses.shape[:] = [2, 9]
     elif case == "dtype":
-        plan.poses.dtype = pb.NumericArray.FLOAT32
+        plan.poses.dtype = common_pb2.NumericArray.FLOAT32
         plan.poses.data = np.zeros((2, 3, 3), dtype="<f4").tobytes()
     elif case == "nan":
         plan.poses.data = np.full((2, 3, 3), np.nan).tobytes()

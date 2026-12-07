@@ -1,8 +1,13 @@
 # T4Scene wire contract
 
-[`t4_scene.proto`](t4_scene.proto) defines how Python and C++ exchange Scenes,
-including units, coordinates, timestamps, and missing values. The schema
-identity is recorded in [LICENSE](../../LICENSE).
+The schema defines how Python and C++ exchange Scenes, including units,
+coordinates, timestamps, and missing values. It is in three files of one
+package, `t4scene.protobuf`: [`common.proto`](common.proto) holds the shared data
+and geometry messages (`NumericArray`, `OptionalString`, `StringColumn`,
+`Vector3`, `Matrix3x3`, `Pose2D`, `RigidTransform3D`),
+[`t4_scene.proto`](t4_scene.proto) the Scene and its tag sets, and
+[`ego_plan.proto`](ego_plan.proto) `EgoPlan`, `EgoPlans` and `PlanSource`. The
+schema identity is recorded in [LICENSE](../../LICENSE).
 
 The fully qualified Scene message name is `t4scene.protobuf.T4Scene`.
 
@@ -14,7 +19,9 @@ Python installation from the repository root generates bindings and type stubs:
 python -m pip install .
 ```
 
-Import the generated message module with `from t4scene.protobuf import t4_scene_pb2`.
+Import the generated message modules with `from t4scene.protobuf import t4_scene_pb2`
+for the Scene, `ego_plan_pb2` for plans and `common_pb2` for the shared messages,
+for example `common_pb2.NumericArray`.
 Use serialized bytes when passing a snapshot between worker processes.
 
 ```python

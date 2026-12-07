@@ -186,7 +186,7 @@ print(plan.timestamps_ns)  # [1500000000 2000000000 2500000000]
 
 plans = EgoPlans([plan], PlanSource("my-planner", revision="1.0", inputs=("ego", "map", "routes")))
 Path("plans.pb").write_bytes(plans.to_proto().SerializeToString())
-restored = EgoPlans.from_proto(t4_scene_pb2.EgoPlans.FromString(Path("plans.pb").read_bytes()))
+restored = EgoPlans.from_proto(ego_plan_pb2.EgoPlans.FromString(Path("plans.pb").read_bytes()))
 assert restored.find(scene).is_for(scene)
 ```
 

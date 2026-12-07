@@ -12,7 +12,7 @@ from .ego import TurnIndicator
 from .timestamps import as_int64
 
 if TYPE_CHECKING:
-    from t4scene.protobuf import t4_scene_pb2
+    from t4scene.protobuf import ego_plan_pb2
 
     from .scene import T4Scene
 
@@ -140,14 +140,14 @@ class EgoPlan:
             if scores.shape != poses.shape[:1]:
                 raise ValueError("plan scores must have one value per candidate")
 
-    def to_proto(self, *, validate: bool = True) -> t4_scene_pb2.EgoPlan:
+    def to_proto(self, *, validate: bool = True) -> ego_plan_pb2.EgoPlan:
         """Create a Protobuf snapshot; tensors are copied to CPU without gradients."""
         from t4scene.protobuf.plans import plan_to_proto
 
         return plan_to_proto(self, validate=validate)
 
     @classmethod
-    def from_proto(cls, message: t4_scene_pb2.EgoPlan, *, validate: bool = True) -> EgoPlan:
+    def from_proto(cls, message: ego_plan_pb2.EgoPlan, *, validate: bool = True) -> EgoPlan:
         """Decode a Protobuf message into a NumPy-backed plan with read-only arrays."""
         from t4scene.protobuf.plans import plan_from_proto
 
@@ -220,14 +220,14 @@ class EgoPlans:
                 raise ValueError("plans must have one plan per Scene anchor")
             keys.add(key)
 
-    def to_proto(self, *, validate: bool = True) -> t4_scene_pb2.EgoPlans:
+    def to_proto(self, *, validate: bool = True) -> ego_plan_pb2.EgoPlans:
         """Create a Protobuf snapshot of every plan."""
         from t4scene.protobuf.plans import plans_to_proto
 
         return plans_to_proto(self, validate=validate)
 
     @classmethod
-    def from_proto(cls, message: t4_scene_pb2.EgoPlans, *, validate: bool = True) -> EgoPlans:
+    def from_proto(cls, message: ego_plan_pb2.EgoPlans, *, validate: bool = True) -> EgoPlans:
         """Decode a Protobuf message into NumPy-backed plans."""
         from t4scene.protobuf.plans import plans_from_proto
 

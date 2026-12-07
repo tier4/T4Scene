@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ._generated import t4_scene_pb2 as pb
+from ._generated import common_pb2 as pb
 from .fixed import FIXED, cast_numeric
 
 _DTYPES = {

@@ -2,6 +2,7 @@
 
 // Exchange a planner's ego plans.
 #include <t4_scene/plan.hpp>
+#include <t4_scene/protobuf/ego_plan.pb.h>
 #include <t4_scene/protobuf/scene.hpp>
 
 namespace t4scene::protobuf {
