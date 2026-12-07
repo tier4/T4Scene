@@ -28,6 +28,8 @@ template <class Msg> Msg decode(const py::bytes &data) {
   return msg;
 }
 SceneMetadata metadata(const py::object &value) {
+  if (value.is_none())
+    return {};
   if (py::isinstance<py::str>(value))
     return {value.cast<std::string>()};
   SceneMetadata out;
@@ -67,10 +69,11 @@ void bind_message(py::class_<SceneBuilder> &api, const std::string &name) {
           });
   if constexpr (std::is_same_v<Msg,
                                autoware_perception_msgs::msg::TrackedObjects>) {
-    api.def("convert_annotations",
-            [](const SceneBuilder &b, const py::bytes &payload, bool include) {
-              return snapshot(b.convert(decode<Msg>(payload), include));
-            });
+    api.def("convert_annotations", [](const SceneBuilder &b,
+                                      const py::bytes &payload,
+                                      const py::object &id, bool include) {
+      return snapshot(b.convert(decode<Msg>(payload), metadata(id), include));
+    });
     api.def("convert_annotations_with_outputs",
             [](const SceneBuilder &b, const py::bytes &payload,
                const py::object &id, bool include) {
@@ -79,8 +82,9 @@ void bind_message(py::class_<SceneBuilder> &api, const std::string &name) {
             });
   } else {
     api.def(("convert_" + name).c_str(),
-            [](const SceneBuilder &b, const py::bytes &payload) {
-              return snapshot(b.convert(decode<Msg>(payload)));
+            [](const SceneBuilder &b, const py::bytes &payload,
+               const py::object &id) {
+              return snapshot(b.convert(decode<Msg>(payload), metadata(id)));
             });
   }
 }

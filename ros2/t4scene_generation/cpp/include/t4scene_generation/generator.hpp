@@ -14,6 +14,7 @@
 #include <nav_msgs/msg/odometry.hpp>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <t4_scene/scene.hpp>
 #include <utility>
 #include <vector>
@@ -68,32 +69,44 @@ public:
   bool ingest(const geometry_msgs::msg::AccelWithCovarianceStamped &,
               int64_t received_ns);
 
+  // Each generated Scene gets a fresh UUIDv4 when its metadata has no ID.
   // Convert one measurement at its own timestamp for irregular-time consumers.
-  T4Scene convert(const nav_msgs::msg::Odometry &) const;
-  T4Scene convert(const autoware_vehicle_msgs::msg::SteeringReport &) const;
-  T4Scene
-  convert(const autoware_vehicle_msgs::msg::TurnIndicatorsReport &) const;
+  T4Scene convert(const nav_msgs::msg::Odometry &,
+                  SceneMetadata meta = {}) const;
+  T4Scene convert(const autoware_vehicle_msgs::msg::SteeringReport &,
+                  SceneMetadata meta = {}) const;
+  T4Scene convert(const autoware_vehicle_msgs::msg::TurnIndicatorsReport &,
+                  SceneMetadata meta = {}) const;
   T4Scene convert(const autoware_perception_msgs::msg::TrackedObjects &msg,
+                  SceneMetadata meta = {},
                   bool include_object_annotations = true) const;
+  // Keep convert(msg, false) without letting a braced scene ID bind to bool.
+  template <class B, std::enable_if_t<std::is_same_v<B, bool>, int> = 0>
+  T4Scene convert(const autoware_perception_msgs::msg::TrackedObjects &msg,
+                  B include_object_annotations) const {
+    return convert(msg, SceneMetadata{}, include_object_annotations);
+  }
   SceneWithOutputs
   convert_with_outputs(const autoware_perception_msgs::msg::TrackedObjects &msg,
-                       SceneMetadata meta,
+                       SceneMetadata meta = {},
                        bool include_object_annotations = true) const;
-  T4Scene
-  convert(const autoware_perception_msgs::msg::TrafficLightGroupArray &) const;
-  T4Scene convert(const autoware_planning_msgs::msg::LaneletRoute &) const;
-  T4Scene convert(const geometry_msgs::msg::AccelWithCovarianceStamped &) const;
+  T4Scene convert(const autoware_perception_msgs::msg::TrafficLightGroupArray &,
+                  SceneMetadata meta = {}) const;
+  T4Scene convert(const autoware_planning_msgs::msg::LaneletRoute &,
+                  SceneMetadata meta = {}) const;
+  T4Scene convert(const geometry_msgs::msg::AccelWithCovarianceStamped &,
+                  SceneMetadata meta = {}) const;
 
-  T4Scene build_window(int64_t anchor, SceneMetadata meta,
+  T4Scene build_window(int64_t anchor, SceneMetadata meta = {},
                        std::optional<int64_t> received_through = std::nullopt,
                        bool include_object_annotations = true) const;
   SceneWithOutputs build_window_with_outputs(
-      int64_t anchor, SceneMetadata meta,
+      int64_t anchor, SceneMetadata meta = {},
       std::optional<int64_t> received_through = std::nullopt,
       bool include_object_annotations = true) const;
   // Return the source route selected at the current row of this same window.
   WindowWithRoute build_window_with_route(
-      int64_t anchor, SceneMetadata meta,
+      int64_t anchor, SceneMetadata meta = {},
       std::optional<int64_t> received_through = std::nullopt,
       bool include_object_annotations = true) const;
   // Apply the receipt cutoff only to history and current rows, in addition
@@ -101,29 +114,29 @@ public:
   // exact odometry anchor, choosing the latest receipt among accepted
   // samples with that measurement time.
   T4Scene
-  build_recorded_window(int64_t anchor, SceneMetadata meta,
+  build_recorded_window(int64_t anchor, SceneMetadata meta = {},
                         std::optional<int64_t> received_through = std::nullopt,
                         bool include_object_annotations = true) const;
   SceneWithOutputs build_recorded_window_with_outputs(
-      int64_t anchor, SceneMetadata meta,
+      int64_t anchor, SceneMetadata meta = {},
       std::optional<int64_t> received_through = std::nullopt,
       bool include_object_annotations = true) const;
   // Also return the original ROS route selected at the recorded current row.
   WindowWithRoute build_recorded_window_with_route(
-      int64_t anchor, SceneMetadata meta,
+      int64_t anchor, SceneMetadata meta = {},
       std::optional<int64_t> received_through = std::nullopt,
       bool include_object_annotations = true) const;
-  T4Scene build_latest_window(SceneMetadata meta,
+  T4Scene build_latest_window(SceneMetadata meta = {},
                               bool include_object_annotations = true) const;
   SceneWithOutputs build_latest_window_with_outputs(
-      SceneMetadata meta, bool include_object_annotations = true) const;
+      SceneMetadata meta = {}, bool include_object_annotations = true) const;
   // An omitted bound uses the extent of the reference measurements.
-  T4Scene build_range(SceneMetadata meta,
+  T4Scene build_range(SceneMetadata meta = {},
                       std::optional<int64_t> start = std::nullopt,
                       std::optional<int64_t> end = std::nullopt,
                       bool include_object_annotations = true) const;
   SceneWithOutputs
-  build_range_with_outputs(SceneMetadata meta,
+  build_range_with_outputs(SceneMetadata meta = {},
                            std::optional<int64_t> start = std::nullopt,
                            std::optional<int64_t> end = std::nullopt,
                            bool include_object_annotations = true) const;
@@ -182,8 +195,8 @@ private:
 };
 
 // Load a recording into a fresh builder using recorder timestamps.
-std::unique_ptr<SceneBuilder>
-open_bag(const std::filesystem::path &bag, const std::filesystem::path &config);
+std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
+                                       const std::filesystem::path &config);
 
 std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
                                        const std::filesystem::path &config,

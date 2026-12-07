@@ -163,7 +163,9 @@ resampled Scene.
 
 If the caller already manages an irregular per-topic history, use
 `builder.convert(tracked_objects_msg)` to get a one-row Scene at that
-message's measurement time. The conversion leaves the message buffer
+message's measurement time. Pass a caller-assigned ID with
+`builder.convert(tracked_objects_msg, {"drive-42/frame-17"})`, or omit it to get
+a fresh UUIDv4. The conversion leaves the message buffer
 untouched. Use `ingest()` for observations that should participate in a
 later build.
 

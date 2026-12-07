@@ -17,6 +17,8 @@
   <depend>rosbag2_compression</depend>
   <depend>rosbag2_storage</depend>
   <depend>t4scene</depend>
+  <build_depend>pkg-config</build_depend>
+  <depend>uuid</depend>
   <depend>yaml-cpp</depend>
   <build_depend>eigen</build_depend>
   <build_depend>pybind11-dev</build_depend>

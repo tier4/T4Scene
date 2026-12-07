@@ -13,6 +13,7 @@
 #include <t4_scene/scene.hpp>
 #include <t4scene_generation/generator.hpp>
 #include <tuple>
+#include <uuid/uuid.h>
 
 namespace t4scene::ros2::generation {
 namespace {
@@ -228,9 +229,19 @@ void write_covariance(Array<double> &covariances, size_t i,
   for (size_t j = 0; j < 9; ++j)
     covariances.set(i * 9 + j, value(j / 3, j % 3));
 }
-T4Scene observation(int64_t measured) {
+SceneMetadata assign_scene_id(SceneMetadata meta) {
+  if (meta.scene_id.empty()) {
+    uuid_t uuid;
+    uuid_generate_random(uuid);
+    char text[37];
+    uuid_unparse_lower(uuid, text);
+    meta.scene_id = text;
+  }
+  return meta;
+}
+T4Scene observation(int64_t measured, SceneMetadata meta) {
   T4Scene result;
-  result.scene_metadata = {"observation"};
+  result.scene_metadata = assign_scene_id(std::move(meta));
   result.timestamps_ns = Array<int64_t>::from_values({measured}, {1});
   return result;
 }
@@ -469,7 +480,9 @@ struct SceneBuilder::Impl {
                     *active_route = nullptr,
                 bool include_object_annotations = true,
                 PerceptionOutputs *outputs = nullptr) const {
-    PerceptionOutputs batch{{metadata.scene_id}};
+    T4Scene scene;
+    scene.scene_metadata = assign_scene_id(std::move(metadata));
+    PerceptionOutputs batch{{scene.scene_metadata.scene_id}};
     const auto n = grid.count;
     const auto anchor = grid_time(grid.first, grid.current, grid.step);
     const auto visibility = config.visibility;
@@ -487,8 +500,6 @@ struct SceneBuilder::Impl {
         separate_future ? eligible(steering, config.monotonic, Visibility::All,
                                    anchor, cutoffs.future)
                         : View<double>{};
-    T4Scene scene;
-    scene.scene_metadata = std::move(metadata);
     scene.current_index = grid.current;
     scene.timestamps_ns = Array<int64_t>({n});
     auto &ego = scene.ego.emplace();
@@ -652,10 +663,11 @@ bool SceneBuilder::ingest(
   });
 }
 T4Scene SceneBuilder::convert(
-    const autoware_vehicle_msgs::msg::TurnIndicatorsReport &msg) const {
+    const autoware_vehicle_msgs::msg::TurnIndicatorsReport &msg,
+    SceneMetadata meta) const {
   if (msg.report > 3)
     throw std::invalid_argument("invalid turn indicator");
-  auto scene = observation(measurement_time(msg.stamp));
+  auto scene = observation(measurement_time(msg.stamp), std::move(meta));
   scene.ego.emplace().available = Array<bool>::from_values({true}, {1});
   pack(scene,
        std::vector<const autoware_vehicle_msgs::msg::TurnIndicatorsReport *>{
@@ -682,8 +694,7 @@ T4Scene SceneBuilder::convert_impl(
   if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
     throw std::invalid_argument("unexpected annotations frame");
   auto objects = read_perception(msg, impl_->box_expansion);
-  auto scene = observation(objects.timestamp_ns);
-  scene.scene_metadata = std::move(meta);
+  auto scene = observation(objects.timestamp_ns, std::move(meta));
   PerceptionOutputs batch{{scene.scene_metadata.scene_id}};
   pack_tracks(scene, {&objects}, include_object_annotations, true,
               outputs ? &batch : nullptr);
@@ -710,9 +721,10 @@ bool SceneBuilder::ingest(
       false, false);
 }
 T4Scene SceneBuilder::convert(
-    const autoware_perception_msgs::msg::TrafficLightGroupArray &msg) const {
+    const autoware_perception_msgs::msg::TrafficLightGroupArray &msg,
+    SceneMetadata meta) const {
   check_observation(msg);
-  auto scene = observation(measurement_time(msg.stamp));
+  auto scene = observation(measurement_time(msg.stamp), std::move(meta));
 
   pack(
       scene,
@@ -738,12 +750,13 @@ bool SceneBuilder::ingest(const autoware_planning_msgs::msg::LaneletRoute &msg,
                       use_receipt_time || impl_->route_is_persistent(),
                       !use_receipt_time);
 }
-T4Scene SceneBuilder::convert(
-    const autoware_planning_msgs::msg::LaneletRoute &msg) const {
+T4Scene
+SceneBuilder::convert(const autoware_planning_msgs::msg::LaneletRoute &msg,
+                      SceneMetadata meta) const {
   if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
     throw std::invalid_argument("unexpected route frame");
   const auto route = read_route(msg);
-  auto scene = observation(*route.route.timestamp_ns);
+  auto scene = observation(*route.route.timestamp_ns, std::move(meta));
   pack(scene, std::vector<const RouteObservation *>{&route});
   return scene;
 }
@@ -756,9 +769,10 @@ bool SceneBuilder::ingest(
                                          read_acceleration(msg, impl_->config)};
                       });
 }
-T4Scene SceneBuilder::convert(const nav_msgs::msg::Odometry &msg) const {
+T4Scene SceneBuilder::convert(const nav_msgs::msg::Odometry &msg,
+                              SceneMetadata meta) const {
   auto time = measurement_time(msg.header.stamp);
-  auto scene = observation(time);
+  auto scene = observation(time, std::move(meta));
   auto &ego = scene.ego.emplace();
   auto &p = ego.poses_3d.emplace(std::vector<uint64_t>{1, 4, 4});
   auto &v = ego.velocities_3d.emplace(std::vector<uint64_t>{1, 3});
@@ -772,19 +786,21 @@ T4Scene SceneBuilder::convert(const nav_msgs::msg::Odometry &msg) const {
   ego.odometry_timestamps_ns = scene.timestamps_ns;
   return scene;
 }
-T4Scene SceneBuilder::convert(
-    const autoware_vehicle_msgs::msg::SteeringReport &msg) const {
+T4Scene
+SceneBuilder::convert(const autoware_vehicle_msgs::msg::SteeringReport &msg,
+                      SceneMetadata meta) const {
   if (!std::isfinite(msg.steering_tire_angle))
     throw std::invalid_argument("invalid steering angle");
-  auto scene = observation(measurement_time(msg.stamp));
+  auto scene = observation(measurement_time(msg.stamp), std::move(meta));
   auto &ego = scene.ego.emplace();
   ego.tire_steering_angles =
       Array<double>::from_values({msg.steering_tire_angle}, {1});
   ego.tire_steering_timestamps_ns = scene.timestamps_ns;
   return scene;
 }
-T4Scene SceneBuilder::convert(
-    const geometry_msgs::msg::AccelWithCovarianceStamped &msg) const {
+T4Scene
+SceneBuilder::convert(const geometry_msgs::msg::AccelWithCovarianceStamped &msg,
+                      SceneMetadata meta) const {
   const auto time = measurement_time(msg.header.stamp);
   auto accel = read_acceleration(msg, impl_->config);
   if (accel.body) {
@@ -797,7 +813,7 @@ T4Scene SceneBuilder::convert(
           "body acceleration needs odometry at its measurement time");
     accel.vector = orientation->value.rotation * accel.vector;
   }
-  auto scene = observation(time);
+  auto scene = observation(time, std::move(meta));
   auto &ego = scene.ego.emplace();
   ego.accelerations_3d = Array<double>::from_values(
       {accel.vector.x(), accel.vector.y(), accel.vector.z()}, {1, 3});
@@ -887,9 +903,10 @@ T4Scene SceneBuilder::build_range_impl(SceneMetadata meta,
 }
 T4Scene
 SceneBuilder::convert(const autoware_perception_msgs::msg::TrackedObjects &msg,
+                      SceneMetadata meta,
                       bool include_object_annotations) const {
-  return convert_impl(msg, SceneMetadata{"observation"},
-                      include_object_annotations, nullptr);
+  return convert_impl(msg, std::move(meta), include_object_annotations,
+                      nullptr);
 }
 SceneWithOutputs SceneBuilder::convert_with_outputs(
     const autoware_perception_msgs::msg::TrackedObjects &msg,

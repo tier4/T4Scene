@@ -5,6 +5,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from uuid import UUID
 
 from ament_index_python.packages import get_package_share_directory
 from autoware_vehicle_msgs.msg import SteeringReport, TurnIndicatorsReport
@@ -114,6 +115,43 @@ def test_tracks_as_annotations_or_output_snapshots():
                 [STEP] if mode == "window" else [STEP, later]
             )
             assert len(outputs.outputs[0].as_objects()) == 0
+
+
+def test_generated_scene_ids():
+    from t4scene import SceneMetadata
+
+    tracks = TrackedObjects()
+    tracks.header.frame_id = "map"
+    builder = SceneBuilder(CONFIGS / "window.yaml")
+    assert builder.ingest(odometry(0), 0)
+
+    ids = []
+    for scene in (
+        builder.convert(tracks),
+        builder.convert(tracks, ""),
+        builder.convert(odometry(0)),
+    ):
+        ids.append(scene.scene_metadata.scene_id)
+    for scene, outputs in (
+        builder.convert_with_outputs(tracks),
+        builder.build_window_with_outputs(0, ""),
+        builder.build_latest_window_with_outputs(),
+        builder.build_recorded_window_with_outputs(0),
+    ):
+        ids.append(scene.scene_metadata.scene_id)
+        assert outputs.meta.scene_id == ids[-1]
+
+    range_builder = SceneBuilder(CONFIGS / "range.yaml")
+    assert range_builder.ingest(odometry(0), 0)
+    scene, outputs = range_builder.build_range_with_outputs()
+    ids.append(scene.scene_metadata.scene_id)
+    assert outputs.meta.scene_id == ids[-1]
+    assert all(UUID(value).version == 4 and str(UUID(value)) == value for value in ids)
+    assert len(set(ids)) == len(ids)
+
+    meta = SceneMetadata("drive/window", recording_id="drive", object_annotation_source="simulator")
+    assert builder.convert(tracks, meta).scene_metadata == meta
+    assert builder.convert(odometry(0), "my-id").scene_metadata.scene_id == "my-id"
 
 
 def test_simulator_ground_truth_preserves_explicit_source():

@@ -63,7 +63,7 @@ shape `(N,)`. A receipt-ordered route reports receipt times.
 aligned with `observation_timestamps_ns("odometry")`. Use these positions to
 screen bags by traveled distance without generating training windows.
 
-The window and range build methods accept a scene ID string or
+Single-message, window and range conversions accept a scene ID string or
 `t4scene.SceneMetadata`. Use the latter to store a recording ID,
 for example `SceneMetadata("sample-42", recording_id="drive-01")` after importing `SceneMetadata` from `t4scene`.
 
