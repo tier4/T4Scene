@@ -1,4 +1,5 @@
 #pragma once
+#include <t4_scene/perception_labels_v1.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -136,8 +137,6 @@ void check_columns(const Group &value, std::size_t count) {
   check_column(value.accelerations, count, {2});
   check_column(value.labels, count);
   check_column(value.orientations, count, {4});
-  check_column(value.label_probabilities, count);
-  check_column(value.existence_probabilities, count);
   if constexpr (std::is_same_v<Group, PolygonAnnotations>) {
     check_column(value.heights, count);
     check_column(value.footprint_available, count);
@@ -154,22 +153,12 @@ Group cut_columns(const Group &value, std::size_t first, std::size_t count) {
   out.accelerations = cut(value.accelerations, first, count);
   out.labels = cut(value.labels, first, count);
   out.orientations = cut(value.orientations, first, count);
-  out.label_probabilities = cut(value.label_probabilities, first, count);
-  out.existence_probabilities =
-      cut(value.existence_probabilities, first, count);
   if (value.track_ids) {
     require(first <= value.track_ids->size() &&
                 count <= value.track_ids->size() - first,
             "track ID slice out of bounds");
     out.track_ids.emplace(value.track_ids->begin() + first,
                           value.track_ids->begin() + first + count);
-  }
-  if (value.class_names) {
-    require(first <= value.class_names->size() &&
-                count <= value.class_names->size() - first,
-            "class name slice out of bounds");
-    out.class_names.emplace(value.class_names->begin() + first,
-                            value.class_names->begin() + first + count);
   }
   if constexpr (std::is_same_v<Group, PolygonAnnotations>) {
     out.heights = cut(value.heights, first, count);
@@ -205,9 +194,6 @@ inline bool close(double actual, double expected, double atol = 1e-6) {
 template <typename Group> void check_objects(const Group &group) {
   const auto n = object_count(group);
   check_columns(group, n);
-  check_range<int64_t>(group.labels, 0, 12);
-  check_range<double>(group.label_probabilities, 0.0, 1.0);
-  check_range<double>(group.existence_probabilities, 0.0, 1.0);
   if (group.orientations) {
     for (std::size_t i = 0; i < n; ++i) {
       double squared = 0;
@@ -225,12 +211,6 @@ template <typename Group> void check_objects(const Group &group) {
   }
   if (group.track_ids)
     require(group.track_ids->size() == n, "track ID count mismatch");
-  if (group.class_names) {
-    require(group.class_names->size() == n, "class name count mismatch");
-    for (const auto &name : *group.class_names)
-      require(!name || !name->empty(),
-              "class names must be nonempty when known");
-  }
 }
 using Vertex = std::array<long double, 2>;
 inline long double cross(const Vertex &a, const Vertex &b, const Vertex &c) {
@@ -292,6 +272,23 @@ inline void check_polygon(const PolygonAnnotations &group) {
     if (group.footprint_available->at(i))
       check_ring(*group.vertices, group.offsets->at(i),
                  group.offsets->at(i + 1));
+}
+inline void check_labels(const Annotations &value,
+                         const std::optional<LabelTaxonomy> &taxonomy) {
+  bool builtin = !taxonomy || taxonomy->id == default_label_taxonomy;
+  if (!builtin && !taxonomy->mapping)
+    return;
+  auto check = [&](const auto &group) {
+    if (group && group->labels)
+      for (std::size_t i = 0; i < group->labels->size(); ++i)
+        if (auto id = group->labels->get(i))
+          require(builtin ? perception_label_name_v1(*id) != nullptr
+                          : taxonomy->mapping->count(*id) != 0,
+                  "unknown public category index");
+  };
+  check(value.boxes);
+  check(value.cylinders);
+  check(value.polygons);
 }
 inline void check_annotations(const Annotations &value) {
   if (value.boxes)
@@ -519,6 +516,55 @@ inline void check_ids(const Annotations &objects,
 
 // Validate the shared physical data contract independently of consumer
 // profiles.
+inline void TagSet::validate() const {
+  auto check = [](const std::vector<Tag> &tags) {
+    std::vector<std::string> labels;
+    for (const auto &[key, value] : tags) {
+      scene_detail::require(key.find(':') == std::string::npos,
+                            "invalid tag key");
+      labels.push_back(key + ":" + value);
+    }
+    scene_detail::require(scene_detail::normalized_tags(labels).size() ==
+                              labels.size(),
+                          "duplicate tag");
+  };
+  check(sample);
+  for (const auto &interval : intervals) {
+    scene_detail::require(interval.end_ns >= interval.start_ns &&
+                              !interval.tags.empty(),
+                          "invalid tag interval");
+    check(interval.tags);
+  }
+}
+inline std::vector<std::string> TagSet::scene_tags(const T4Scene &scene,
+                                                   TagScope scope) const {
+  std::vector<std::string> result;
+  auto append = [&](const auto &tags) {
+    for (const auto &[k, v] : tags)
+      result.push_back(k + ":" + v);
+  };
+  append(sample);
+  for (const auto &i : intervals)
+    if (scope == TagScope::Anchor
+            ? i.contains(scene.timestamps_ns.at(scene.current_index))
+            : i.meets(scene.timestamps_ns.at(0),
+                      scene.timestamps_ns.at(scene.size() - 1)))
+      append(i.tags);
+  return scene_detail::normalized_tags(result);
+}
+inline void PerceptionOutput::validate() const {
+  using namespace scene_detail;
+  check_annotations(objects);
+  std::vector<std::string_view> ids;
+  check_ids(objects, ids);
+  const auto n = (objects.boxes ? object_count(*objects.boxes) : 0) +
+                 (objects.cylinders ? object_count(*objects.cylinders) : 0) +
+                 (objects.polygons ? object_count(*objects.polygons) : 0);
+  for (const auto *column : {&label_probabilities, &existence_probabilities}) {
+    check_column(*column, n);
+    check_range<double>(*column, 0.0, 1.0);
+  }
+}
 inline void T4Scene::validate() const {
   using namespace scene_detail;
   const auto count = size();
@@ -542,7 +588,42 @@ inline void T4Scene::validate() const {
     known(*frame_indices);
   check_column(goal_poses_3d, count, {4, 4});
   check_column(start_poses_3d, count, {4, 4});
-  normalized_tags(scene_metadata.tags);
+  scene_metadata.tags.validate();
+  auto valid_name = [](const std::string &value) {
+    return !value.empty() && !tag_boundary_space(value);
+  };
+  if (scene_metadata.tag_taxonomy)
+    require(valid_name(*scene_metadata.tag_taxonomy),
+            "invalid tag taxonomy reference");
+  if (scene_metadata.label_taxonomy) {
+    const auto &taxonomy = *scene_metadata.label_taxonomy;
+    require(valid_name(taxonomy.id), "invalid label taxonomy ID");
+    if (taxonomy.mapping) {
+      require(!taxonomy.mapping->empty(), "empty inline label mapping");
+      bool builtin = taxonomy.id == default_label_taxonomy;
+      if (builtin)
+        require(taxonomy.mapping->size() == perception_label_count_v1,
+                "incomplete built-in vocabulary");
+      for (const auto &[id, name] : *taxonomy.mapping) {
+        require(valid_name(name), "invalid class name");
+        if (builtin)
+          require(perception_label_name_v1(id) &&
+                      name == perception_label_name_v1(id),
+                  "inline mapping conflicts with built-in vocabulary");
+      }
+    }
+  }
+  if (annotations)
+    check_labels(annotations->values, scene_metadata.label_taxonomy);
+  if (perception_output) {
+    require(perception_output->size() == size(),
+            "perception row count mismatch");
+    for (const auto &row : *perception_output)
+      if (row) {
+        row->validate();
+        check_labels(row->objects, scene_metadata.label_taxonomy);
+      }
+  }
   if (global_origin_3d)
     check_pose(global_origin_3d->data());
   if (goal_poses_3d)
@@ -652,6 +733,7 @@ inline void T4Scene::validate() const {
             shape(*camera.distortion, {camera.distortion->size()});
           if (camera.annotations) {
             check_annotations(*camera.annotations);
+            check_labels(*camera.annotations, scene_metadata.label_taxonomy);
             check_ids(*camera.annotations, ids);
           }
         }
@@ -689,6 +771,9 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
     out.model_data = slice_model_data(*model_data, start, stop);
   } else
     out.model_data = model_data;
+  if (perception_output)
+    out.perception_output.emplace(perception_output->begin() + start,
+                                  perception_output->begin() + start + count);
   out.timestamps_ns = timestamps_ns.slice_rows(start, count);
   out.current_index = current_index - start;
   out.frame_indices = cut(frame_indices, start, count);
@@ -810,6 +895,8 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
   }
   if (cameras)
     out.cameras = cameras->at(index);
+  if (perception_output)
+    out.perception_output = perception_output->at(index);
   if (lidar)
     out.lidar = lidar->at(index);
   return out;

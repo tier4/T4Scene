@@ -2,7 +2,13 @@
 
 from google.protobuf.descriptor_pb2 import FileDescriptorProto
 
-from t4scene.protobuf import common_pb2, ego_plan_pb2, t4_scene_pb2
+from t4scene.protobuf import (
+    common_pb2,
+    ego_plan_pb2,
+    objects_pb2,
+    perception_output_pb2,
+    t4_scene_pb2,
+)
 
 
 def test_generated_schema_identity():
@@ -19,7 +25,7 @@ def test_message_fields_are_numbered_in_declaration_order():
         for nested in message.nested_type:
             check(nested)
 
-    for module in (common_pb2, ego_plan_pb2, t4_scene_pb2):
+    for module in (common_pb2, ego_plan_pb2, objects_pb2, perception_output_pb2, t4_scene_pb2):
         schema = FileDescriptorProto()
         module.DESCRIPTOR.CopyToProto(schema)
         for message in schema.message_type:

@@ -4,14 +4,28 @@ syntax = "proto3";
 package t4scene.protobuf;
 
 import "common.proto";
+// Preserve imports of released geometry messages through t4_scene.proto.
+// buf:lint:ignore IMPORT_NO_PUBLIC
+import public "objects.proto";
+import "perception_output.proto";
 
+message LabelMapping {
+  map<int64, string> names = 1; // Complete ID-to-class-name mapping.
+}
+message LabelTaxonomy {
+  string id = 1; // Stable, versioned vocabulary reference.
+  LabelMapping mapping = 2; // Optional inline definition for private vocabularies.
+}
 message SceneMetadata {
   string scene_id = 1;
   optional string recording_id = 2;
-  // Sample-level key:value labels; split at first colon, allow multiple values per key.
-  repeated string tags = 3;
+  // v0.1.0 whole-sample labels. New writers use structured tags.
+  repeated string legacy_tags = 3;
   // Nonempty when set: the vehicle that recorded the Scene, as its source names it.
   optional string vehicle_id = 4;
+  TagSet tags = 5;
+  LabelTaxonomy label_taxonomy = 6; // Object label vocabulary. Default: t4scene/perception-labels@1.
+  optional string tag_taxonomy = 7; // Unset for free-form key/value tags.
 }
 // Vehicle dimensions. Offsets are along the vehicle x axis from base_link, the
 // origin of the ego vehicle frame: on the ground plane, longitudinally at the
@@ -43,79 +57,6 @@ message EgoSequence {
   // float64 [T,3,3], covariance of the ego position in Scene axes, m^2. Symmetric
   // positive semidefinite; a row is fully known or fully masked.
   NumericArray position_covariances_3d = 15;
-}
-// All geometry groups use the same ObjectCategory integer labels:
-// unknown=0, vehicle=1, car=2, truck=3, bus=4, motorcycle=5, bicycle=6,
-// pedestrian=7, trailer=8, animal=9, hazard=10, over_drivable=11,
-// under_drivable=12. Missing labels use masks, not zero.
-message BoxAnnotations {
-  NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
-  NumericArray headings = 2; // float64 [N], yaw in Frame/Scene axes, radians.
-  NumericArray velocities = 3; // float64 [N,2], m/s, Frame/Scene axes.
-  NumericArray accelerations = 4; // float64 [N,2], m/s^2, Frame/Scene axes.
-  NumericArray labels = 5; // int64 [N], public ObjectCategory values.
-  StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
-  NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
-  NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
-  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
-  // labels[i] is the object's class (a tracker's classification probability, an
-  // auto-labeler's score). Absent: the producer stated none, as for human labels.
-  NumericArray label_probabilities = 9;
-  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
-  // the object exists. Absent: the producer stated none.
-  NumericArray existence_probabilities = 10;
-  // Optional [N]: the source's own class name for each object, verbatim (labels holds
-  // the public category); a missing row means unknown.
-  StringColumn class_names = 11;
-}
-message CylinderAnnotations {
-  NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
-  NumericArray headings = 2; // float64 [N], yaw in Frame/Scene axes, radians.
-  NumericArray velocities = 3; // float64 [N,2], m/s, Frame/Scene axes.
-  NumericArray accelerations = 4; // float64 [N,2], m/s^2, Frame/Scene axes.
-  NumericArray labels = 5; // int64 [N], public ObjectCategory values.
-  StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
-  NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
-  NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
-  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
-  // labels[i] is the object's class (a tracker's classification probability, an
-  // auto-labeler's score). Absent: the producer stated none, as for human labels.
-  NumericArray label_probabilities = 9;
-  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
-  // the object exists. Absent: the producer stated none.
-  NumericArray existence_probabilities = 10;
-  // Optional [N]: the source's own class name for each object, verbatim (labels holds
-  // the public category); a missing row means unknown.
-  StringColumn class_names = 11;
-}
-message PolygonAnnotations {
-  NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
-  NumericArray headings = 2; // float64 [N], yaw in Frame/Scene axes, radians.
-  NumericArray velocities = 3; // float64 [N,2], m/s, Frame/Scene axes.
-  NumericArray accelerations = 4; // float64 [N,2], m/s^2, Frame/Scene axes.
-  NumericArray labels = 5; // int64 [N], public ObjectCategory values.
-  StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
-  NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
-  NumericArray vertices = 8; // float64 [V,2], finite Frame/Scene XY metres; simple CCW rings, no holes/closing duplicate.
-  NumericArray offsets = 9; // int64 [N+1], known vertex boundaries.
-  NumericArray footprint_available = 10; // bool [N], known; false requires zero vertices.
-  NumericArray heights = 11; // float64 [N], object-axis height, metres; not a 3D mesh.
-  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
-  // labels[i] is the object's class (a tracker's classification probability, an
-  // auto-labeler's score). Absent: the producer stated none, as for human labels.
-  NumericArray label_probabilities = 12;
-  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
-  // the object exists. Absent: the producer stated none.
-  NumericArray existence_probabilities = 13;
-  // Optional [N]: the source's own class name for each object, verbatim (labels holds
-  // the public category); a missing row means unknown.
-  StringColumn class_names = 14;
-}
-message Annotations {
-  BoxAnnotations boxes = 1;
-  CylinderAnnotations cylinders = 2;
-  PolygonAnnotations polygons = 3;
-  optional int64 timestamp_ns = 4; // Batch reference ns; unset for packed values.
 }
 message AnnotationSequence {
   Annotations values = 1; // Each geometry group has its own packed object rows.
@@ -154,6 +95,7 @@ message T4Scene {
   LidarSequence lidar = 13; // Already-loaded arrays only; no implicit IO.
   ModelData model_data = 14; // Absent differs from a present empty dictionary.
   NumericArray start_poses_3d = 15; // float64 [T,4,4] start-to-Scene transforms; whole rows may be masked.
+  PerceptionSequence perception_output = 16;
 }
 
 // Registered separately, once per resource. SHA-256 covers the encoding,
@@ -271,4 +213,19 @@ message ModelDataValue {
 }
 message ModelData {
   map<string, ModelDataValue> entries = 1;
+}
+
+// Semantic labels applying to this sample or to intervals on its recording clock.
+message Tag {
+  string key = 1;
+  string value = 2;
+}
+message TagInterval {
+  int64 start_ns = 1;
+  int64 end_ns = 2; // Exclusive. Equal endpoints represent one instant.
+  repeated Tag tags = 3;
+}
+message TagSet {
+  repeated Tag sample = 1; // Applies to the entire sample.
+  repeated TagInterval intervals = 2;
 }

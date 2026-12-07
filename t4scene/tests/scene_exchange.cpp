@@ -6,6 +6,7 @@
 #include <t4_scene/protobuf/messages.hpp>
 #include <t4_scene/protobuf/plans.hpp>
 #include <t4_scene/protobuf/scene.hpp>
+#include <t4_scene/protobuf/tag_sets.hpp>
 #include <t4_scene/requirements.hpp>
 
 namespace codec = t4scene::protobuf;
@@ -65,11 +66,51 @@ void exchange_plans(const std::string &input, const char *output) {
   write_file(output, codec::serialize(codec::to_proto(plans)));
 }
 
+// --tags IN OUT: decode a tag set and encode it again.
+// --project TAGS SCENE OUT window|anchor: the Scene with the tags the set
+// projects.
+int tag_modes(int argc, char **argv) {
+  const std::string mode = argv[1];
+  if (mode == "--tags" && argc == 4) {
+    auto tags =
+        codec::from_proto(codec::parse<wire::TagSet>(read_file(argv[2])));
+    write_file(argv[3], codec::serialize(codec::to_proto(tags)));
+    return 0;
+  }
+  if (mode == "--project" && argc == 6) {
+    auto tags =
+        codec::from_proto(codec::parse<wire::TagSet>(read_file(argv[2])));
+    auto scene =
+        codec::from_proto(codec::parse<wire::T4Scene>(read_file(argv[3])));
+    const std::string scope = argv[5];
+    if (scope != "window" && scope != "anchor")
+      throw std::invalid_argument("scope must be window or anchor");
+    scene.scene_metadata.tags = {};
+    for (const auto &label : tags.scene_tags(
+             scene, scope == "window" ? TagScope::Window : TagScope::Anchor)) {
+      auto split = label.find(':');
+      scene.scene_metadata.tags.sample.emplace_back(label.substr(0, split),
+                                                    label.substr(split + 1));
+    }
+    write_file(argv[4], codec::serialize(codec::to_proto(scene)));
+    return 0;
+  }
+  return -1;
+}
+
 int main(int argc, char **argv) {
   try {
     if (argc == 4 && std::string(argv[1]) == "--plans") {
       exchange_plans(argv[2], argv[3]);
       return 0;
+    }
+    if (argc >= 2 && (std::string(argv[1]) == "--tags" ||
+                      std::string(argv[1]) == "--project")) {
+      const int status = tag_modes(argc, argv);
+      if (status < 0)
+        throw std::invalid_argument(
+            "usage: --tags IN OUT | --project TAGS SCENE OUT SCOPE");
+      return status;
     }
     const bool check_fields = argc >= 3 && std::string(argv[2]) == "--require";
     if (!check_fields && argc != 3 && argc != 5 && argc != 6)

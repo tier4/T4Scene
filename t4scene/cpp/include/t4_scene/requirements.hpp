@@ -20,6 +20,7 @@ template <auto member> bool present(const T4Scene &scene) {
 
 inline constexpr std::pair<std::string_view, PresenceCheck> field_members[]{
     {"ego", present<&T4Scene::ego>},
+    {"perception_output", present<&T4Scene::perception_output>},
     {"annotations", present<&T4Scene::annotations>},
     {"map", present<&T4Scene::map>},
     {"route", present<&T4Scene::routes>},

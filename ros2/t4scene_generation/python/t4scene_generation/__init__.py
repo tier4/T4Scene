@@ -26,11 +26,18 @@ LEGACY_VEHICLE_BOX_EXPANSION = MappingProxyType(
 
 
 def convert_tracked_objects(msg, *, scene_from_message=None, box_expansion=None):
+    """Return geometry and labels for callers that only use object rows."""
+    return convert_perception_output(
+        msg, scene_from_message=scene_from_message, box_expansion=box_expansion
+    ).objects
+
+
+def convert_perception_output(msg, *, scene_from_message=None, box_expansion=None):
     """Convert one tracked-object batch, applying TF before projecting geometry into XY."""
     import numpy as np
     from rclpy.serialization import serialize_message
-    from t4scene.data.objects import Annotations
-    from t4scene.protobuf.blocks import read_block
+    from t4scene.data.perception import PerceptionOutput
+    from t4scene.protobuf import perception_output_pb2
 
     if not isinstance(msg, TrackedObjects):
         raise TypeError("expected TrackedObjects")
@@ -39,10 +46,10 @@ def convert_tracked_objects(msg, *, scene_from_message=None, box_expansion=None)
         if matrix.shape != (4, 4):
             raise ValueError("scene_from_message must have shape (4, 4)")
         scene_from_message = matrix.ravel().tolist()
-    payload = _native.convert_tracked_objects(
+    payload = _native.convert_perception_output(
         serialize_message(msg), dict(box_expansion or {}), scene_from_message
     )
-    return read_block(t4_scene_pb2.Annotations.FromString(payload), Annotations)
+    return PerceptionOutput.from_proto(perception_output_pb2.PerceptionOutput.FromString(payload))
 
 
 class SceneBuilder:

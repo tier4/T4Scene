@@ -18,23 +18,11 @@ inline void write(const ::t4scene::EgoPlan &in, wire::EgoPlan &out) {
   if (in.turn_indicator) {
     out.set_turn_indicator(*in.turn_indicator);
   }
-  if (in.scene_sha256) {
-    out.set_scene_sha256(*in.scene_sha256);
-  }
 }
 inline void write(const ::t4scene::PlanSource &in, wire::PlanSource &out) {
   out.set_name(in.name);
   if (in.revision) {
     out.set_revision(*in.revision);
-  }
-  if (in.training_data) {
-    out.set_training_data(*in.training_data);
-  }
-  for (const auto &input : in.inputs) {
-    out.add_inputs(input);
-  }
-  if (in.parameters) {
-    out.set_parameters(*in.parameters);
   }
 }
 inline ::t4scene::PlanSource read(const wire::PlanSource &in) {
@@ -42,13 +30,6 @@ inline ::t4scene::PlanSource read(const wire::PlanSource &in) {
   out.name = in.name();
   if (in.has_revision()) {
     out.revision = in.revision();
-  }
-  if (in.has_training_data()) {
-    out.training_data = in.training_data();
-  }
-  out.inputs.assign(in.inputs().begin(), in.inputs().end());
-  if (in.has_parameters()) {
-    out.parameters = in.parameters();
   }
   return out;
 }
@@ -65,9 +46,6 @@ inline ::t4scene::EgoPlan read(const wire::EgoPlan &in) {
   }
   if (in.has_turn_indicator()) {
     out.turn_indicator = in.turn_indicator();
-  }
-  if (in.has_scene_sha256()) {
-    out.scene_sha256 = in.scene_sha256();
   }
   return out;
 }

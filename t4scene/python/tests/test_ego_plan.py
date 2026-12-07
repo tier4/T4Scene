@@ -5,7 +5,7 @@ import pytest
 
 from t4scene import SceneMetadata, T4Scene
 from t4scene.data.ego import TurnIndicator
-from t4scene.data.plan import PLAN_INPUTS, EgoPlan, EgoPlans, PlanSource
+from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
 from t4scene.protobuf import common_pb2, ego_plan_pb2
 from t4scene.protobuf import t4_scene_pb2 as pb
 
@@ -39,18 +39,14 @@ def test_a_plan_is_keyed_to_the_scene_anchor_and_times_its_poses(scene):
 
 
 def test_plans_round_trip_and_find_the_plan_of_a_scene(scene):
-    digest = "ab" * 32
-    first = EgoPlan.for_scene(scene, _poses(), 100, np.array([0.9, 0.1]), scene_sha256=digest)
+    first = EgoPlan.for_scene(scene, _poses(), 100, np.array([0.9, 0.1]))
     second = EgoPlan("drive/0002", 5_000, 250, _poses(1, 2).astype(np.float32))
-    source = PlanSource(
-        "planner", "1.2", "lists/2026-12/train", ("ego", "lidar", "map"), 25_000_000
-    )
+    source = PlanSource("planner", "1.2")
     plans = EgoPlans([first, second], source)
     payload = plans.to_proto().SerializeToString()
     restored = EgoPlans.from_proto(ego_plan_pb2.EgoPlans.FromString(payload))
 
     assert restored.source == source and len(restored) == 2
-    assert restored.plans[0].scene_sha256 == digest and restored.plans[1].scene_sha256 is None
     found = restored.find(scene)
     assert (found.scene_id, found.timestamp_ns, found.interval_ns) == ("drive/0001", 1_100, 100)
     np.testing.assert_array_equal(found.poses, first.poses)
@@ -108,8 +104,6 @@ def test_a_plan_carries_a_turn_decision(scene):
         (dict(poses=np.ma.array(np.zeros((2, 4, 3)), mask=True)), "known and finite"),
         (dict(scores=np.array([1.0])), "one value per candidate"),
         (dict(scores=np.array([1.0, np.inf])), "known and finite"),
-        (dict(scene_sha256="AB" * 32), "scene_sha256"),
-        (dict(scene_sha256="ab" * 31), "scene_sha256"),
     ],
 )
 def test_an_invalid_plan_is_refused_by_the_record_and_the_encoder(change, message):
@@ -172,11 +166,6 @@ def test_a_tensor_plan_keeps_its_graph_and_encodes_a_detached_copy(scene):
     [
         (PlanSource(""), "name must be a nonempty string"),
         (PlanSource("p", revision=""), "revision must be a nonempty string"),
-        (PlanSource("p", training_data=""), "training_data must be a nonempty string"),
-        (PlanSource("p", inputs=("radar",)), "inputs must be among"),
-        (PlanSource("p", inputs=("map", "map")), "must not repeat"),
-        (PlanSource("p", parameters=-1), "nonnegative uint64"),
-        (PlanSource("p", parameters=True), "nonnegative uint64"),
         ("planner 1.2", "must be a PlanSource"),
     ],
 )
@@ -186,11 +175,6 @@ def test_a_plan_source_states_typed_facts_only(source, message):
         plans.validate()
     with pytest.raises(ValueError, match=message):
         plans.to_proto()
-
-
-def test_a_plan_source_names_every_scene_input_it_may_state():
-    assert set(PLAN_INPUTS) <= set(pb.T4Scene.DESCRIPTOR.fields_by_name)
-    PlanSource("p", inputs=PLAN_INPUTS).validate()
 
 
 def test_the_decoder_requires_the_anchor_but_accepts_an_explicit_zero():
@@ -206,8 +190,8 @@ def test_the_decoder_requires_the_anchor_but_accepts_an_explicit_zero():
 
 def test_plan_keys_are_unique_within_one_source_only(scene):
     # Scenes of two recordings can share scene_id and anchor; one collection cannot hold both.
-    first = EgoPlan.for_scene(scene, _poses(), 100, scene_sha256="aa" * 32)
-    second = EgoPlan.for_scene(scene, _poses(), 100, scene_sha256="bb" * 32)
+    first = EgoPlan.for_scene(scene, _poses(), 100)
+    second = EgoPlan.for_scene(scene, _poses(), 100)
     with pytest.raises(ValueError, match="one plan per Scene anchor"):
         EgoPlans([first, second]).validate()
     # find keys on (scene_id, anchor) alone: callers scope lookups, one collection per source.

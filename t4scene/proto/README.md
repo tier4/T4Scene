@@ -1,13 +1,12 @@
 # T4Scene wire contract
 
 The schema defines how Python and C++ exchange Scenes, including units,
-coordinates, timestamps, and missing values. It is in three files of one
-package, `t4scene.protobuf`: [`common.proto`](common.proto) holds the shared data
-and geometry messages (`NumericArray`, `OptionalString`, `StringColumn`,
-`Vector3`, `Matrix3x3`, `Pose2D`, `RigidTransform3D`),
-[`t4_scene.proto`](t4_scene.proto) the Scene, and
-[`ego_plan.proto`](ego_plan.proto) `EgoPlan`, `EgoPlans` and `PlanSource`. The
-schema identity is recorded in [LICENSE](../../LICENSE).
+coordinates, timestamps, and missing values. All messages share the package
+`t4scene.protobuf`. The Scene is defined in [t4_scene.proto](t4_scene.proto).
+[common.proto](common.proto) holds arrays and coordinates, and
+[objects.proto](objects.proto) holds grouped object geometry.
+[ego_plan.proto](ego_plan.proto) and [perception_output.proto](perception_output.proto)
+define the outputs of planners and perception systems.
 
 The fully qualified Scene message name is `t4scene.protobuf.T4Scene`.
 
@@ -87,37 +86,36 @@ Both groups use a float64 `dimensions[N,3]` column for width, length and
 height in object axes, in metres. Cylinders preserve both reported horizontal
 extents, which can differ.
 
-## Object confidence
+## Object labels and perception output
 
-Annotations are often a tracker's or an auto-labeler's output rather than human
-labels. Every group can carry how sure its producer is of each object, as two
-optional float64 `[N]` columns in [0, 1]:
+`annotations` holds reference object geometry and integer labels. The optional
+`perception_output` block can coexist with it. There is one row per Scene grid
+time. An absent row means no observation. A present output with an empty objects
+batch means the detector observed zero objects. The observation timestamp is
+`objects.timestamp_ns` on the recording clock, and all positions are in Scene
+axes. The optional label and existence probability columns each have one float64
+per object in box, cylinder, then polygon order. Mask unknown values. Known
+probabilities range from zero to one.
 
-- `label_probabilities`: the probability that `labels[i]` is the object's class
-  (a tracker's classification probability, an auto-labeler's score);
-- `existence_probabilities`: the probability that the object exists.
+All object labels in a Scene, including perception and camera annotations, use
+one vocabulary from `scene_metadata.label_taxonomy`. The default is
+[`t4scene/perception-labels@1`](../taxonomy/perception-labels-v1.yaml), with
+the IDs used in v0.1.0. A versioned ID identifies an externally managed
+vocabulary. A producer can embed the complete ID-to-name mapping once for a
+private vocabulary. Remap detector classes before combining them with reference
+labels from a different vocabulary. In particular, two IDs with the same numeric
+value in separate source vocabularies can mean different things. A standalone
+perception message uses the vocabulary of its accompanying Scene metadata.
 
-A masked value is unknown. An absent column means the producer stated none, as
-for human labels. Both columns follow selection and slicing with their objects.
+```python
+from t4scene import SceneMetadata
+from t4scene.data.objects import LabelTaxonomy
 
-## Annotation source and classes
-
-`AnnotationSequence.source` states who made a Scene's annotations:
-
-- `HUMAN`: people annotated them;
-- `ONLINE`: the vehicle's own perception output, recorded while driving;
-- `AUTO_LABEL`: an offline auto-labeling model's output.
-
-The kinds differ in what they may use. Online output is causal, made without
-later observations, while an auto-labeler sees the whole recording.
-`SOURCE_UNSPECIFIED` means the source is not stated.
-
-`labels` holds a public `ObjectCategory`. A source's own class is often finer,
-for example `construction_vehicle`, so each group can also carry `class_names`:
-the source's class name for each object, verbatim. A missing row is unknown.
-
-`SceneMetadata.vehicle_id` optionally names the vehicle that recorded the Scene,
-as its source names it.
+metadata = SceneMetadata(
+    "clip-01", label_taxonomy=LabelTaxonomy("warehouse/objects@2", {1: "forklift", 2: "cart"})
+)
+assert metadata.label_taxonomy.name_for(2) == "cart"
+```
 
 ## Canonical ego motion
 
@@ -273,7 +271,7 @@ window around the same anchor.
 is unique only within one source. Two recordings can both have a sample with the
 same `scene_id` and anchor. An `EgoPlans` message therefore holds the plans of
 one source; a reader that holds Scenes of several sources keeps one `EgoPlans`
-per source, or scopes its lookups itself, for example by `scene_sha256`.
+per source.
 
 `poses` is float64 `[K,N,3]`: `K` candidates of `N` poses, each `x`, `y` in
 metres and `yaw` in radians. The axes are the vehicle axes of the ego pose at
@@ -298,17 +296,22 @@ with the model that produced them.
 
 `EgoPlans` holds the plans of one planner, for example over an evaluation run.
 Each `(scene_id, timestamp_ns)` pair appears once, so the plans come from one
-source of Scenes. Its optional `PlanSource`
-states what made the plans, each as a typed field: the method `name`, the model
-or code `revision`, the `training_data`, the Scene fields the planner read
-(`inputs`, by T4Scene field name, each once), and the model's `parameters`. Two
-plan files can then be compared without asking their authors.
-
-A plan can also carry `scene_sha256`, the SHA-256 of the stored Scene it was made
-from. Scenes are written again when their producer is fixed; a scorer that holds
-the Scene's digest refuses a plan made from another version of it.
+source of Scenes. Its optional `PlanSource` gives the method name and optional revision.
 
 Both SDKs validate these rules when encoding and decoding. See the
 [Python guide](../python/README.md#return-a-plan-for-a-scene) and
 [C++ guide](../cpp/README.md#choose-an-operation). What a plan is scored against,
 and by which metrics, belongs to the evaluating tool.
+
+## Tag sets
+
+`SceneMetadata.tags` holds structured key/value pairs. Entries in `sample` apply
+to the whole sample. Each entry in `intervals` carries its own pairs and
+recording-clock range `[start_ns, end_ns)`. Equal endpoints represent one
+instant. The SDK's `scene_tags` query returns whole-sample labels plus the
+intervals overlapping the requested window or containing its anchor.
+
+Keys and values are free-form strings. Producers can set `SceneMetadata.tag_taxonomy`
+to the versioned identifier of a document defining their keys and values.
+A missing reference leaves the vocabulary to the producer and consumer.
+Vehicle and recording identities are available on the enclosing Scene metadata.

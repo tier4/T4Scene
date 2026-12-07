@@ -24,25 +24,8 @@ inline void known_finite(const Array<double> &values, const char *message) {
   for (std::size_t i = 0; i < values.size(); ++i)
     require(!values.masked(i) && std::isfinite(values.data()[i]), message);
 }
-inline bool lower_hex(const std::string &text, std::size_t size) {
-  if (text.size() != size)
-    return false;
-  for (char c : text)
-    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
-      return false;
-  return true;
-}
-} // namespace plan_detail
 
-// The Scene fields a planner may state it read, by T4Scene field name.
-inline const std::vector<std::string> &plan_inputs() {
-  static const std::vector<std::string> names{
-      "ego",       "annotations",    "map",
-      "routes",    "traffic_lights", "cameras",
-      "lidar",     "goal_poses_3d",  "start_poses_3d",
-      "model_data"};
-  return names;
-}
+} // namespace plan_detail
 
 // scene_id and timestamp_ns name the Scene the planner read and its decision
 // anchor, timestamps_ns[current_index]. Pose n of every candidate is at
@@ -50,7 +33,7 @@ inline const std::vector<std::string> &plan_inputs() {
 // poses do not change when the Scene is sliced or reanchored. scene_id
 // identifies a sample within its source, so the key is unique only within one
 // source; is_for compares the key and nothing else, and a caller holding Scenes
-// of several sources scopes the lookup itself, for example by scene_sha256.
+// of several sources scopes the lookup itself.
 struct EgoPlan {
   std::string scene_id{};
   int64_t timestamp_ns{};
@@ -64,9 +47,6 @@ struct EgoPlan {
   // (unknown=0, disabled=1, left=2, right=3, hazard=4). Absent means it made
   // none, which differs from disabled.
   std::optional<int64_t> turn_indicator{};
-  // SHA-256 (64 lowercase hex) of the stored Scene the plan was made from, as
-  // read.
-  std::optional<std::string> scene_sha256{};
 
   // Key a planner's poses to scene and its decision anchor.
   static EgoPlan for_scene(const T4Scene &scene, Array<double> poses,
@@ -117,8 +97,6 @@ struct EgoPlan {
     }
     require(!turn_indicator || (*turn_indicator >= 0 && *turn_indicator <= 4),
             "plan turn_indicator must be a public indicator value");
-    require(!scene_sha256 || lower_hex(*scene_sha256, 64),
-            "plan scene_sha256 must be 64 lowercase hex characters");
   }
 };
 
@@ -128,26 +106,12 @@ struct PlanSource {
   std::string name{}; // Method name, the same across its revisions.
   std::optional<std::string>
       revision{}; // The model or code revision that made the plans.
-  std::optional<std::string> training_data{}; // What it was trained on.
-  // The Scene fields the planner read (from plan_inputs()), each once; empty:
-  // not stated.
-  std::vector<std::string> inputs{};
-  std::optional<uint64_t> parameters{}; // The model's number of parameters.
 
   void validate() const {
     using plan_detail::require;
     require(!name.empty(), "plan source name must be a nonempty string");
     require(!revision || !revision->empty(),
             "plan source revision must be a nonempty string");
-    require(!training_data || !training_data->empty(),
-            "plan source training_data must be a nonempty string");
-    std::set<std::string> seen;
-    for (const auto &input : inputs) {
-      const auto &known = plan_inputs();
-      require(std::find(known.begin(), known.end(), input) != known.end(),
-              "plan source inputs must be T4Scene input field names");
-      require(seen.insert(input).second, "plan source inputs must not repeat");
-    }
   }
 };
 

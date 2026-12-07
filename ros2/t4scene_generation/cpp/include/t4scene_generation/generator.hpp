@@ -23,6 +23,10 @@ namespace t4scene::ros2::generation {
 // ROS ObjectClassification label -> (total width added, front extension), in
 // metres.
 using BoxExpansion = std::map<uint8_t, std::pair<double, double>>;
+PerceptionOutput convert_perception_output(
+    const autoware_perception_msgs::msg::TrackedObjects &msg,
+    const BoxExpansion &box_expansion = {},
+    const std::optional<Transform3D> &scene_from_message = std::nullopt);
 Annotations convert_tracked_objects(
     const autoware_perception_msgs::msg::TrackedObjects &msg,
     const BoxExpansion &box_expansion = {},

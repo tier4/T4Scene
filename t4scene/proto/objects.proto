@@ -1,0 +1,44 @@
+syntax = "proto3";
+package t4scene.protobuf;
+
+import "common.proto";
+
+message BoxAnnotations {
+  NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
+  NumericArray headings = 2; // float64 [N], yaw in Frame/Scene axes, radians.
+  NumericArray velocities = 3; // float64 [N,2], m/s, Frame/Scene axes.
+  NumericArray accelerations = 4; // float64 [N,2], m/s^2, Frame/Scene axes.
+  NumericArray labels = 5; // int64 [N], IDs in the Scene metadata label taxonomy.
+  StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
+  NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
+  NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
+}
+message CylinderAnnotations {
+  NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
+  NumericArray headings = 2; // float64 [N], yaw in Frame/Scene axes, radians.
+  NumericArray velocities = 3; // float64 [N,2], m/s, Frame/Scene axes.
+  NumericArray accelerations = 4; // float64 [N,2], m/s^2, Frame/Scene axes.
+  NumericArray labels = 5; // int64 [N], IDs in the Scene metadata label taxonomy.
+  StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
+  NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
+  NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
+}
+message PolygonAnnotations {
+  NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
+  NumericArray headings = 2; // float64 [N], yaw in Frame/Scene axes, radians.
+  NumericArray velocities = 3; // float64 [N,2], m/s, Frame/Scene axes.
+  NumericArray accelerations = 4; // float64 [N,2], m/s^2, Frame/Scene axes.
+  NumericArray labels = 5; // int64 [N], IDs in the Scene metadata label taxonomy.
+  StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
+  NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
+  NumericArray vertices = 8; // float64 [V,2], finite Frame/Scene XY metres; simple CCW rings, no holes/closing duplicate.
+  NumericArray offsets = 9; // int64 [N+1], known vertex boundaries.
+  NumericArray footprint_available = 10; // bool [N], known; false requires zero vertices.
+  NumericArray heights = 11; // float64 [N], object-axis height, metres; not a 3D mesh.
+}
+message Annotations {
+  BoxAnnotations boxes = 1;
+  CylinderAnnotations cylinders = 2;
+  PolygonAnnotations polygons = 3;
+  optional int64 timestamp_ns = 4; // Batch reference ns; unset for packed values.
+}

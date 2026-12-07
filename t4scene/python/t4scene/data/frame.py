@@ -11,6 +11,7 @@ from .lidar import Lidar
 from .map import MapData, MapReference
 from .model_data import ModelData, validate_model_data
 from .objects import Annotations
+from .perception import PerceptionOutput
 from .route import RouteData
 from .timestamps import as_int64
 from .traffic_light import TrafficLights
@@ -38,6 +39,8 @@ class T4Frame:
     goal_pose_3d: Array | None = None  # [4,4]: goal coordinates -> Frame
     start_pose_3d: Array | None = None  # [4,4]: the route's start coordinates -> Frame
 
+    perception_output: PerceptionOutput | None = None
+
     @validate_snapshot
     def validate(self) -> None:
         if self.model_data is not None:
@@ -50,6 +53,7 @@ class T4Frame:
         for value in (
             self.ego_status,
             self.annotations,
+            self.perception_output,
             self.map,
             self.route,
             self.traffic_lights,

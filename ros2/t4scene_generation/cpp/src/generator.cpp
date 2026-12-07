@@ -359,7 +359,7 @@ struct SceneBuilder::Impl {
   Samples<
       std::shared_ptr<const autoware_vehicle_msgs::msg::TurnIndicatorsReport>>
       indicator;
-  Samples<std::shared_ptr<const Annotations>> annotations;
+  Samples<std::shared_ptr<const PerceptionOutput>> annotations;
   Samples<std::shared_ptr<
       const autoware_perception_msgs::msg::TrafficLightGroupArray>>
       traffic_lights;
@@ -644,19 +644,19 @@ bool SceneBuilder::ingest(
   return impl_->admit(impl_->annotations, topic("annotations"), received, [&] {
     if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
       throw std::invalid_argument("unexpected annotations frame");
-    auto objects = read_annotations(msg, impl_->box_expansion);
-    const auto stamp = objects.timestamp_ns.value();
-    return std::pair{stamp,
-                     std::make_shared<const Annotations>(std::move(objects))};
+    auto objects = read_perception(msg, impl_->box_expansion);
+    const auto stamp = objects.objects.timestamp_ns.value();
+    return std::pair{
+        stamp, std::make_shared<const PerceptionOutput>(std::move(objects))};
   });
 }
 T4Scene SceneBuilder::convert(
     const autoware_perception_msgs::msg::TrackedObjects &msg) const {
   if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
     throw std::invalid_argument("unexpected annotations frame");
-  auto objects = read_annotations(msg, impl_->box_expansion);
-  auto scene = observation(objects.timestamp_ns.value());
-  pack(scene, std::move(objects));
+  auto objects = read_perception(msg, impl_->box_expansion);
+  auto scene = observation(objects.objects.timestamp_ns.value());
+  scene.perception_output.emplace().emplace_back(std::move(objects));
   scene.validate();
   return scene;
 }

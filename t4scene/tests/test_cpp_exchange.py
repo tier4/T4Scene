@@ -4,6 +4,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from t4scene.data.objects import LabelTaxonomy
+
 import numpy as np
 import pytest
 
@@ -13,6 +15,8 @@ from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
 from t4scene.data.objects import CylinderAnnotations
 from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
+from t4scene.data.perception import PerceptionOutput
+from t4scene.data.tag_set import TagInterval, TagSet
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.ego import EgoShape
 from t4scene.protobuf import common_pb2, ego_plan_pb2
@@ -67,17 +71,18 @@ def rich_scene(packed_scene):
         np.repeat(covariance[None], 5, axis=0), mask=False
     )
     scene.ego.position_covariances_3d.mask[2] = True
-    # A producer's confidence per object, one value unknown.
-    boxes = scene.annotations.values.boxes
-    boxes.label_probabilities = np.ma.array(
-        np.linspace(0.4, 1.0, len(boxes)), mask=np.arange(len(boxes)) == 1
-    )
-    boxes.existence_probabilities = np.full(len(boxes), 0.7)
-    polygons = scene.annotations.values.polygons
-    polygons.label_probabilities = np.ones(len(polygons))
-    # Who annotated, each object's source class (one unknown), and the recording vehicle.
-    boxes.class_names = tuple(None if i == 2 else f"class-{i}" for i in range(len(boxes)))
-    scene.annotations.source = "online"
+    scene.annotations.source = "human"
+    scene.perception_output = []
+    for index in range(len(scene.timestamps_ns)):
+        objects = scene.annotations.at(index)
+        if objects is None:
+            scene.perception_output.append(None)
+        else:
+            scene.scene_metadata.label_taxonomy = LabelTaxonomy(
+                "test/labels@1", {0: "unknown", 1: "vehicle", 2: "car", 3: "truck"}
+            )
+            scores = np.ma.array(np.full(len(objects), 0.75), mask=np.arange(len(objects)) == 1)
+            scene.perception_output.append(PerceptionOutput(objects, scores))
     scene.scene_metadata.vehicle_id = "vehicle-7"
     scene.map = MapReference(
         sha256="a" * 64,
@@ -157,6 +162,7 @@ def test_consumer_requirements_match_on_the_same_scene(cpp_exchange, rich_scene,
     required = {
         "ego",
         "annotations",
+        "perception_output",
         "map",
         "route",
         "traffic_lights",
@@ -369,7 +375,7 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
     if case == "map-planar":
         wire.map.global_origin.cos_yaw = 0
     if case.startswith("tag"):
-        wire.scene_metadata.tags.append("rain" if case == "tag" else "rain:\u3000heavy")
+        wire.scene_metadata.legacy_tags.append("rain" if case == "tag" else "rain:\u3000heavy")
     with pytest.raises(ValueError):
         T4Scene.from_proto(wire)
     source = tmp_path / "invalid.pb"
@@ -438,13 +444,16 @@ def test_existing_wire_heading_round_trips_through_both_sdks(cpp_exchange, rich_
 def test_tags_normalized_in_both_decoders(cpp_exchange, rich_scene, tmp_path):
     wire = rich_scene.to_proto()
     wire.scene_metadata.ClearField("tags")
-    wire.scene_metadata.tags.extend(["road:wet", "road:wet", "season:winter"])
+    wire.scene_metadata.legacy_tags.extend(["road:wet", "road:wet", "season:winter"])
     source, output = tmp_path / "in", tmp_path / "out"
     source.write_bytes(wire.SerializeToString())
     subprocess.run([cpp_exchange, source, output], check=True)
     expected = T4Scene.from_proto(wire).scene_metadata.tags
-    assert expected == ("road:wet", "season:winter")
-    assert tuple(pb.T4Scene.FromString(output.read_bytes()).scene_metadata.tags) == expected
+    assert expected.sample == (("road", "wet"), ("season", "winter"))
+    assert (
+        T4Scene.from_proto(pb.T4Scene.FromString(output.read_bytes())).scene_metadata.tags
+        == expected
+    )
 
 
 def _plans(scene):
@@ -459,11 +468,10 @@ def _plans(scene):
                 100_000_000,
                 np.array([0.75, 0.25]),
                 turn_indicator=3,
-                scene_sha256="ab" * 32,
             ),
             EgoPlan("another-scene", -5, 1, poses[:1, :1]),
         ],
-        source=PlanSource("planner", "1.2", "lists/2026-12/train", ("ego", "map"), 25),
+        source=PlanSource("planner", "1.2"),
     )
 
 
@@ -523,8 +531,6 @@ def test_plan_times_cross_both_codecs_without_overflow(
         "nan",
         "scores",
         "indicator",
-        "digest",
-        "source_input",
         "twice",
     ],
 )
@@ -551,10 +557,6 @@ def test_both_decoders_reject_invalid_plans(cpp_exchange, rich_scene, tmp_path, 
     elif case == "scores":
         plan.scores.shape[:] = [1]
         plan.scores.data = np.zeros(1).tobytes()
-    elif case == "digest":
-        plan.scene_sha256 = "not a digest"
-    elif case == "source_input":
-        wire.source.inputs.append("radar")
     else:
         wire.plans[1].CopyFrom(plan)
     with pytest.raises(ValueError):
@@ -564,4 +566,59 @@ def test_both_decoders_reject_invalid_plans(cpp_exchange, rich_scene, tmp_path, 
     result = subprocess.run(
         [cpp_exchange, "--plans", source, tmp_path / "out"], capture_output=True
     )
+    assert result.returncode != 0 and result.stderr
+
+
+S = 1_000_000_000
+
+
+def _tag_set():
+    return TagSet(
+        intervals=[
+            TagInterval(0, 25, (("lateral", "follow_lane"), ("event", "cruising"))),
+            TagInterval(25, 45, (("lateral", "turn_left"),)),
+            TagInterval(30, 30, (("event", "stopped"),)),
+            TagInterval(45, 90, (("lateral", "follow_lane"),)),
+        ],
+    )
+
+
+def test_tag_sets_roundtrip_through_cpp(cpp_exchange, tmp_path):
+    wire = _tag_set().to_proto()
+    source, output = tmp_path / "tags.pb", tmp_path / "out.pb"
+    source.write_bytes(wire.SerializeToString())
+    subprocess.run([cpp_exchange, "--tags", str(source), str(output)], check=True)
+    assert pb.TagSet.FromString(output.read_bytes()) == wire
+
+
+@pytest.mark.parametrize("scope", ["window", "anchor"])
+def test_both_sdks_project_the_same_scene_tags(cpp_exchange, rich_scene, tmp_path, scope):
+    tags = _tag_set()
+    expected = tags.scene_tags(rich_scene, scope=scope)
+    assert expected  # the fixture's rows meet several intervals
+    paths = [tmp_path / name for name in ("tags.pb", "scene.pb", "out.pb")]
+    paths[0].write_bytes(tags.to_proto().SerializeToString())
+    paths[1].write_bytes(rich_scene.to_proto().SerializeToString())
+    subprocess.run([cpp_exchange, "--project", *map(str, paths), scope], check=True)
+    projected = pb.T4Scene.FromString(paths[2].read_bytes())
+    assert T4Scene.from_proto(projected).scene_metadata.tags.scene_tags(rich_scene) == expected
+
+
+@pytest.mark.parametrize("case", ["order", "colon", "space", "twice"])
+def test_both_decoders_reject_invalid_tag_sets(cpp_exchange, tmp_path, case):
+    wire = _tag_set().to_proto()
+    interval = wire.intervals[0]
+    if case == "order":
+        interval.end_ns = -1
+    elif case == "colon":
+        interval.tags[0].key = "lat:eral"
+    elif case == "space":
+        interval.tags[0].value = "turn\u00a0"
+    elif case == "twice":
+        interval.tags.add(key="lateral", value="follow_lane")
+    with pytest.raises(ValueError):
+        TagSet.from_proto(wire)
+    source = tmp_path / "invalid.pb"
+    source.write_bytes(wire.SerializeToString())
+    result = subprocess.run([cpp_exchange, "--tags", source, tmp_path / "out"], capture_output=True)
     assert result.returncode != 0 and result.stderr

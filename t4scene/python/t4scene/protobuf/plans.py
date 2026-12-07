@@ -27,8 +27,6 @@ def _write_plan(plan: EgoPlan, target: pb.EgoPlan, validate: bool) -> None:
             )
     if plan.turn_indicator is not None:
         target.turn_indicator = int(plan.turn_indicator)
-    if plan.scene_sha256 is not None:
-        target.scene_sha256 = plan.scene_sha256
 
 
 def _read_plan(message: pb.EgoPlan, validate: bool) -> EgoPlan:
@@ -48,7 +46,6 @@ def _read_plan(message: pb.EgoPlan, validate: bool) -> EgoPlan:
         message.interval_ns,
         *map(array, _ARRAYS),
         _indicator(message.turn_indicator) if message.HasField("turn_indicator") else None,
-        message.scene_sha256 if message.HasField("scene_sha256") else None,
     )
     if validate:
         plan.validate()
@@ -88,10 +85,8 @@ def plans_to_proto(plans: EgoPlans, *, validate: bool = True) -> pb.EgoPlans:
     if plans.source is not None:
         source = plans.source
         result.source.name = source.name
-        for name in ("revision", "training_data", "parameters"):
-            if getattr(source, name) is not None:
-                setattr(result.source, name, getattr(source, name))
-        result.source.inputs.extend(source.inputs)
+        if source.revision is not None:
+            result.source.revision = source.revision
     for plan in plans.plans:
         # The collection check above already validated every plan.
         _write_plan(plan, result.plans.add(), False)
@@ -103,15 +98,7 @@ def plans_from_proto(message: pb.EgoPlans, *, validate: bool = True) -> EgoPlans
     source = None
     if message.HasField("source"):
         wire = message.source
-        source = PlanSource(
-            wire.name,
-            *(
-                getattr(wire, name) if wire.HasField(name) else None
-                for name in ("revision", "training_data")
-            ),
-            tuple(wire.inputs),
-            wire.parameters if wire.HasField("parameters") else None,
-        )
+        source = PlanSource(wire.name, wire.revision if wire.HasField("revision") else None)
     plans = EgoPlans([_read_plan(plan, False) for plan in message.plans], source)
     if validate:
         plans.validate()

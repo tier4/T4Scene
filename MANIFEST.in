@@ -3,3 +3,4 @@ recursive-include t4scene/proto *.proto *.md
 recursive-include t4scene/python *.py *.pyi *.typed *.md
 recursive-include t4scene/cpp *.hpp *.cpp *.cmake.in *.md CMakeLists.txt
 recursive-include t4scene/tests *.py *.cpp *.hpp *.md CMakeLists.txt
+recursive-include t4scene/taxonomy *.py *.yaml

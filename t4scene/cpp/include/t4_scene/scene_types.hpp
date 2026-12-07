@@ -2,6 +2,7 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -37,13 +38,41 @@ struct T4Frame;
 // clone an individual array before editing a shared payload. Optional fields
 // distinguish absence from a present empty collection or a known zero.
 
+struct T4Scene;
+using Tag = std::pair<std::string, std::string>;
+enum class TagScope { Window, Anchor };
+struct TagInterval {
+  int64_t start_ns{}, end_ns{};
+  std::vector<Tag> tags{};
+  bool contains(int64_t time) const {
+    return start_ns == end_ns ? time == start_ns
+                              : start_ns <= time && time < end_ns;
+  }
+  bool meets(int64_t first, int64_t last) const {
+    return start_ns <= last &&
+           (start_ns == end_ns ? first <= start_ns : end_ns > first);
+  }
+};
+struct TagSet {
+  std::vector<Tag> sample{};
+  std::vector<TagInterval> intervals{};
+  void validate() const;
+  std::vector<std::string> scene_tags(const T4Scene &,
+                                      TagScope = TagScope::Window) const;
+};
+struct LabelTaxonomy {
+  std::string id;
+  std::optional<std::map<int64_t, std::string>> mapping{};
+};
 struct SceneMetadata {
   std::string scene_id{};
   std::optional<std::string> recording_id{};
-  std::vector<std::string> tags{};
+  TagSet tags{};
   // Nonempty when set: the vehicle that recorded the Scene, as its source names
   // it.
   std::optional<std::string> vehicle_id{};
+  std::optional<LabelTaxonomy> label_taxonomy{};
+  std::optional<std::string> tag_taxonomy{};
 };
 
 struct EgoShape {
@@ -105,15 +134,6 @@ struct BoxAnnotations {
   std::optional<Array<double>> orientations{};
   // float64 [N,3], width/length/height in object axes, metres.
   std::optional<Array<double>> dimensions{};
-  // float64 [N] in [0,1]; masked: unknown. The producer's probability that
-  // labels[i] is the object's class; absent: the producer stated none.
-  std::optional<Array<double>> label_probabilities{};
-  // float64 [N] in [0,1]; masked: unknown. The producer's probability that the
-  // object exists; absent: the producer stated none.
-  std::optional<Array<double>> existence_probabilities{};
-  // [N]: the source's own class name for each object, verbatim; nullopt row:
-  // unknown.
-  std::optional<std::vector<std::optional<std::string>>> class_names{};
 };
 
 struct CylinderAnnotations {
@@ -133,15 +153,6 @@ struct CylinderAnnotations {
   std::optional<Array<double>> orientations{};
   // float64 [N,3], width/length/height in object axes, metres.
   std::optional<Array<double>> dimensions{};
-  // float64 [N] in [0,1]; masked: unknown. The producer's probability that
-  // labels[i] is the object's class; absent: the producer stated none.
-  std::optional<Array<double>> label_probabilities{};
-  // float64 [N] in [0,1]; masked: unknown. The producer's probability that the
-  // object exists; absent: the producer stated none.
-  std::optional<Array<double>> existence_probabilities{};
-  // [N]: the source's own class name for each object, verbatim; nullopt row:
-  // unknown.
-  std::optional<std::vector<std::optional<std::string>>> class_names{};
 };
 
 struct PolygonAnnotations {
@@ -168,15 +179,6 @@ struct PolygonAnnotations {
   std::optional<Array<bool>> footprint_available{};
   // float64 [N], object-axis height, metres; not a 3D mesh.
   std::optional<Array<double>> heights{};
-  // float64 [N] in [0,1]; masked: unknown. The producer's probability that
-  // labels[i] is the object's class; absent: the producer stated none.
-  std::optional<Array<double>> label_probabilities{};
-  // float64 [N] in [0,1]; masked: unknown. The producer's probability that the
-  // object exists; absent: the producer stated none.
-  std::optional<Array<double>> existence_probabilities{};
-  // [N]: the source's own class name for each object, verbatim; nullopt row:
-  // unknown.
-  std::optional<std::vector<std::optional<std::string>>> class_names{};
 };
 
 struct Annotations {
@@ -185,6 +187,12 @@ struct Annotations {
   std::optional<PolygonAnnotations> polygons{};
   // Batch reference ns; unset for packed values.
   std::optional<int64_t> timestamp_ns{};
+};
+
+struct PerceptionOutput {
+  Annotations objects{};
+  std::optional<Array<double>> label_probabilities{}, existence_probabilities{};
+  void validate() const;
 };
 
 struct AnnotationSequence {
@@ -323,6 +331,9 @@ struct T4Scene {
   // float64 [T,4,4] start-to-Scene transforms of the route each row follows.
   std::optional<Array<double>> start_poses_3d{};
 
+  std::optional<std::vector<std::optional<PerceptionOutput>>>
+      perception_output{};
+
   std::size_t size() const { return timestamps_ns.size(); }
   void validate() const;
   // [start, stop) must retain the current row. Only nonempty model_data
@@ -364,6 +375,7 @@ struct T4Frame {
   std::optional<Array<double>> goal_pose_3d;
   std::optional<ModelData> model_data;
   std::optional<Array<double>> start_pose_3d{};
+  std::optional<PerceptionOutput> perception_output{};
 };
 
 } // namespace t4scene

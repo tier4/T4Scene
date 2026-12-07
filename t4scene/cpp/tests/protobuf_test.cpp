@@ -155,8 +155,7 @@ void check_reanchor_roundtrip() {
 
 void check_plan_roundtrip() {
   t4scene::EgoPlans plans;
-  plans.source = t4scene::PlanSource{
-      "planner", "1.2", "lists/2026-12/train", {"ego", "map"}, 25};
+  plans.source = t4scene::PlanSource{"planner", "1.2"};
   plans.plans.push_back(
       {"drive/0001", 1100, 100,
        t4scene::Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3}),
@@ -165,17 +164,12 @@ void check_plan_roundtrip() {
       {"drive/0002", 5000, 250,
        t4scene::Array<double>::from_values({1, 0, 0}, {1, 1, 3})});
   plans.plans[0].turn_indicator = 3;
-  plans.plans[0].scene_sha256 = std::string(64, 'b');
   auto message = parse<wire::EgoPlans>(serialize(to_proto(plans)));
   const auto restored = from_proto(message);
   message.Clear(); // Decoded arrays must not depend on the message lifetime.
   require(restored.plans.size() == 2 && restored.source &&
               restored.source->name == "planner" &&
-              restored.source->revision == "1.2" &&
-              restored.source->training_data == "lists/2026-12/train" &&
-              restored.source->inputs ==
-                  std::vector<std::string>{"ego", "map"} &&
-              restored.source->parameters == uint64_t{25},
+              restored.source->revision == "1.2",
           "plans keep their source and count");
   const auto &first = restored.plans[0];
   require(first.scene_id == "drive/0001" && first.timestamp_ns == 1100 &&
@@ -183,18 +177,13 @@ void check_plan_roundtrip() {
               first.scores && first.scores->at(0) == 0.9,
           "plan fields round-trip");
   require(first.turn_indicator == 3, "the turn decision round-trips");
-  require(restored.plans[0].scene_sha256 == std::string(64, 'b'),
-          "the Scene digest round-trips");
-  require(!restored.plans[1].scores && !restored.plans[1].turn_indicator &&
-              !restored.plans[1].scene_sha256,
+  require(!restored.plans[1].scores && !restored.plans[1].turn_indicator,
           "absent optional plan fields stay absent");
   require(!from_proto(to_proto(t4scene::EgoPlans{})).source,
           "an absent source stays absent");
   const auto named = from_proto(
       to_proto(t4scene::EgoPlans{{}, t4scene::PlanSource{"planner"}}));
-  require(named.source && !named.source->revision &&
-              !named.source->training_data && named.source->inputs.empty() &&
-              !named.source->parameters,
+  require(named.source && !named.source->revision,
           "a source states only what it was given");
 
   const auto rejected = [](const auto &wire_message) {
@@ -214,17 +203,11 @@ void check_plan_roundtrip() {
   unset.set_interval_ns(0);
   auto indicator = valid;
   indicator.set_turn_indicator(5);
-  auto digest = valid;
-  digest.set_scene_sha256("not a digest");
   wire::EgoPlans twice;
   *twice.add_plans() = valid;
   *twice.add_plans() = valid;
-  wire::EgoPlans unknown_input;
-  unknown_input.mutable_source()->set_name("planner");
-  unknown_input.mutable_source()->add_inputs("radar");
   require(rejected(missing) && rejected(narrow) && rejected(unset) &&
-              rejected(indicator) && rejected(digest) && rejected(twice) &&
-              rejected(unknown_input),
+              rejected(indicator) && rejected(twice),
           "invalid plan wires are rejected");
 }
 

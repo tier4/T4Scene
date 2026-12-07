@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
-from enum import IntEnum
 from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 
+from ._perception_labels_v1 import DEFAULT_LABEL_TAXONOMY, PerceptionLabelV1
 from .array_ops import array_mask
 
 if TYPE_CHECKING:
@@ -30,26 +30,39 @@ from .array_ops import validate_offsets
 from .timestamps import validate_timestamp
 
 
-class ObjectCategory(IntEnum):
-    """Source-independent object semantics."""
-
-    UNKNOWN = 0  # The source explicitly reports an unknown object category.
-    VEHICLE = 1  # A motor vehicle whose more specific class is not known.
-    CAR = 2
-    TRUCK = 3
-    BUS = 4
-    MOTORCYCLE = 5
-    BICYCLE = 6  # May include its rider, depending on the source.
-    PEDESTRIAN = 7
-    TRAILER = 8
-    ANIMAL = 9
-    HAZARD = 10  # Source-classified driving hazard.
-    OVER_DRIVABLE = 11  # Safe to drive over, e.g. a leaf.
-    UNDER_DRIVABLE = 12  # Safe to drive under, e.g. an overpass.
+# Compatibility name for consumers of the original numeric vocabulary.
+ObjectCategory = PerceptionLabelV1
+_BUILTIN_NAMES = {int(label): label.name.lower() for label in PerceptionLabelV1}
 
 
-#: Per-object string columns: rows are strings or None, not arrays.
-_STRING_COLUMNS = ("track_ids", "class_names")
+@dataclass(slots=True)
+class LabelTaxonomy:
+    id: str
+    mapping: dict[int, str] | None = None
+
+    def validate(self):
+        from .timestamps import as_int64
+
+        if not isinstance(self.id, str) or not self.id or self.id != self.id.strip():
+            raise ValueError("label taxonomy requires a nonempty vocabulary ID")
+        if self.mapping is not None:
+            if not self.mapping:
+                raise ValueError("an inline label mapping must be complete and nonempty")
+            for key, name in self.mapping.items():
+                as_int64(key, "label ID")
+                if not isinstance(name, str) or not name or name != name.strip():
+                    raise ValueError("class names must be nonempty and trimmed")
+            if self.id == DEFAULT_LABEL_TAXONOMY and self.mapping != _BUILTIN_NAMES:
+                raise ValueError("inline mapping conflicts with the built-in vocabulary")
+
+    def name_for(self, label):
+        if self.mapping is not None:
+            return self.mapping[label]
+        if self.id == DEFAULT_LABEL_TAXONOMY:
+            return _BUILTIN_NAMES[label]
+        raise KeyError(f"load vocabulary {self.id!r} to resolve label {label}")
+
+
 #: AnnotationSequence.source: who made the annotations.
 ANNOTATION_SOURCES = ("human", "online", "auto_label")
 
@@ -68,17 +81,11 @@ class ObjectAttributes:
         None  # [N,2]: vx/vy, m/s in Frame/Scene axes; mask each missing component.
     )
     accelerations: Array | None = None  # [N,2]: ax/ay, m/s^2 in Frame/Scene axes.
-    labels: Array | None = None  # [N]: public ObjectCategory indices
+    labels: Array | None = None  # [N]: integer IDs in SceneMetadata.label_taxonomy
     track_ids: Sequence[str | None] | None = (
         None  # [N] stable source IDs; None per row if identity is unavailable.
     )
     orientations: Array | None = None  # [N,4]: object -> Frame quaternion, x/y/z/w
-    # [N] in [0,1], masked where unknown: the producer's probability that labels[i] is the
-    # object's class, and that the object exists. None: the producer stated none.
-    label_probabilities: Array | None = field(default=None, kw_only=True)
-    existence_probabilities: Array | None = field(default=None, kw_only=True)
-    # [N]: the source's own class name for each object, verbatim; None per row if unknown.
-    class_names: Sequence[str | None] | None = field(default=None, kw_only=True)
 
     @validate_snapshot
     def validate(self) -> None:
@@ -91,20 +98,8 @@ class ObjectAttributes:
             ("accelerations", (2,)),
             ("labels", ()),
             ("orientations", (4,)),
-            ("label_probabilities", ()),
-            ("existence_probabilities", ()),
         ):
             validate_shape(getattr(self, name), (count, *tail), name)
-        for name in ("label_probabilities", "existence_probabilities"):
-            value = getattr(self, name)
-            if value is None:
-                continue
-            values = np.ma.asarray(value)
-            if values.dtype.kind != "f":
-                raise ValueError(f"{name} must be floating point")
-            known = values.compressed()
-            if not (np.isfinite(known).all() and (known >= 0).all() and (known <= 1).all()):
-                raise ValueError(f"{name} must lie in [0, 1] where known")
         if self.orientations is not None:
             values = np.ma.asarray(self.orientations)
             mask = array_mask(values)
@@ -117,17 +112,10 @@ class ObjectAttributes:
                 raise ValueError("orientations must contain normalized finite quaternions")
         if self.track_ids is not None and len(self.track_ids) != count:
             raise ValueError("track_ids must align with positions")
-        if self.class_names is not None:
-            if len(self.class_names) != count:
-                raise ValueError("class_names must align with positions")
-            if any(not (v is None or (isinstance(v, str) and v)) for v in self.class_names):
-                raise ValueError("class_names must be nonempty strings or None")
         if self.labels is not None:
             labels = np.ma.asarray(self.labels)
             if labels.dtype.kind not in "iu":
                 raise ValueError("labels must contain public integer category indices")
-            if not np.isin(labels.compressed(), list(ObjectCategory)).all():
-                raise ValueError("labels contain an unknown public category index")
 
     def __len__(self):
         return len(self.positions)
@@ -149,7 +137,7 @@ class ObjectAttributes:
                 continue
             if value is None:
                 values[field.name] = None
-            elif field.name in _STRING_COLUMNS and not isinstance(selection, slice):
+            elif field.name == "track_ids" and not isinstance(selection, slice):
                 values[field.name] = tuple(value[int(i)] for i in indices)
             else:
                 values[field.name] = (
@@ -186,14 +174,12 @@ class ObjectAttributes:
             known = [getattr(group, name) for group in groups if getattr(group, name) is not None]
             if not known:
                 values[name] = np.empty((0, 3)) if name == "positions" else None
-            elif name in _STRING_COLUMNS:
+            elif name == "track_ids":
                 values[name] = tuple(
                     item
                     for group in groups
                     for item in (
-                        (None,) * len(group)
-                        if getattr(group, name) is None
-                        else getattr(group, name)
+                        (None,) * len(group) if group.track_ids is None else group.track_ids
                     )
                 )
             else:
@@ -339,6 +325,21 @@ class Annotations:
             if group.track_ids is not None and group.track_ids[i] == track_id:
                 return name, group, i
         return None
+
+    @validate_snapshot
+    def validate_labels(self, taxonomy):
+        names = (
+            _BUILTIN_NAMES
+            if taxonomy is None or taxonomy.id == DEFAULT_LABEL_TAXONOMY
+            else taxonomy.mapping
+        )
+        if names is not None:
+            for _, group in self.iter_groups():
+                if (
+                    group.labels is not None
+                    and not np.isin(np.ma.asarray(group.labels).compressed(), list(names)).all()
+                ):
+                    raise ValueError("labels contain an unknown public category index")
 
     @validate_snapshot
     def validate(self, *, unique_ids=True):

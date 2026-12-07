@@ -394,12 +394,15 @@ class InstalledGenerationTest(unittest.TestCase):
         np.testing.assert_allclose(boxes.velocities[0], [0.0, 0.0], atol=1e-14)
         builder = SceneBuilder(CONFIGS / "online.yaml", box_expansion=LEGACY_VEHICLE_BOX_EXPANSION)
         np.testing.assert_allclose(
-            builder.convert(msg).current_frame.annotations.boxes.positions[0], [-0.19, 0.0, 0.0]
+            builder.convert(msg).current_frame.perception_output.objects.boxes.positions[0],
+            [-0.19, 0.0, 0.0],
         )
         self.assertTrue(builder.ingest(odometry(0), 0))
         self.assertTrue(builder.ingest(msg, 0))
         np.testing.assert_allclose(
-            builder.build_window(0, "expanded").current_frame.annotations.boxes.dimensions[0],
+            builder.build_window(
+                0, "expanded"
+            ).current_frame.perception_output.objects.boxes.dimensions[0],
             boxes.dimensions[0],
         )
         for invalid in (True, False):
@@ -554,7 +557,9 @@ class InstalledGenerationTest(unittest.TestCase):
                 self.assertTrue(builder.ingest(msg, received_ns))
                 row = builder.convert(msg)
                 if msg is objects:
-                    self.assertEqual(row.current_frame.annotations.boxes.labels.tolist(), [0, 0])
+                    self.assertEqual(
+                        row.current_frame.perception_output.objects.boxes.labels.tolist(), [0, 0]
+                    )
                 stamp = msg.header.stamp if hasattr(msg, "header") else msg.stamp
                 self.assertEqual(row.timestamps_ns.tolist(), [stamp.sec * 10**9 + stamp.nanosec])
             del writer
@@ -562,11 +567,12 @@ class InstalledGenerationTest(unittest.TestCase):
             replay = SceneBuilder.open_bag(path, CONFIGS / "range.yaml")
             self.assertEqual(scene.to_proto(), replay.build_range("sample").to_proto())
         # The empty batch from row 1 remains fresh through row 4.
-        self.assertEqual(scene.annotations.available.tolist(), [True] * 5)
-        self.assertEqual(scene.annotations.box_offsets.tolist(), [0, 2, 2, 2, 2, 2])
-        self.assertEqual(scene.annotations.values.boxes.labels.tolist(), [0, 0])
+        self.assertEqual([r is not None for r in scene.perception_output], [True] * 5)
+        self.assertEqual([len(r.objects) for r in scene.perception_output], [2, 0, 0, 0, 0])
+        self.assertEqual(scene.perception_output[0].objects.boxes.labels.tolist(), [0, 0])
         self.assertEqual(
-            scene.annotations.values.boxes.dimensions.tolist(), [[2.0, 4.0, 1.0], [0.0, 0.0, 0.0]]
+            scene.perception_output[0].objects.boxes.dimensions.tolist(),
+            [[2.0, 4.0, 1.0], [0.0, 0.0, 0.0]],
         )
         self.assertEqual(scene.traffic_lights.values.group_ids.tolist(), [17, 17, 17])
         self.assertEqual(scene.traffic_lights.values.element_colors.tolist(), [3, 3, 3])
@@ -741,12 +747,14 @@ class InstalledGenerationTest(unittest.TestCase):
                     self.assertTrue(builder.ingest(odometry(i), i * STEP))
                 if preset == "range.yaml":
                     scene = builder.build_range("tracking-age")
-                    self.assertEqual(scene.annotations.available.tolist(), [True] * 11 + [False])
+                    self.assertEqual(
+                        [r is not None for r in scene.perception_output], [True] * 11 + [False]
+                    )
                 else:
                     fresh = builder.build_window(10 * STEP, "fresh").current_frame
                     expired = builder.build_window(11 * STEP, "expired").current_frame
-                    self.assertIsNotNone(fresh.annotations)
-                    self.assertIsNone(expired.annotations)
+                    self.assertIsNotNone(fresh.perception_output)
+                    self.assertIsNone(expired.perception_output)
 
     def test_training_window_centers(self):
         builder = SceneBuilder(CONFIGS / "window.yaml")
@@ -784,7 +792,7 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertTrue(builder.ingest(odometry(2), 2 * STEP))
         scene = builder.build_latest_window("valid")
         self.assertEqual(scene.current_frame.route.segments[0].preferred_lane_id, 42)
-        self.assertIsNone(scene.current_frame.annotations)
+        self.assertIsNone(scene.current_frame.perception_output)
 
     def test_route_with_legacy_lanes_and_an_area_segment(self):
         builder = SceneBuilder(CONFIGS / "online.yaml")
@@ -863,14 +871,14 @@ class InstalledGenerationTest(unittest.TestCase):
 
         for availability in (k.UNAVAILABLE, k.SIGN_UNKNOWN, k.AVAILABLE, 255):
             k.orientation_availability = availability
-            boxes = builder.convert(msg).current_frame.annotations.boxes
+            boxes = builder.convert(msg).current_frame.perception_output.objects.boxes
             self.assertEqual(boxes.orientations.tolist(), [[0.0, 0.0, 1.0, 0.0]])
             self.assertAlmostEqual(float(boxes.velocities[0, 0]), -5.0)
             self.assertAlmostEqual(float(boxes.accelerations[0, 0]), -2.0)
 
         for invalid_z in (0.0, float("nan"), 2.0):
             q.z = invalid_z
-            boxes = builder.convert(msg).current_frame.annotations.boxes
+            boxes = builder.convert(msg).current_frame.perception_output.objects.boxes
             self.assertEqual(float(boxes.dimensions[0, 1]), 4.0)
             for field in (
                 boxes.headings,
@@ -905,7 +913,11 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertTrue(builder.ingest(odometry(0), 0))
         self.assertTrue(builder.ingest(msg, 0))
         for scene in (builder.convert(msg), builder.build_latest_window("categories")):
-            self.assertEqual(scene.current_frame.annotations.boxes.labels.tolist(), [2, 7, 0, 2])
+            frame = scene.current_frame
+            self.assertIsNone(frame.annotations)
+            self.assertEqual(frame.perception_output.objects.boxes.labels.tolist(), [2, 7, 0, 2])
+            self.assertAlmostEqual(frame.perception_output.label_probabilities[0], 0.8)
+            self.assertTrue(np.ma.is_masked(frame.perception_output.label_probabilities[2]))
 
     def test_nonfinite_motion_masks_only_the_affected_object_field(self):
         builder = SceneBuilder(CONFIGS / "online.yaml")
@@ -925,7 +937,7 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertTrue(builder.ingest(odometry(0), 0))
         self.assertTrue(builder.ingest(msg, 0))
         for scene in (builder.convert(msg), builder.build_latest_window("partial-motion")):
-            boxes = scene.current_frame.annotations.boxes
+            boxes = scene.current_frame.perception_output.objects.boxes
             self.assertEqual(boxes.positions[:, 0].tolist(), [0.0, 1.0, 2.0])
             self.assertEqual(boxes.dimensions[:, 1].tolist(), [4.0] * 3)
             self.assertEqual(boxes.orientations.tolist(), [[0.0, 0.0, 0.0, 1.0]] * 3)
@@ -945,64 +957,12 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertTrue(builder.ingest(odometry(0), 0))
         self.assertTrue(builder.ingest(msg, 0))
         for scene in (builder.convert(msg), builder.build_latest_window("cylinder")):
-            cylinder = scene.current_frame.annotations.cylinders
+            cylinder = scene.current_frame.perception_output.objects.cylinders
             self.assertEqual(cylinder.dimensions.tolist(), [[0.9, 0.6, 1.8]])
 
-    def test_cylinders_keep_each_known_dimension_and_their_identity(self):
-        builder = SceneBuilder(CONFIGS / "online.yaml")
-        nan = float("nan")
-        inf = float("inf")
-        dimensions = [(nan, 0.9, 1.8), (0.6, inf, 1.8), (0.6, 0.9, nan), (nan, inf, -inf)]
-        objects = []
-        for index, (length, width, height) in enumerate(dimensions):
-            obj = TrackedObject()
-            obj.object_id.uuid[-1] = index + 1
-            obj.kinematics.pose_with_covariance.pose.position.x = float(index)
-            obj.kinematics.pose_with_covariance.pose.orientation.w = 1.0
-            obj.shape.type = obj.shape.CYLINDER
-            obj.shape.dimensions.x = length
-            obj.shape.dimensions.y = width
-            obj.shape.dimensions.z = height
-            objects.append(obj)
-        msg = TrackedObjects(objects=objects)
-        msg.header.frame_id = "map"
-
-        self.assertTrue(builder.ingest(odometry(0), 0))
-        converted = builder.convert(msg)
-        self.assertTrue(builder.ingest(msg, 0))
-        for scene in (converted, builder.build_latest_window("cylinder-masks")):
-            cylinder = scene.current_frame.annotations.cylinders
-            self.assertEqual(
-                cylinder.dimensions.tolist(),
-                [[0.9, None, 1.8], [None, 0.6, 1.8], [0.9, 0.6, None], [None, None, None]],
-            )
-            self.assertEqual(cylinder.positions[:, 0].tolist(), [0.0, 1.0, 2.0, 3.0])
-            self.assertEqual(cylinder.headings.tolist(), [0.0] * 4)
-            self.assertEqual(
-                list(cylinder.track_ids),
-                [f"00000000-0000-0000-0000-{index + 1:012x}" for index in range(4)],
-            )
-
-    def test_nonfinite_tracked_object_geometry_still_rejects_invalid_required_fields(self):
-        builder = SceneBuilder(CONFIGS / "online.yaml")
-        for field, kind in (
-            ("length", TrackedObject().shape.BOUNDING_BOX),
-            ("height", TrackedObject().shape.POLYGON),
-            ("position", TrackedObject().shape.CYLINDER),
-        ):
-            with self.subTest(field=field):
-                obj = TrackedObject()
-                obj.shape.type = kind
-                if field == "length":
-                    obj.shape.dimensions.x = float("nan")
-                elif field == "height":
-                    obj.shape.dimensions.z = float("nan")
-                else:
-                    obj.kinematics.pose_with_covariance.pose.position.x = float("nan")
-                msg = TrackedObjects(objects=[obj])
-                msg.header.frame_id = "map"
-                with self.assertRaisesRegex(ValueError, "nonfinite tracked object"):
-                    builder.convert(msg)
+        obj.shape.dimensions.y = float("nan")
+        cylinder = builder.convert(msg).current_frame.perception_output.objects.cylinders
+        self.assertEqual(cylinder.dimensions.tolist(), [[None, 0.6, 1.8]])
 
     def test_polygon_footprints_across_presets(self):
         from geometry_msgs.msg import Point32
@@ -1036,7 +996,7 @@ class InstalledGenerationTest(unittest.TestCase):
             for scene in (builder.convert(msg), built):
                 with self.subTest(config=name, rows=len(scene.timestamps_ns)):
                     restored = T4Scene.from_proto(scene.to_proto())
-                    polygon = restored.current_frame.annotations.polygons
+                    polygon = restored.current_frame.perception_output.objects.polygons
                     self.assertEqual(polygon.positions.tolist(), [[5.0, 0.0, 0.0]])
                     self.assertEqual(polygon.heights.tolist(), [2.0])
                     self.assertEqual(len(polygon.track_ids), 1)
@@ -1071,7 +1031,7 @@ class InstalledGenerationTest(unittest.TestCase):
             with self.subTest(position=(x, y)):
                 pose.position.x, pose.position.y = x, y
                 restored = T4Scene.from_proto(builder.convert(msg).to_proto())
-                polygon = restored.current_frame.annotations.polygons
+                polygon = restored.current_frame.perception_output.objects.polygons
                 self.assertEqual(polygon.positions.tolist(), [[x, y, 0.0]])
                 self.assertEqual(polygon.footprint_available.tolist(), [False])
                 self.assertEqual(polygon.vertices.shape, (0, 2))

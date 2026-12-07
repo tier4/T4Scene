@@ -7,9 +7,10 @@ from operator import index
 
 import numpy as np
 
-from t4scene.data.tags import normalize_tags
+from t4scene.data.tag_set import TagSet
+from t4scene.data.perception import PerceptionOutput
 from t4scene.data.ego import EgoSequence
-from t4scene.data.objects import AnnotationSequence
+from t4scene.data.objects import AnnotationSequence, LabelTaxonomy
 from t4scene.data.scene import ModelData, SceneMetadata, T4Scene
 
 from ._generated import t4_scene_pb2 as pb
@@ -49,6 +50,7 @@ def to_proto(
         "current_index",
         "ego",
         "annotations",
+        "perception_output",
         "map",
         "routes",
         "traffic_lights",
@@ -61,7 +63,22 @@ def to_proto(
     result = pb.T4Scene(current_index=scene.current_index)
     metadata = result.scene_metadata
     metadata.scene_id = scene.scene_metadata.scene_id
-    metadata.tags.extend(normalize_tags(scene.scene_metadata.tags))
+    taxonomy = scene.scene_metadata.label_taxonomy
+    if taxonomy is not None:
+        metadata.label_taxonomy.id = taxonomy.id
+        if taxonomy.mapping is not None:
+            metadata.label_taxonomy.mapping.names.update(taxonomy.mapping)
+    if scene.scene_metadata.tag_taxonomy is not None:
+        metadata.tag_taxonomy = scene.scene_metadata.tag_taxonomy
+    tags = scene.scene_metadata.tags
+    if tags.sample or tags.intervals:
+        metadata.tags.CopyFrom(tags.to_proto(validate=validate))
+    if scene.perception_output is not None:
+        result.perception_output.SetInParent()
+        for output in scene.perception_output:
+            row = result.perception_output.rows.add()
+            if output is not None:
+                write_block(output, row.value)
     if scene.scene_metadata.recording_id is not None:
         metadata.recording_id = scene.scene_metadata.recording_id
     if scene.scene_metadata.vehicle_id is not None:
@@ -196,6 +213,7 @@ def from_proto(
             "current_index",
             "ego",
             "annotations",
+            "perception_output",
             "map",
             "routes",
             "traffic_lights",
@@ -211,11 +229,29 @@ def from_proto(
             if not block.HasField(name):
                 raise ValueError(f"missing required annotations field: {name}")
         annotations = read_block(block, AnnotationSequence, lazy_strings=window)
+    if metadata.legacy_tags and metadata.HasField("tags"):
+        raise ValueError("mixed legacy and structured tags")
+    perception_rows = (
+        message.perception_output.rows if message.HasField("perception_output") else None
+    )
+    if perception_rows is not None and len(perception_rows) != len(columns["timestamps_ns"]):
+        raise ValueError("perception_output requires one row per frame")
     scene = T4Scene(
         scene_metadata=SceneMetadata(
             scene_id=metadata.scene_id,
             recording_id=metadata.recording_id if metadata.HasField("recording_id") else None,
-            tags=tuple(metadata.tags),
+            tags=TagSet.from_proto(metadata.tags)
+            if metadata.HasField("tags")
+            else TagSet.from_legacy(tuple(metadata.legacy_tags)),
+            label_taxonomy=LabelTaxonomy(
+                metadata.label_taxonomy.id,
+                dict(metadata.label_taxonomy.mapping.names)
+                if metadata.label_taxonomy.HasField("mapping")
+                else None,
+            )
+            if metadata.HasField("label_taxonomy")
+            else None,
+            tag_taxonomy=metadata.tag_taxonomy if metadata.HasField("tag_taxonomy") else None,
             vehicle_id=metadata.vehicle_id if metadata.HasField("vehicle_id") else None,
         ),
         current_index=message.current_index if current_index is None else current_index,
@@ -231,10 +267,19 @@ def from_proto(
     )
     if window:
         start, stop = _window_rows(rows)
+        if perception_rows is not None:
+            perception_rows = perception_rows[start:stop]
         _check_window_offsets(scene, start, stop)
         scene = scene.slice_time(start, stop, slice_model_data=slice_model_data)
         for name, values in read_sensors(message, start, stop).items():
             setattr(scene, name, values)
+    if perception_rows is not None:
+        scene.perception_output = [
+            PerceptionOutput.from_proto(row.value, validate=False)
+            if row.HasField("value")
+            else None
+            for row in perception_rows
+        ]
     if validate:
         scene.validate()
     return scene

@@ -51,9 +51,14 @@ Array<bool> availability(const std::vector<const Msg *> &rows) {
   return result;
 }
 static int64_t public_label(uint8_t value) {
-  // ROS UNKNOWN,CAR,TRUCK,BUS,TRAILER,MOTORCYCLE,BICYCLE,PEDESTRIAN.
-  static constexpr std::array labels{0, 2, 3, 4, 8, 5, 6, 7, 9, 10, 11, 12};
-  return value < labels.size() ? labels[value] : labels.front();
+  using Label = PerceptionLabelV1;
+  static constexpr std::array labels{
+      Label::UNKNOWN, Label::CAR,           Label::TRUCK,
+      Label::BUS,     Label::TRAILER,       Label::MOTORCYCLE,
+      Label::BICYCLE, Label::PEDESTRIAN,    Label::ANIMAL,
+      Label::HAZARD,  Label::OVER_DRIVABLE, Label::UNDER_DRIVABLE};
+  return static_cast<int64_t>(value < labels.size() ? labels[value]
+                                                    : Label::UNKNOWN);
 }
 static std::string uuid(const std::array<uint8_t, 16> &a) {
   static const char *hex = "0123456789abcdef";
@@ -167,7 +172,8 @@ void append_footprint(const geometry_msgs::msg::Polygon &footprint,
 template <class G>
 void group(
     const std::vector<const autoware_perception_msgs::msg::TrackedObject *> &os,
-    G *g, const BoxExpansion &expansion, const Eigen::Isometry3d *frame) {
+    G *g, const BoxExpansion &expansion, const Eigen::Isometry3d *frame,
+    std::vector<double> &label_scores, std::vector<double> &existence_scores) {
   const uint64_t n = os.size();
   auto allocate = [](auto &column, std::vector<uint64_t> shape) {
     return column.emplace(std::move(shape)).mutable_data();
@@ -271,6 +277,13 @@ void group(
     write_motion(k.acceleration_with_covariance.accel.linear, accelerations,
                  unknown_acceleration);
     labels[i] = public_label(label);
+    // A score for an unmapped source class does not quantify the fallback ID.
+    label_scores.push_back(
+        label != 0 &&
+                labels[i] == static_cast<int64_t>(PerceptionLabelV1::UNKNOWN)
+            ? std::numeric_limits<double>::quiet_NaN()
+            : best);
+    existence_scores.push_back(o->existence_probability);
     track_ids.emplace_back(uuid(o->object_id.uuid));
     if constexpr (std::is_same_v<G, PolygonAnnotations>) {
       shape_values[i] = dim.z;
@@ -337,85 +350,43 @@ void check_observation(
   }
 }
 
-template <class G, class T>
-Array<T> pack_column(const std::vector<const G *> &groups,
-                     std::optional<Array<T>> G::*member,
-                     std::vector<uint64_t> shape) {
-  Array<T> result(std::move(shape));
-  auto *data = result.mutable_data();
-  std::vector<uint8_t> mask;
-  size_t first = 0;
-  for (const auto *group : groups) {
-    const auto &source = (group->*member).value();
-    std::copy_n(source.data(), source.size(), data + first);
-    if (source.has_mask()) {
-      if (mask.empty())
-        mask.resize(result.size());
-      for (size_t i = 0; i < source.size(); ++i)
-        mask[first + i] = source.masked(i);
+// Cached observations may be reused across windows. A returned Scene owns
+// independently editable columns, even when the same observation fills two
+// rows.
+template <class T> void detach(std::optional<Array<T>> &column) {
+  if (column)
+    column = column->clone();
+}
+template <class G> void detach_group(std::optional<G> &group) {
+  if (!group)
+    return;
+  detach(group->positions);
+  detach(group->orientations);
+  detach(group->headings);
+  detach(group->labels);
+  detach(group->velocities);
+  detach(group->accelerations);
+  if constexpr (std::is_same_v<G, PolygonAnnotations>) {
+    detach(group->vertices);
+    detach(group->offsets);
+    detach(group->heights);
+    detach(group->footprint_available);
+  } else
+    detach(group->dimensions);
+}
+Array<double> probabilities(std::vector<double> values) {
+  const auto count = values.size();
+  std::vector<uint8_t> mask(count);
+  for (size_t i = 0; i < count; ++i) {
+    if (!(values[i] >= 0 && values[i] <= 1)) {
+      values[i] = 0;
+      mask[i] = 1;
     }
-    first += source.size();
   }
-  if (!mask.empty())
+  auto result = Array<double>::from_values(std::move(values), {count});
+  if (std::find(mask.begin(), mask.end(), 1) != mask.end())
     result.set_mask(std::move(mask));
   return result;
-}
-
-int64_t add_count(int64_t total, uint64_t count) {
-  if (count > uint64_t(std::numeric_limits<int64_t>::max() - total))
-    throw std::overflow_error("too many annotation records in one Scene");
-  return total + int64_t(count);
-}
-
-template <class G>
-void pack_groups(const std::vector<const Annotations *> &rows,
-                 AnnotationSequence &batch, std::optional<G> Annotations::*member,
-                 std::optional<Array<int64_t>> &bounds) {
-  std::vector<const G *> groups;
-  groups.reserve(rows.size());
-  std::vector<int64_t> offsets(rows.size() + 1);
-  for (size_t i = 0; i < rows.size(); ++i) {
-    offsets[i + 1] = offsets[i];
-    if (rows[i] && (rows[i]->*member)) {
-      const auto &group = (rows[i]->*member).value();
-      groups.push_back(&group);
-      offsets[i + 1] = add_count(offsets[i], group.positions->shape()[0]);
-    }
-  }
-  if (groups.empty())
-    return;
-
-  const auto n = uint64_t(offsets.back());
-  bounds = Array<int64_t>::from_values(std::move(offsets), {rows.size() + 1});
-  auto &out = (batch.values.*member).emplace();
-  out.positions = pack_column(groups, &G::positions, {n, 3});
-  out.headings = pack_column(groups, &G::headings, {n});
-  out.velocities = pack_column(groups, &G::velocities, {n, 2});
-  out.accelerations = pack_column(groups, &G::accelerations, {n, 2});
-  out.labels = pack_column(groups, &G::labels, {n});
-  out.orientations = pack_column(groups, &G::orientations, {n, 4});
-  auto &ids = out.track_ids.emplace();
-  ids.reserve(n);
-  for (const auto *group : groups)
-    ids.insert(ids.end(), group->track_ids->begin(), group->track_ids->end());
-  if constexpr (std::is_same_v<G, PolygonAnnotations>) {
-    out.heights = pack_column(groups, &G::heights, {n});
-    auto *vertex_offsets = out.offsets.emplace(std::vector<uint64_t>{n + 1})
-                               .mutable_data();
-    size_t next = 1;
-    int64_t vertex_count = 0;
-    for (const auto *group : groups) {
-      const auto &local = *group->offsets;
-      const auto end = add_count(vertex_count, group->vertices->shape()[0]);
-      for (size_t i = 1; i < local.size(); ++i)
-        vertex_offsets[next++] = vertex_count + local.data()[i];
-      vertex_count = end;
-    }
-    out.vertices = pack_column(groups, &G::vertices, {uint64_t(vertex_count), 2});
-    out.footprint_available =
-        pack_column(groups, &G::footprint_available, {n});
-  } else
-    out.dimensions = pack_column(groups, &G::dimensions, {n, 3});
 }
 } // namespace
 
@@ -430,12 +401,14 @@ void check_observation(
 }
 
 namespace {
-Annotations
-annotations_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
-                     const BoxExpansion &expansion,
-                     const Eigen::Isometry3d *frame) {
+PerceptionOutput
+perception_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
+                    const BoxExpansion &expansion,
+                    const Eigen::Isometry3d *frame) {
   check_observation(msg);
-  Annotations out;
+  PerceptionOutput output;
+  auto &out = output.objects;
+  std::vector<double> label_scores, existence_scores;
   out.timestamp_ns = measurement_time(msg.header.stamp);
   std::array<std::vector<const autoware_perception_msgs::msg::TrackedObject *>,
              3>
@@ -444,12 +417,15 @@ annotations_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
     groups[object.shape.type].push_back(&object);
   auto emit = [&](size_t k, auto &field) {
     if (!groups[k].empty())
-      group(groups[k], &field.emplace(), expansion, frame);
+      group(groups[k], &field.emplace(), expansion, frame, label_scores,
+            existence_scores);
   };
   emit(0, out.boxes);
   emit(1, out.cylinders);
   emit(2, out.polygons);
-  return out;
+  output.label_probabilities = probabilities(std::move(label_scores));
+  output.existence_probabilities = probabilities(std::move(existence_scores));
+  return output;
 }
 } // namespace
 
@@ -463,19 +439,19 @@ void validate_box_expansion(const BoxExpansion &expansion) {
   }
 }
 
-Annotations
-read_annotations(const autoware_perception_msgs::msg::TrackedObjects &msg,
-                 const BoxExpansion &expansion) {
-  return annotations_in_frame(msg, expansion, nullptr);
+PerceptionOutput
+read_perception(const autoware_perception_msgs::msg::TrackedObjects &msg,
+                const BoxExpansion &expansion) {
+  return perception_in_frame(msg, expansion, nullptr);
 }
 
-Annotations convert_tracked_objects(
+PerceptionOutput convert_perception_output(
     const autoware_perception_msgs::msg::TrackedObjects &msg,
     const BoxExpansion &expansion,
     const std::optional<Transform3D> &transform) {
   validate_box_expansion(expansion);
   if (!transform)
-    return read_annotations(msg, expansion);
+    return read_perception(msg, expansion);
   const Eigen::Map<const Eigen::Matrix<double, 4, 4, Eigen::RowMajor>> matrix(
       transform->data());
   Eigen::Isometry3d frame(matrix);
@@ -483,35 +459,35 @@ Annotations convert_tracked_objects(
       !matrix.row(3).isApprox(Eigen::RowVector4d(0, 0, 0, 1)) ||
       !frame.linear().isUnitary(1e-6) || frame.linear().determinant() < 0)
     throw std::invalid_argument("scene_from_message must be a rigid transform");
-  return annotations_in_frame(msg, expansion, &frame);
+  return perception_in_frame(msg, expansion, &frame);
 }
 
-void pack(T4Scene &scene, const std::vector<const Annotations *> &rows) {
-  auto &batch = scene.annotations.emplace();
-  batch.available = availability(rows);
-  batch.timestamps_ns =
-      timestamps(rows, [](const auto &row) { return row.timestamp_ns.value(); });
-  pack_groups(rows, batch, &Annotations::boxes, batch.box_offsets);
-  pack_groups(rows, batch, &Annotations::cylinders, batch.cylinder_offsets);
-  pack_groups(rows, batch, &Annotations::polygons, batch.polygon_offsets);
+Annotations convert_tracked_objects(
+    const autoware_perception_msgs::msg::TrackedObjects &msg,
+    const BoxExpansion &expansion,
+    const std::optional<Transform3D> &transform) {
+  return convert_perception_output(msg, expansion, transform).objects;
 }
 
-void pack(T4Scene &scene, Annotations values) {
-  auto &batch = scene.annotations.emplace();
-  batch.available = Array<bool>::from_values({true}, {1});
-  batch.timestamps_ns =
-      Array<int64_t>::from_values({values.timestamp_ns.value()}, {1});
-  values.timestamp_ns.reset();
-  const auto offsets = [](const auto &group) -> std::optional<Array<int64_t>> {
-    if (!group)
-      return std::nullopt;
-    return Array<int64_t>::from_values({0, int64_t(group->positions->shape()[0])},
-                                        {2});
-  };
-  batch.box_offsets = offsets(values.boxes);
-  batch.cylinder_offsets = offsets(values.cylinders);
-  batch.polygon_offsets = offsets(values.polygons);
-  batch.values = std::move(values);
+void pack(T4Scene &scene, const std::vector<const PerceptionOutput *> &rows) {
+  if (scene.scene_metadata.label_taxonomy &&
+      scene.scene_metadata.label_taxonomy->id != default_label_taxonomy)
+    throw std::invalid_argument(
+        "the ROS tracked-object converter emits t4scene/perception-labels@1");
+  auto &outputs = scene.perception_output.emplace();
+  outputs.reserve(rows.size());
+  for (const auto *row : rows) {
+    if (!row) {
+      outputs.emplace_back(std::nullopt);
+      continue;
+    }
+    auto &out = *outputs.emplace_back(*row);
+    detach_group(out.objects.boxes);
+    detach_group(out.objects.cylinders);
+    detach_group(out.objects.polygons);
+    detach(out.label_probabilities);
+    detach(out.existence_probabilities);
+  }
 }
 void pack(
     T4Scene &scene,

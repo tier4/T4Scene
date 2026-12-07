@@ -221,16 +221,13 @@ void check_polygon_footprints(const fs::path &configs) {
 
   auto check_row = [](const T4Scene &scene, size_t row) {
     scene.validate();
-    const auto &batch = scene.annotations.value();
-    const auto &polygons = batch.values.polygons.value();
-    const auto &row_offsets = batch.polygon_offsets.value();
-    const auto &vertex_offsets = polygons.offsets.value();
-    const auto first = row_offsets.at(row);
+    const auto &polygons = *scene.perception_output->at(row)->objects.polygons;
+    const auto &vertex_offsets = *polygons.offsets;
     const std::array<int64_t, 6> expected{0, 4, 0, 0, 0, 4};
-    check(row_offsets.at(row + 1) - first == int64_t(expected.size()),
+    check(polygons.positions->shape()[0] == expected.size(),
           "invalid footprints must preserve their tracked objects");
     for (size_t i = 0; i < expected.size(); ++i) {
-      const auto object = first + i;
+      const auto object = i;
       check(polygons.footprint_available->at(object) == (expected[i] > 0) &&
                 vertex_offsets.at(object + 1) - vertex_offsets.at(object) == expected[i],
             "wrong polygon availability or vertex count");
@@ -274,7 +271,8 @@ void check_polygon_footprints(const fs::path &configs) {
   pose.orientation.x = pose.orientation.y = pose.orientation.z = -0.5;
   pose.orientation.w = 0.5;
   const auto near_planar = online.convert(msg);
-  const auto &ring = near_planar.annotations->values.polygons.value();
+  const auto &ring =
+      near_planar.perception_output->at(0)->objects.polygons.value();
   check(ring.footprint_available->at(0) && ring.vertices->shape()[0] == 5,
         "nearly coplanar input must retain its valid projected ring");
 }
@@ -298,23 +296,21 @@ void check_annotation_reuse(const fs::path &configs) {
 
   const auto earlier = builder.build_window(time, {"earlier"}, time);
   auto later = builder.build_window(time + step, {"later"}, time + step);
-  const auto current_object = [](const T4Scene &scene) {
-    return 3 * scene.annotations->box_offsets->at(scene.current_index);
-  };
-  check(earlier.annotations->values.boxes->positions->at(
-            current_object(earlier)) == 1,
+  check(earlier.perception_output->at(earlier.current_index)
+                ->objects.boxes->positions->at(0) == 1,
         "a correction after the receipt cutoff must be invisible");
-  auto &positions = *later.annotations->values.boxes->positions;
-  check(positions.at(current_object(later)) == 2,
+  auto &positions = *later.perception_output->at(later.current_index)
+                         ->objects.boxes->positions;
+  check(positions.at(0) == 2,
         "the newer receipt must supply the corrected object");
-  positions.set(current_object(later), 3);
+  positions.set(0, 3);
   const auto rebuilt = builder.build_window(time + step, {"rebuilt"});
-  check(rebuilt.annotations->values.boxes->positions->at(
-            current_object(rebuilt)) == 2,
+  check(rebuilt.perception_output->at(rebuilt.current_index)
+                ->objects.boxes->positions->at(0) == 2,
         "editing a returned Scene must leave buffered observations intact");
   builder.discard_before(time + step);
   const auto pruned = builder.build_latest_window({"pruned"});
-  check(!pruned.annotations->available.at(pruned.current_index),
+  check(!pruned.perception_output->at(pruned.current_index),
         "discarded object observations must be unavailable");
 }
 
@@ -448,7 +444,8 @@ int main(int argc, char **argv) {
               !window.ego->tire_steering_angles->masked(36) &&
               window.ego->tire_steering_angles->at(36) == 0.25,
           "rows before the first admitted steering measurement must be missing");
-    const SceneMetadata invalid_tags{"invalid", std::nullopt, {"invalid-tag"}};
+    SceneMetadata invalid_tags{"invalid"};
+    invalid_tags.tags.sample.emplace_back("", "invalid");
     const auto rejects_invalid_tag = [](auto &&operation) {
       try {
         operation();

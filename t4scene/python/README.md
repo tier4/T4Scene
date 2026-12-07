@@ -184,7 +184,7 @@ poses[..., 0] = [2.5, 5.0, 7.5]
 plan = EgoPlan.for_scene(scene, poses, interval_ns=500_000_000, scores=np.array([0.8, 0.2]))
 print(plan.timestamps_ns)  # [1500000000 2000000000 2500000000]
 
-plans = EgoPlans([plan], PlanSource("my-planner", revision="1.0", inputs=("ego", "map", "routes")))
+plans = EgoPlans([plan], PlanSource("my-planner", revision="1.0"))
 Path("plans.pb").write_bytes(plans.to_proto().SerializeToString())
 restored = EgoPlans.from_proto(ego_plan_pb2.EgoPlans.FromString(Path("plans.pb").read_bytes()))
 assert restored.find(scene).is_for(scene)
@@ -193,8 +193,7 @@ assert restored.find(scene).is_for(scene)
 The first pose is one interval after the Scene's anchor; the anchor pose is not
 stored. `find` returns the plan made from a Scene at its decision anchor, or
 `None`. It matches `(scene_id, timestamp_ns)` only, which is unique within one
-source of Scenes: keep one `EgoPlans` per source, or scope lookups yourself, for
-example by `scene_sha256`. Poses can be NumPy arrays or Torch tensors; encoding takes a detached
+source of Scenes: keep one `EgoPlans` per source, or scope lookups by source. Poses can be NumPy arrays or Torch tensors; encoding takes a detached
 CPU copy. The [wire contract](../proto/README.md#ego-plans) defines the fields,
 and the [plan examples](tests/test_ego_plan.py) show the checks.
 

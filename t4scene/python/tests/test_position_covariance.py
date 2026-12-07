@@ -111,7 +111,7 @@ def test_the_covariance_is_the_last_field_of_the_ego_records():
     assert EgoSequence(None, None, None, None, np.zeros(2)).tire_steering_angles is not None
     for record in (EgoStatus, EgoSequence):
         assert list(record.__dataclass_fields__)[-1].startswith("position_covariance")
-    assert list(T4Scene.__dataclass_fields__)[-1] == "start_poses_3d"
+    assert list(T4Scene.__dataclass_fields__)[-2:] == ["start_poses_3d", "perception_output"]
 
 
 @pytest.mark.parametrize("device", ["cpu", "mps"])

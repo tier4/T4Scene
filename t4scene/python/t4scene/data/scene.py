@@ -32,9 +32,10 @@ from .frame import T4Frame
 from .lidar import Lidar
 from .map import MapData, MapReference
 from .model_data import ModelData, validate_model_data
-from .objects import AnnotationSequence
+from .objects import AnnotationSequence, LabelTaxonomy
 from .route import RouteData, RouteSequence
-from .tags import normalize_tags
+from .tag_set import TagSet
+from .perception import PerceptionOutput
 from .timestamps import as_int64, scene_interval_ns, validate_current_index
 from .traffic_light import TrafficLightSequence
 
@@ -48,12 +49,28 @@ class SceneMetadata:
 
     scene_id: str  # Sample identity within the source.
     recording_id: str | None = None  # Recording boundary identity; never joins separate recordings.
-    tags: tuple[str, ...] = ()  # Sample-level key:value labels; same key may have multiple values.
+    tags: TagSet = field(default_factory=TagSet)
     # The vehicle that recorded the Scene, as its source names it.
     vehicle_id: str | None = field(default=None, kw_only=True)
 
+    label_taxonomy: LabelTaxonomy | None = None
+    tag_taxonomy: str | None = None
+
+    def validate(self):
+        if self.label_taxonomy is not None:
+            self.label_taxonomy.validate()
+        if self.tag_taxonomy is not None and (
+            not isinstance(self.tag_taxonomy, str)
+            or not self.tag_taxonomy
+            or self.tag_taxonomy != self.tag_taxonomy.strip()
+        ):
+            raise ValueError("tag taxonomy reference must be nonempty and trimmed")
+        self.tags.validate()
+
     def __post_init__(self):
-        self.tags = normalize_tags(self.tags)
+        if not isinstance(self.tags, TagSet):
+            self.tags = TagSet.from_legacy(self.tags)
+        self.validate()
         if self.vehicle_id is not None and (
             not isinstance(self.vehicle_id, str) or not self.vehicle_id
         ):
@@ -96,6 +113,8 @@ class T4Scene:
     start_poses_3d: Array | None = (
         None  # [T,4,4]: start-to-Scene transforms of the route each row follows.
     )
+
+    perception_output: Sequence[PerceptionOutput | None] | None = None
 
     def __post_init__(self) -> None:
         validate_current_index(self.current_index, len(self.timestamps_ns))
@@ -279,6 +298,7 @@ class T4Scene:
             routes=routes,
             cameras=cut(self.cameras),
             lidar=cut(self.lidar),
+            perception_output=cut(self.perception_output),
             goal_poses_3d=cut(self.goal_poses_3d),
             start_poses_3d=cut(self.start_poses_3d),
         )
@@ -296,6 +316,9 @@ class T4Scene:
             route=None if self.routes is None else self.routes[index],
             traffic_lights=None if self.traffic_lights is None else self.traffic_lights.at(index),
             cameras=None if self.cameras is None else self.cameras[index],
+            perception_output=None
+            if self.perception_output is None
+            else self.perception_output[index],
             lidar=None if self.lidar is None else self.lidar[index],
             global_origin_3d=self.global_origin_3d,
             goal_pose_3d=optional_row(self.goal_poses_3d, index),
@@ -399,6 +422,7 @@ class T4Scene:
             else None,
             cameras=sequence("cameras"),
             lidar=sequence("lidar"),
+            perception_output=sequence("perception_output"),
             global_origin_3d=current.global_origin_3d,
             goal_poses_3d=stack_optional([frame.goal_pose_3d for frame in frames], (4, 4)),
             start_poses_3d=stack_optional([frame.start_pose_3d for frame in frames], (4, 4)),
@@ -410,7 +434,7 @@ class T4Scene:
         if self.model_data is not None:
             validate_model_data(self.model_data)
         validate_current_index(self.current_index, len(self.timestamps_ns))
-        normalize_tags(self.scene_metadata.tags)
+        self.scene_metadata.validate()
         count = len(self.timestamps_ns)
         scene_interval_ns(self.timestamps_ns)
         validate_shape(self.frame_indices, (count,), "frame_indices")
@@ -427,8 +451,16 @@ class T4Scene:
         validate_transforms(self.start_poses_3d, "start_poses_3d")
         if self.ego is not None:
             self.ego.validate(count)
+        if self.perception_output is not None:
+            if len(self.perception_output) != count:
+                raise ValueError("perception_output requires one row per frame")
+            for output in self.perception_output:
+                if output is not None:
+                    output.validate()
+                    output.objects.validate_labels(self.scene_metadata.label_taxonomy)
         if self.annotations is not None:
             self.annotations.validate(count)
+            self.annotations.values.validate_labels(self.scene_metadata.label_taxonomy)
         if self.map is not None:
             self.map.validate()
         for name in ("cameras", "lidar"):
@@ -440,6 +472,12 @@ class T4Scene:
             for observation in values:
                 if observation is not None:
                     observation.validate()
+                    if name == "cameras":
+                        for camera in observation.cameras.values():
+                            if camera.annotations is not None:
+                                camera.annotations.validate_labels(
+                                    self.scene_metadata.label_taxonomy
+                                )
         if self.traffic_lights is not None:
             self.traffic_lights.validate(count)
         if self.routes is not None:

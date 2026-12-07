@@ -179,6 +179,8 @@ gen::BoxExpansion expansion{{ObjectClassification::CAR, {0.2, 0.5}}};
 auto builder = gen::SceneBuilder::from_yaml(profile_yaml, expansion);
 ```
 
+The generator writes online tracks to `scene.perception_output`. Read the independently observed rows alongside ground-truth `scene.annotations`. Use `convert_perception_output()` to retain the classification and existence probabilities.
+
 For a standalone tracked-object message in sensor coordinates, pass its
 message-to-Scene rigid transform to `convert_tracked_objects()`. The 4×4
 matrix is stored in row-major order. Here the axes are aligned and the sensor

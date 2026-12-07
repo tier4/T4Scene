@@ -17,21 +17,6 @@ if TYPE_CHECKING:
     from .scene import T4Scene
 
 _INT64_MAX = (1 << 63) - 1
-_HEX = frozenset("0123456789abcdef")
-
-#: The Scene fields a planner may state it read, by T4Scene field name.
-PLAN_INPUTS = (
-    "ego",
-    "annotations",
-    "map",
-    "routes",
-    "traffic_lights",
-    "cameras",
-    "lidar",
-    "goal_poses_3d",
-    "start_poses_3d",
-    "model_data",
-)
 
 
 def _known_finite(value, name: str) -> np.ndarray:
@@ -54,8 +39,7 @@ class EgoPlan:
 
     ``scene_id`` identifies a sample within its source, so the key is unique only
     within one source. ``is_for`` compares the key and nothing else; a caller that
-    holds Scenes of several sources scopes the lookup itself, for example by
-    ``scene_sha256``.
+    holds Scenes of several sources scopes the lookup itself.
     """
 
     scene_id: str
@@ -67,8 +51,6 @@ class EgoPlan:
     scores: Array | None = None  # float [K]; a higher score is preferred.
     # The planner's turn decision; None means it made none, which differs from DISABLED.
     turn_indicator: TurnIndicator | None = None
-    # SHA-256 (64 lowercase hex) of the stored Scene the plan was made from, as read.
-    scene_sha256: str | None = None
 
     @classmethod
     def for_scene(
@@ -79,13 +61,8 @@ class EgoPlan:
         scores: Array | None = None,
         *,
         turn_indicator: TurnIndicator | None = None,
-        scene_sha256: str | None = None,
     ) -> EgoPlan:
-        """Key a planner's poses to ``scene`` and its decision anchor.
-
-        ``scene_sha256`` is the digest of the stored Scene ``scene`` was read from, when
-        the caller has it; a Scene does not carry its own digest.
-        """
+        """Key a planner's poses to a Scene decision anchor."""
         anchor = int(scene.timestamps_ns[scene.current_index])
         return cls(
             scene.scene_metadata.scene_id,
@@ -94,7 +71,6 @@ class EgoPlan:
             poses,
             scores,
             turn_indicator,
-            scene_sha256,
         )
 
     def is_for(self, scene: T4Scene) -> bool:
@@ -120,12 +96,6 @@ class EgoPlan:
             raise ValueError("plan turn_indicator must be a public TurnIndicator value")
         if not isinstance(self.scene_id, str) or not self.scene_id:
             raise ValueError("plan scene_id must be a nonempty string")
-        if self.scene_sha256 is not None and (
-            not isinstance(self.scene_sha256, str)
-            or len(self.scene_sha256) != 64
-            or not _HEX.issuperset(self.scene_sha256)
-        ):
-            raise ValueError("plan scene_sha256 must be 64 lowercase hex characters")
         timestamp_ns = as_int64(self.timestamp_ns, "plan timestamp_ns")
         interval_ns = as_int64(self.interval_ns, "plan interval_ns")
         if interval_ns <= 0:
@@ -160,27 +130,12 @@ class PlanSource:
 
     name: str  # Method name, the same across its revisions.
     revision: str | None = None  # The model or code revision that made the plans.
-    training_data: str | None = None  # What it was trained on, e.g. a data list and version.
-    # The Scene fields the planner read (from PLAN_INPUTS), each once; empty: not stated.
-    inputs: Sequence[str] = ()
-    parameters: int | None = None  # The model's number of parameters.
 
     def validate(self) -> None:
-        for name in ("name", "revision", "training_data"):
+        for name in ("name", "revision"):
             value = getattr(self, name)
             if (value is not None or name == "name") and (not isinstance(value, str) or not value):
                 raise ValueError(f"plan source {name} must be a nonempty string")
-        inputs = list(self.inputs)
-        if any(value not in PLAN_INPUTS for value in inputs):
-            raise ValueError(f"plan source inputs must be among {', '.join(PLAN_INPUTS)}")
-        if len(set(inputs)) != len(inputs):
-            raise ValueError("plan source inputs must not repeat")
-        if self.parameters is not None and (
-            isinstance(self.parameters, (bool, np.bool_))
-            or not isinstance(self.parameters, (int, np.integer))
-            or not 0 <= self.parameters < 1 << 64
-        ):
-            raise ValueError("plan source parameters must be a nonnegative uint64")
 
 
 @dataclass(slots=True)

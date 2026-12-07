@@ -30,9 +30,27 @@ template <class Msg> Msg decode(const py::bytes &data) {
 SceneMetadata metadata(const py::object &value) {
   if (py::isinstance<py::str>(value))
     return {value.cast<std::string>()};
-  return {value.attr("scene_id").cast<std::string>(),
-          value.attr("recording_id").cast<std::optional<std::string>>(),
-          value.attr("tags").cast<std::vector<std::string>>()};
+  SceneMetadata out;
+  out.scene_id = value.attr("scene_id").cast<std::string>();
+  out.recording_id =
+      value.attr("recording_id").cast<std::optional<std::string>>();
+  out.vehicle_id = value.attr("vehicle_id").cast<std::optional<std::string>>();
+  out.tag_taxonomy =
+      value.attr("tag_taxonomy").cast<std::optional<std::string>>();
+  const auto taxonomy = value.attr("label_taxonomy");
+  if (!taxonomy.is_none()) {
+    out.label_taxonomy = t4scene::LabelTaxonomy{
+        taxonomy.attr("id").cast<std::string>(),
+        taxonomy.attr("mapping")
+            .cast<std::optional<std::map<int64_t, std::string>>>()};
+  }
+  const auto tags = value.attr("tags");
+  out.tags.sample = tags.attr("sample").cast<std::vector<t4scene::Tag>>();
+  for (const auto &i : tags.attr("intervals"))
+    out.tags.intervals.push_back(
+        {i.attr("start_ns").cast<int64_t>(), i.attr("end_ns").cast<int64_t>(),
+         i.attr("tags").cast<std::vector<t4scene::Tag>>()});
+  return out;
 }
 py::bytes snapshot(const T4Scene &scene) {
   // The builder has already prepared the Scene for this internal transfer.
@@ -67,12 +85,12 @@ PYBIND11_MODULE(_native, m) {
                                                                "acceleration");
   using namespace t4scene::ros2::generation;
   m.def(
-      "convert_tracked_objects",
+      "convert_perception_output",
       [](const py::bytes &payload, const BoxExpansion &expansion,
          const std::optional<t4scene::Transform3D> &transform) {
-        t4scene::protobuf::Annotations result;
+        t4scene::protobuf::PerceptionOutput result;
         t4scene::protobuf::record_io::write(
-            convert_tracked_objects(
+            convert_perception_output(
                 decode<autoware_perception_msgs::msg::TrackedObjects>(payload),
                 expansion, transform),
             result);

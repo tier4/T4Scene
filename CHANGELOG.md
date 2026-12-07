@@ -7,56 +7,29 @@ compatibility.
 
 ### Standalone SDK
 
-- A planner can return its trajectories as an `EgoPlan`: `[K,N,3]` candidate
-  poses in the vehicle axes of a Scene's decision anchor, keyed by `scene_id`
-  and the anchor time (`timestamp_ns`, required: a message without it is
-  refused, since zero is a valid anchor), with the pose spacing stated in the
-  message. `scene_id` is unique within one source, so an `EgoPlans` holds the
-  plans of one source of Scenes and callers scope lookups across sources. A plan can
-  also carry a turn-indicator decision and the digest of the stored Scene it
-  was made from. `EgoPlans` holds the plans of one planner, with a typed
-  `PlanSource` (method, revision, training data, Scene inputs read, parameter
-  count). These are new Protobuf messages with Python
-  (`t4scene.data.plan`) and C++ (`<t4_scene/plan.hpp>`) records. Scenes are
-  unchanged. See the [plan contract](t4scene/proto/README.md#ego-plans).
-- Annotation groups can carry each object's `label_probabilities` and
-  `existence_probabilities` (optional float64 `[N]` in [0, 1]), so a tracker's or
-  an auto-labeler's confidence travels with its boxes. Existing Scenes remain
-  readable. See [Object confidence](t4scene/proto/README.md#object-confidence).
-- A Scene can state who made its annotations (`AnnotationSequence.source`:
-  human, online perception output, or an offline auto-labeler), each object's
-  source class name (`class_names`, beside the public `labels`), and the vehicle
-  that recorded it (`SceneMetadata.vehicle_id`). See
-  [Annotation source and classes](t4scene/proto/README.md#annotation-source-and-classes).
-- Breaking change (`breaking-change` label): the Protobuf schema is split into
-  three files of the same package, `t4scene.protobuf`. `common.proto` now holds
-  `NumericArray`, `OptionalString`, `StringColumn`, `Vector3`, `Matrix3x3`,
-  `Pose2D` and `RigidTransform3D`; `ego_plan.proto` holds `EgoPlan`, `EgoPlans`
-  and `PlanSource`; `t4_scene.proto` keeps the Scene messages and imports
-  `common.proto`. Message names, package and field numbers are unchanged, so
-  serialized Scenes and plans read as before. Generated bindings move:
-  - Python: the messages are attributes of their own generated module. Replace
-    `t4_scene_pb2.NumericArray` (and the other shared messages above) with
-    `common_pb2.NumericArray`, and `t4_scene_pb2.EgoPlan`, `EgoPlans` and
-    `PlanSource` with `ego_plan_pb2.EgoPlan` and so on. Import them with
-    `from t4scene.protobuf import common_pb2, ego_plan_pb2`. The `t4scene.protobuf`
-    functions and `t4scene.data` types are unchanged; `t4_scene_pb2` still holds
-    every other message.
-  - C++: namespaces and class names are unchanged. Generated code is in
-    `t4_scene/protobuf/common.pb.h`, `ego_plan.pb.h` and `t4_scene.pb.h`; code that
-    includes only `t4_scene.pb.h` still sees the shared messages, and code that
-    uses `EgoPlan`, `EgoPlans` or `PlanSource` includes
-    `<t4_scene/protobuf/ego_plan.pb.h>` (or `plans.hpp` / `messages.hpp`).
-    Projects that compile the `.proto` files themselves use all three, with
-    `-I` at their directory (installed under `share/t4scene`).
-- The optional `t4scene.autoware` module's `load_autoware_map(osm, projector_info)`
-  loads an original Autoware Lanelet2 map, projected as Autoware does (MGRS,
-  TransverseMercator with `scale_factor`, LocalCartesianUTM, LocalCartesian, or
-  `local_x`/`local_y` for a local map), into `MapData`. `MapResourceStore.export_map`
-  then produces the `MapResource`. A process receiving a resource that uses Autoware
-  regulatory elements calls `t4scene.autoware.register_regulatory_elements()` first;
-  the generic map and Protobuf modules no longer import the Autoware extension. See
-  the [Python map guide](t4scene/python/maps.md#load-an-autoware-lanelet2-map).
+- `EgoPlan` exchanges candidate poses, sample times, optional scores and the
+  turn-indicator decision. `EgoPlans` groups one planner's outputs within one
+  source of Scenes. `PlanSource` identifies the method and optional revision.
+- `SceneMetadata.label_taxonomy` declares one vocabulary for reference annotations
+  and perception output. Omitting it selects the released object category IDs.
+  The v1 vocabulary is shipped as YAML with both SDKs. Private vocabularies may
+  carry a complete ID-to-name mapping in Scene metadata.
+- `PerceptionOutput` carries detected objects and optional label and existence
+  probabilities. The ROS generator now writes tracked-object observations to
+  `scene.perception_output`. Update planner adapters reading online detections
+  to use `scene.current_frame.perception_output.objects`. Ground-truth
+  annotations remain available independently on the same Scene.
+- Breaking change (`breaking-change`): `SceneMetadata.tags` is a structured
+  `TagSet` with whole-sample and interval labels. Both SDKs read the v0.1.0
+  string column (field 3) and split each label at its first colon. New writers
+  use field 5. Upgrade readers before writing structured tags. For example,
+  `weather:rain` becomes a sample tag with key `weather` and value `rain`.
+- The generated protobuf definitions are split across `common.proto`,
+  `objects.proto`, `perception_output.proto`, `ego_plan.proto`, and `t4_scene.proto`.
+  Compile the full set when generating your own bindings. In Python import
+  shared arrays from `common_pb2` and object geometry from `objects_pb2`.
+  C++ consumers use the corresponding generated headers in `t4_scene/protobuf/`.
+  The existing object message names and wire field numbers are preserved.
 
 ## 0.1.0 - 2026-12-02
 

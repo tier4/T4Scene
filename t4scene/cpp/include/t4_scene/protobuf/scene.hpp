@@ -1,4 +1,5 @@
 #pragma once
+#include <t4_scene/protobuf/tag_sets.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -182,8 +183,19 @@ inline void write(const ::t4scene::SceneMetadata &in,
   if (in.vehicle_id) {
     out.set_vehicle_id(*in.vehicle_id);
   }
-  for (const auto &item : scene_detail::normalized_tags(in.tags))
-    out.add_tags(item);
+  if (in.label_taxonomy) {
+    auto *taxonomy = out.mutable_label_taxonomy();
+    taxonomy->set_id(in.label_taxonomy->id);
+    if (in.label_taxonomy->mapping) {
+      auto *names = taxonomy->mutable_mapping()->mutable_names();
+      for (const auto &[key, value] : *in.label_taxonomy->mapping)
+        (*names)[key] = value;
+    }
+  }
+  if (in.tag_taxonomy)
+    out.set_tag_taxonomy(*in.tag_taxonomy);
+  if (!in.tags.sample.empty() || !in.tags.intervals.empty())
+    *out.mutable_tags() = to_proto(in.tags);
 }
 inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   ::t4scene::SceneMetadata out;
@@ -194,9 +206,30 @@ inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   if (in.has_vehicle_id()) {
     out.vehicle_id = in.vehicle_id();
   }
-  for (const auto &item : in.tags())
-    out.tags.push_back(item);
-  out.tags = scene_detail::normalized_tags(out.tags);
+  if (in.has_label_taxonomy()) {
+    auto &taxonomy = out.label_taxonomy.emplace();
+    taxonomy.id = in.label_taxonomy().id();
+    if (in.label_taxonomy().has_mapping()) {
+      auto &names = taxonomy.mapping.emplace();
+      for (const auto &entry : in.label_taxonomy().mapping().names())
+        names.emplace(entry.first, entry.second);
+    }
+  }
+  if (in.has_tag_taxonomy())
+    out.tag_taxonomy = in.tag_taxonomy();
+  require(!in.has_tags() || in.legacy_tags().empty(),
+          "mixed legacy and structured tags");
+  if (in.has_tags())
+    out.tags = from_proto(in.tags());
+  else {
+    std::vector<std::string> legacy(in.legacy_tags().begin(),
+                                    in.legacy_tags().end());
+    for (const auto &item : scene_detail::normalized_tags(legacy)) {
+      auto split = item.find(':');
+      out.tags.sample.emplace_back(item.substr(0, split),
+                                   item.substr(split + 1));
+    }
+  }
   return out;
 }
 inline void write(const ::t4scene::EgoShape &in, wire::EgoShape &out) {
@@ -370,15 +403,6 @@ inline void write(const ::t4scene::BoxAnnotations &in,
   if (in.dimensions) {
     write(*in.dimensions, *out.mutable_dimensions());
   }
-  if (in.label_probabilities) {
-    write(*in.label_probabilities, *out.mutable_label_probabilities());
-  }
-  if (in.existence_probabilities) {
-    write(*in.existence_probabilities, *out.mutable_existence_probabilities());
-  }
-  if (in.class_names) {
-    write(*in.class_names, *out.mutable_class_names());
-  }
 }
 inline ::t4scene::BoxAnnotations read(const wire::BoxAnnotations &in) {
   ::t4scene::BoxAnnotations out;
@@ -405,16 +429,6 @@ inline ::t4scene::BoxAnnotations read(const wire::BoxAnnotations &in) {
   }
   if (in.has_dimensions()) {
     out.dimensions = read_array<double>(in.dimensions());
-  }
-  if (in.has_label_probabilities()) {
-    out.label_probabilities = read_array<double>(in.label_probabilities());
-  }
-  if (in.has_existence_probabilities()) {
-    out.existence_probabilities =
-        read_array<double>(in.existence_probabilities());
-  }
-  if (in.has_class_names()) {
-    out.class_names = read(in.class_names());
   }
   return out;
 }
@@ -445,15 +459,6 @@ inline void write(const ::t4scene::CylinderAnnotations &in,
   if (in.dimensions) {
     write(*in.dimensions, *out.mutable_dimensions());
   }
-  if (in.label_probabilities) {
-    write(*in.label_probabilities, *out.mutable_label_probabilities());
-  }
-  if (in.existence_probabilities) {
-    write(*in.existence_probabilities, *out.mutable_existence_probabilities());
-  }
-  if (in.class_names) {
-    write(*in.class_names, *out.mutable_class_names());
-  }
 }
 inline ::t4scene::CylinderAnnotations
 read(const wire::CylinderAnnotations &in) {
@@ -481,16 +486,6 @@ read(const wire::CylinderAnnotations &in) {
   }
   if (in.has_dimensions()) {
     out.dimensions = read_array<double>(in.dimensions());
-  }
-  if (in.has_label_probabilities()) {
-    out.label_probabilities = read_array<double>(in.label_probabilities());
-  }
-  if (in.has_existence_probabilities()) {
-    out.existence_probabilities =
-        read_array<double>(in.existence_probabilities());
-  }
-  if (in.has_class_names()) {
-    out.class_names = read(in.class_names());
   }
   return out;
 }
@@ -530,15 +525,6 @@ inline void write(const ::t4scene::PolygonAnnotations &in,
   if (in.heights) {
     write(*in.heights, *out.mutable_heights());
   }
-  if (in.label_probabilities) {
-    write(*in.label_probabilities, *out.mutable_label_probabilities());
-  }
-  if (in.existence_probabilities) {
-    write(*in.existence_probabilities, *out.mutable_existence_probabilities());
-  }
-  if (in.class_names) {
-    write(*in.class_names, *out.mutable_class_names());
-  }
 }
 inline ::t4scene::PolygonAnnotations read(const wire::PolygonAnnotations &in) {
   ::t4scene::PolygonAnnotations out;
@@ -575,16 +561,6 @@ inline ::t4scene::PolygonAnnotations read(const wire::PolygonAnnotations &in) {
   if (in.has_heights()) {
     out.heights = read_array<double>(in.heights());
   }
-  if (in.has_label_probabilities()) {
-    out.label_probabilities = read_array<double>(in.label_probabilities());
-  }
-  if (in.has_existence_probabilities()) {
-    out.existence_probabilities =
-        read_array<double>(in.existence_probabilities());
-  }
-  if (in.has_class_names()) {
-    out.class_names = read(in.class_names());
-  }
   return out;
 }
 inline void write(const ::t4scene::Annotations &in, wire::Annotations &out) {
@@ -616,6 +592,25 @@ inline ::t4scene::Annotations read(const wire::Annotations &in) {
   if (in.has_timestamp_ns()) {
     out.timestamp_ns = in.timestamp_ns();
   }
+  return out;
+}
+inline void write(const ::t4scene::PerceptionOutput &in,
+                  wire::PerceptionOutput &out) {
+  write(in.objects, *out.mutable_objects());
+  if (in.label_probabilities)
+    write(*in.label_probabilities, *out.mutable_label_probabilities());
+  if (in.existence_probabilities)
+    write(*in.existence_probabilities, *out.mutable_existence_probabilities());
+}
+inline ::t4scene::PerceptionOutput read(const wire::PerceptionOutput &in) {
+  require(in.has_objects(), "perception output requires an objects batch");
+  ::t4scene::PerceptionOutput out;
+  out.objects = read(in.objects());
+  if (in.has_label_probabilities())
+    out.label_probabilities = read_array<double>(in.label_probabilities());
+  if (in.has_existence_probabilities())
+    out.existence_probabilities =
+        read_array<double>(in.existence_probabilities());
   return out;
 }
 inline void write(const ::t4scene::AnnotationSequence &in,
@@ -924,6 +919,15 @@ inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
   if (in.annotations) {
     write(*in.annotations, *out.mutable_annotations());
   }
+  if (in.perception_output) {
+    auto *sequence = out.mutable_perception_output();
+    for (const auto &value : *in.perception_output) {
+      auto *row = sequence->add_rows();
+      if (value)
+        write(*value, *row->mutable_value());
+    }
+  }
+
   if (in.global_origin_3d) {
     write(*in.global_origin_3d, *out.mutable_global_origin_3d());
   }
@@ -978,6 +982,13 @@ inline ::t4scene::T4Scene read(const wire::T4Scene &in) {
   if (in.has_annotations()) {
     out.annotations = read(in.annotations());
   }
+  if (in.has_perception_output()) {
+    auto &rows = out.perception_output.emplace();
+    for (const auto &row : in.perception_output().rows())
+      rows.emplace_back(row.has_value() ? std::optional{read(row.value())}
+                                        : std::nullopt);
+  }
+
   if (in.has_global_origin_3d()) {
     out.global_origin_3d = read(in.global_origin_3d());
   }
@@ -1023,6 +1034,19 @@ inline ::t4scene::T4Scene read(const wire::T4Scene &in) {
 
 // Explicit snapshots. Every array is encoded/decoded once; decoded arrays own
 // aligned, writable native storage independent of the Protobuf lifetime.
+inline wire::PerceptionOutput
+to_proto(const ::t4scene::PerceptionOutput &value) {
+  value.validate();
+  wire::PerceptionOutput out;
+  record_io::write(value, out);
+  return out;
+}
+inline ::t4scene::PerceptionOutput
+from_proto(const wire::PerceptionOutput &message) {
+  auto value = record_io::read(message);
+  value.validate();
+  return value;
+}
 inline wire::T4Scene to_proto(const ::t4scene::T4Scene &scene) {
   scene.validate();
   wire::T4Scene message;

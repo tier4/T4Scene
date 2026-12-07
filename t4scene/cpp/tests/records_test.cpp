@@ -6,6 +6,7 @@
 #include <t4_scene/plan.hpp>
 #include <t4_scene/requirements.hpp>
 #include <t4_scene/scene.hpp>
+#include <t4_scene/tag_set.hpp>
 
 using namespace t4scene;
 namespace {
@@ -450,8 +451,7 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
   check(!plan.is_for(moved) && !plan.is_for(other),
         "another anchor or Scene has no plan");
 
-  EgoPlans plans{
-      {plan}, PlanSource{"planner", "1.2", std::nullopt, {"ego", "lidar"}, 25}};
+  EgoPlans plans{{plan}, PlanSource{"planner", "1.2"}};
   plans.validate();
   check(plans.find(scene) == &plans.plans[0] && plans.find(other) == nullptr,
         "plans are found by Scene anchor");
@@ -487,9 +487,6 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
     p.scores = Array<double>::from_values(
         {1, std::numeric_limits<double>::infinity()}, {2});
   });
-  invalid([](EgoPlan &p) { p.scene_sha256 = std::string(64, 'A'); });
-  invalid([](EgoPlan &p) { p.scene_sha256 = std::string(63, 'a'); });
-  plan.scene_sha256 = std::string(64, 'a');
   plan.validate();
 
   const auto invalid_source = [&](auto edit) {
@@ -499,58 +496,20 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
   };
   invalid_source([](PlanSource &s) { s.name.clear(); });
   invalid_source([](PlanSource &s) { s.revision = ""; });
-  invalid_source([](PlanSource &s) { s.training_data = ""; });
-  invalid_source([](PlanSource &s) { s.inputs = {"radar"}; });
-  invalid_source([](PlanSource &s) { s.inputs = {"map", "map"}; });
-  PlanSource every{"planner"};
-  every.inputs = plan_inputs();
-  every.validate();
 }
 
 void object_probabilities_are_ranged_and_sliced_with_their_objects() {
   BoxAnnotations boxes;
   boxes.positions = Array<double>({3, 3});
-  boxes.label_probabilities = Array<double>::from_values({0.9, 0.4, 1.0}, {3});
-  boxes.label_probabilities->set_mask(std::vector<uint8_t>{0, 1, 0});
-  boxes.existence_probabilities =
-      Array<double>::from_values({0.7, 0.7, 0.6}, {3});
-  scene_detail::check_objects(boxes);
-  const auto last = scene_detail::cut_columns(boxes, 2, 1);
-  check(last.label_probabilities->at(0) == 1.0 &&
-            last.existence_probabilities->at(0) == 0.6,
-        "probabilities are sliced with their objects");
-  for (double bad : {1.5, -0.1, std::numeric_limits<double>::quiet_NaN()}) {
-    auto changed = boxes;
-    changed.existence_probabilities =
-        Array<double>::from_values({0.7, bad, 0.6}, {3});
-    rejects<std::invalid_argument>(
-        [&] { scene_detail::check_objects(changed); });
-  }
-  auto short_column = boxes;
-  short_column.label_probabilities = Array<double>({2});
-  rejects<std::invalid_argument>(
-      [&] { scene_detail::check_objects(short_column); });
+  PerceptionOutput output;
+  output.objects.boxes = boxes;
+  output.label_probabilities = Array<double>::from_values({0.9, 0.4, 1.0}, {3});
+  output.validate();
+  output.label_probabilities->set(1, -0.1);
+  rejects<std::invalid_argument>([&] { output.validate(); });
 }
 
 void scene_provenance_is_checked_and_follows_slices() {
-  BoxAnnotations boxes;
-  boxes.positions = Array<double>({2, 3});
-  boxes.class_names =
-      std::vector<std::optional<std::string>>{"vehicle.car", std::nullopt};
-  scene_detail::check_objects(boxes);
-  const auto second = scene_detail::cut_columns(boxes, 1, 1);
-  check(second.class_names && second.class_names->size() == 1 &&
-            !second.class_names->at(0),
-        "class names are sliced with their objects");
-  auto empty_name = boxes;
-  empty_name.class_names->at(0) = std::string();
-  rejects<std::invalid_argument>(
-      [&] { scene_detail::check_objects(empty_name); });
-  auto short_names = boxes;
-  short_names.class_names->pop_back();
-  rejects<std::invalid_argument>(
-      [&] { scene_detail::check_objects(short_names); });
-
   auto scene = make_scene();
   scene.scene_metadata.vehicle_id = "vehicle-7";
   scene.annotations.emplace();
@@ -562,6 +521,38 @@ void scene_provenance_is_checked_and_follows_slices() {
   check(sliced.annotations->source == AnnotationSource::Online &&
             sliced.scene_metadata.vehicle_id == std::string("vehicle-7"),
         "the annotation source and vehicle follow a slice");
+}
+
+void tag_sets_project_their_intervals_onto_a_scene() {
+  T4Scene scene;
+  scene.timestamps_ns = Array<int64_t>::from_values({8, 9, 10, 11, 12}, {5});
+  scene.current_index = 2;
+  TagSet tags;
+  tags.intervals.push_back(
+      {0, 10, {{"lateral", "follow_lane"}, {"event", "cruising"}}});
+  tags.intervals.push_back({10, 18, {{"lateral", "turn_left"}}});
+  tags.intervals.push_back({11, 11, {{"event", "stopped"}}});
+  tags.intervals.push_back({20, 30, {{"lateral", "follow_lane"}}});
+  tags.validate();
+  const std::vector<std::string> window{"lateral:follow_lane", "event:cruising",
+                                        "lateral:turn_left", "event:stopped"};
+  check(tags.scene_tags(scene) == window,
+        "a window gets every interval it meets");
+  // Half open: the anchor at 10 is in the turn, not the lane before it.
+  check(tags.scene_tags(scene, TagScope::Anchor) ==
+            std::vector<std::string>{"lateral:turn_left"},
+        "the anchor gets the intervals holding it");
+  auto invalid = [&](auto edit) {
+    auto changed = tags;
+    edit(changed);
+    rejects<std::invalid_argument>([&] { changed.validate(); });
+  };
+  invalid([](TagSet &t) { t.intervals[0].end_ns = -1; });
+  invalid([](TagSet &t) { t.intervals[0].tags.clear(); });
+  invalid([](TagSet &t) { t.intervals[0].tags[0].first = "lat:eral"; });
+  invalid([](TagSet &t) { t.intervals[0].tags[0].second = " turn"; });
+  invalid(
+      [](TagSet &t) { t.intervals[0].tags.push_back(t.intervals[0].tags[0]); });
 }
 } // namespace
 
@@ -580,6 +571,7 @@ int main() {
     a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses();
     object_probabilities_are_ranged_and_sliced_with_their_objects();
     scene_provenance_is_checked_and_follows_slices();
+    tag_sets_project_their_intervals_onto_a_scene();
     std::cout
         << "Native data ownership, selection and validation scenarios passed\n";
     return 0;

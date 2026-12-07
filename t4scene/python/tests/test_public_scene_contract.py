@@ -87,10 +87,10 @@ def test_missing_empty_and_masked_categories_differ():
         boxes=BoxAnnotations(np.empty((0, 3)), labels=np.empty(0, dtype=np.int32))
     ).validate()
     labels = np.ma.array([0, 999], mask=[False, True], dtype=np.int32)
-    Annotations(boxes=BoxAnnotations(np.zeros((2, 3)), labels=labels)).validate()
+    Annotations(boxes=BoxAnnotations(np.zeros((2, 3)), labels=labels)).validate_labels(None)
     labels.mask[1] = False
     with pytest.raises(ValueError, match="unknown public category"):
-        Annotations(boxes=BoxAnnotations(np.zeros((2, 3)), labels=labels)).validate()
+        Annotations(boxes=BoxAnnotations(np.zeros((2, 3)), labels=labels)).validate_labels(None)
     with pytest.raises(ValueError, match="shape"):
         Annotations(boxes=BoxAnnotations(np.zeros((2, 3)), velocities=np.ones((1, 2)))).validate()
 
