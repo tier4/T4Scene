@@ -13,23 +13,17 @@ def test_gt_and_perception_are_independent(packed_scene):
         Objects(boxes=group, timestamp_ns=9), np.array([0.75]), np.ma.masked_all(1)
     )
     packed_scene.scene_metadata.label_taxonomy = LabelTaxonomy("custom/labels@2", {101: "cart"})
-    packed_scene.output = SceneOutput.for_scene(packed_scene)
-    packed_scene.output.perception_output = [
-        None,
-        observation,
-        PerceptionOutput(Objects()),
-        None,
-        None,
-    ]
-    restored = T4Scene.from_proto(packed_scene.to_proto(), rows=(1, 4), current_index=1)
-    frame = restored.frame_at(0)
+    packed_scene.current_index = 1
+    packed_scene.output = SceneOutput.for_scene(packed_scene, perception_output=observation)
+    restored = T4Scene.from_proto(packed_scene.to_proto(), rows=(1, 4))
+    frame = restored.current_frame
     assert restored.scene_metadata.label_taxonomy.name_for(101) == "cart"
     assert frame.annotations is not None
     assert frame.perception_output.objects.boxes.labels.tolist() == [101]
     assert frame.perception_output.objects.timestamp_ns == 9
     assert frame.perception_output.label_probabilities.tolist() == [0.75]
     assert frame.perception_output.existence_probabilities.mask.tolist() == [True]
-    assert restored.frame_at(1).perception_output.objects.boxes is None
+    assert restored.frame_at(1).perception_output is None
     assert restored.frame_at(2).perception_output is None
 
 
@@ -53,7 +47,7 @@ def test_private_vocabulary_validates_both_gt_and_perception(packed_scene):
         Objects(boxes=BoxObjects(np.zeros((1, 3)), labels=np.array([101])))
     )
     packed_scene.output = SceneOutput.for_scene(packed_scene)
-    packed_scene.output.perception_output = [detection] * len(packed_scene.timestamps_ns)
+    packed_scene.output.perception_output = detection
     wire = packed_scene.to_proto()
     assert dict(wire.scene_metadata.label_taxonomy.mapping) == {101: "cart"}
     assert "label_taxonomy" not in wire.object_annotations.values.DESCRIPTOR.fields_by_name

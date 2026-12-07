@@ -1,4 +1,4 @@
-"""A planner's output: candidate ego trajectories from a Scene's decision anchor."""
+"""A planner's output: candidate ego trajectories from a trajectory reference time."""
 
 from __future__ import annotations
 
@@ -24,16 +24,22 @@ def _known_finite(value, name: str) -> np.ndarray:
 
 @dataclass(slots=True)
 class PlanningOutput:
-    """Candidate ego trajectories in the decision anchor's vehicle axes."""
+    """Candidate ego trajectories in the vehicle axes at the plan reference time."""
 
     interval_ns: int
     poses: Array
     scores: Array | None = None
     turn_indicator: TurnIndicator | None = None
+    timestamp_ns: int | None = None
+
+    def reference_time(self, anchor_ns: int) -> int:
+        return as_int64(
+            anchor_ns if self.timestamp_ns is None else self.timestamp_ns, "plan timestamp_ns"
+        )
 
     @validate_snapshot
     def validate(self, timestamp_ns: int) -> None:
-        timestamp_ns = as_int64(timestamp_ns, "output timestamp_ns")
+        timestamp_ns = self.reference_time(timestamp_ns)
         if self.turn_indicator is not None and (
             isinstance(self.turn_indicator, (bool, np.bool_))
             or not isinstance(self.turn_indicator, (int, np.integer))
@@ -54,7 +60,7 @@ class PlanningOutput:
                 raise ValueError("plan scores must have one value per candidate")
 
     def timestamps_ns(self, anchor_ns: int) -> np.ndarray:
-        """Recording-clock times of poses, starting one interval after the anchor."""
+        """Recording-clock times of poses, starting one interval after the plan reference time."""
         self.validate(anchor_ns)
         steps = np.arange(1, self.poses.shape[1] + 1, dtype=np.int64)
-        return np.int64(anchor_ns) + steps * np.int64(self.interval_ns)
+        return np.int64(self.reference_time(anchor_ns)) + steps * np.int64(self.interval_ns)

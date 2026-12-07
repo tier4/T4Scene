@@ -101,9 +101,8 @@ v0.1.0. Generated bindings now expose `object_annotations`, with ProtoJSON
 name `objectAnnotations`. In Python use `scene.object_annotations` for the full
 sequence and `scene.frame_at(i).annotations` for the objects at one frame.
 
-The optional
-`output.perception_output` block can coexist with it. There is one row per Scene grid
-time. An absent row means no observation. A present output with an empty objects
+The optional `output.perception_output` holds one observation selected for the
+Scene anchor. An absent field means no observation. A present output with an empty objects
 batch means the detector observed zero objects. The observation timestamp is
 `objects.timestamp_ns` on the recording clock, and all positions are in Scene
 axes. The optional label and existence probability columns each have one float64
@@ -269,15 +268,15 @@ ownership while providing equivalent lookup.
 ## Ego plans
 
 A `SceneOutput` can be exchanged on its own or attached at `T4Scene.output`.
-Its `scene_id` and `timestamp_ns` identify the input sample and decision anchor
-within a source. For embedded output these must match the Scene. When reading a
-standalone perception sequence, use the corresponding input window for its row
-times, coordinate frame and label taxonomy.
+Its `scene_id` and `timestamp_ns` identify one input snapshot. For an attached
+snapshot they match `scene.scene_metadata.scene_id` and
+`scene.timestamps_ns[scene.current_index]`. Use the corresponding Scene for
+the coordinate frame and label taxonomy when reading standalone output.
 
-The two output fields are independently optional. `perception_output` spans the
-input window. `planning_output` holds candidate ego trajectories from the anchor.
-Slicing around that anchor keeps the decision and selects the perception rows in
-the window. Selecting a different anchor drops the original planning decision.
+Each snapshot can carry one perception observation, one planning decision, or
+both. The observation keeps its own measurement time. The plan can supply its
+own trajectory time origin. Slicing the Scene around the same anchor preserves
+both results. Selecting a different anchor drops the snapshot.
 `SceneOutputs.outputs` collects these records for batch exchange. Each pair
 `(scene_id, timestamp_ns)` must be unique within the collection. The Scene ID
 is scoped to its data source. Keep results from recordings that reuse a key in
@@ -285,11 +284,12 @@ separate collections. The anchor timestamp has explicit presence because zero
 is a valid decision time.
 
 `poses` is float64 `[K,N,3]`: `K` candidates of `N` poses, each `x`, `y` in
-metres and `yaw` in radians. The axes are the vehicle axes of the ego pose at
-`timestamp_ns`, with x forward and y left. Reanchoring the Scene does not change
-them. Pose `n` (from zero) of every candidate is at
-`timestamp_ns + (n + 1) * interval_ns`: the anchor pose is not stored, and the
-first pose is one interval after it. `interval_ns` is positive and need not
+metres and `yaw` in radians. The axes are the vehicle axes at the
+trajectory origin, with x forward and y left. The origin is
+`planning_output.timestamp_ns` when present and `SceneOutput.timestamp_ns`
+otherwise. Reanchoring the Scene preserves those axes. Pose `n` (from zero) of
+every candidate is at `origin + (n + 1) * interval_ns`. The first pose is one
+interval after the origin. `interval_ns` is positive and need not
 equal the Scene's step. Candidate 0 is the plan the planner selects. Optional
 `scores` float64 `[K]` rank the candidates, higher preferred, on a scale the
 producer defines.

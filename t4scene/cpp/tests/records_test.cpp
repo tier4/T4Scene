@@ -443,6 +443,11 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
   check(times.shape() == std::vector<uint64_t>{2} && times.at(0) == 1200 &&
             times.at(1) == 1300,
         "the first pose is one interval after the anchor");
+  auto off_grid = *plan.planning_output;
+  off_grid.timestamp_ns = 0;
+  check(
+      off_grid.timestamps_ns(plan.timestamp_ns).at(0) == 100,
+      "an explicit zero trajectory origin is independent of the Scene anchor");
   check(plan.is_for(scene), "plan belongs to its Scene");
   auto moved = scene;
   moved.current_index = 2;

@@ -105,8 +105,8 @@ On ROS2 Humble, when combining xtensor with the maps-enabled SDK, call
 `find_package(t4scene CONFIG REQUIRED)` so xtensor can find the system oneTBB
 configuration.
 
-Use `SceneOutput::for_scene(scene)` to key perception rows and an optional
-`PlanningOutput` to the current input. Assign it to `scene.output` or call
+Use `SceneOutput::for_scene(scene)` to associate one optional perception observation and one
+optional planning decision with the current input timestamp. Assign it to `scene.output` or call
 `t4scene::protobuf::to_proto(output)` from `<t4_scene/protobuf/scene.hpp>`
 to exchange it separately.
 

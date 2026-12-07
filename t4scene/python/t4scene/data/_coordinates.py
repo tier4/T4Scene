@@ -299,12 +299,10 @@ def reanchor(scene, origin, reanchor_model_data):
         model_data = reanchor_model_data(model_data, change.to_new())
     output = scene.output
     if output is not None and output.perception_output is not None:
+        perception = output.perception_output
         output = replace(
             output,
-            perception_output=[
-                replace(row, objects=transform_objects(row.objects)) if row is not None else None
-                for row in output.perception_output
-            ],
+            perception_output=replace(perception, objects=transform_objects(perception.objects)),
         )
     return replace(
         scene,

@@ -219,10 +219,9 @@ void check_polygon_footprints(const fs::path &configs) {
   // A nonplanar ring whose first three points are collinear in object XY.
   polygon({{0, 0, 0}, {2, 0, 0}, {2, 0, 2}, {0, 0.125f, 2}});
 
-  auto check_row = [](const T4Scene &scene, size_t row) {
+  auto check_snapshot = [](const T4Scene &scene) {
     scene.validate();
-    const auto &polygons =
-        *scene.output->perception_output->at(row)->objects.polygons;
+    const auto &polygons = *scene.output->perception_output->objects.polygons;
     const auto &vertex_offsets = *polygons.offsets;
     const std::array<int64_t, 6> expected{0, 4, 0, 0, 0, 4};
     check(polygons.positions->shape()[0] == expected.size(),
@@ -246,23 +245,23 @@ void check_polygon_footprints(const fs::path &configs) {
       orientation.z = std::sin(half_yaw) * std::cos(half_roll);
       orientation.w = std::cos(half_yaw) * std::cos(half_roll);
     }
-    check_row(window.convert(msg), 0);
+    check_snapshot(window.convert(msg));
   }
   check(window.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
   check(window.ingest(msg, 36 * step), "polygon objects rejected");
   const auto scene = window.build_latest_window({"polygons"});
-  check_row(scene, scene.current_index);
+  check_snapshot(scene);
 
   SceneBuilder offline(configs / "range.yaml");
   check(offline.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
   check(offline.ingest(msg, 36 * step), "polygon objects rejected");
-  check_row(offline.build_range({"polygons"}), 0);
+  check_snapshot(offline.build_range({"polygons"}));
 
   SceneBuilder online(configs / "online.yaml");
   check(online.ingest(odom(36 * step, 36), 36 * step), "odometry rejected");
   check(online.ingest(msg, 36 * step), "polygon objects rejected");
   const auto online_scene = online.build_latest_window({"polygons"});
-  check_row(online_scene, online_scene.current_index);
+  check_snapshot(online_scene);
 
   // This ring is nearly coplanar. Its small notch survives in Scene XY.
   msg.objects.clear();
@@ -273,7 +272,7 @@ void check_polygon_footprints(const fs::path &configs) {
   pose.orientation.w = 0.5;
   const auto near_planar = online.convert(msg);
   const auto &ring =
-      near_planar.output->perception_output->at(0)->objects.polygons.value();
+      near_planar.output->perception_output->objects.polygons.value();
   check(ring.footprint_available->at(0) && ring.vertices->shape()[0] == 5,
         "nearly coplanar input must retain its valid projected ring");
 }
@@ -297,22 +296,18 @@ void check_annotation_reuse(const fs::path &configs) {
 
   const auto earlier = builder.build_window(time, {"earlier"}, time);
   auto later = builder.build_window(time + step, {"later"}, time + step);
-  check(earlier.output->perception_output->at(earlier.current_index)
-                ->objects.boxes->positions->at(0) == 1,
+  check(earlier.output->perception_output->objects.boxes->positions->at(0) == 1,
         "a correction after the receipt cutoff must be invisible");
-  auto &positions = *later.output->perception_output->at(later.current_index)
-                         ->objects.boxes->positions;
+  auto &positions = *later.output->perception_output->objects.boxes->positions;
   check(positions.at(0) == 2,
         "the newer receipt must supply the corrected object");
   positions.set(0, 3);
   const auto rebuilt = builder.build_window(time + step, {"rebuilt"});
-  check(rebuilt.output->perception_output->at(rebuilt.current_index)
-                ->objects.boxes->positions->at(0) == 2,
+  check(rebuilt.output->perception_output->objects.boxes->positions->at(0) == 2,
         "editing a returned Scene must leave buffered observations intact");
   builder.discard_before(time + step);
   const auto pruned = builder.build_latest_window({"pruned"});
-  check(!pruned.output->perception_output->at(pruned.current_index),
-        "discarded object observations must be unavailable");
+  check(!pruned.output, "discarded object observations must be unavailable");
 }
 
 void check_window_retention(const fs::path &configs, const fs::path &work) {

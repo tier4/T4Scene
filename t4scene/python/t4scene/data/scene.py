@@ -294,9 +294,6 @@ class T4Scene:
             routes=routes,
             cameras=cut(self.cameras),
             lidar=cut(self.lidar),
-            output=replace(self.output, perception_output=cut(self.output.perception_output))
-            if self.output is not None
-            else None,
             goal_poses_3d=cut(self.goal_poses_3d),
             start_poses_3d=cut(self.start_poses_3d),
         )
@@ -316,9 +313,9 @@ class T4Scene:
             route=None if self.routes is None else self.routes[index],
             traffic_lights=None if self.traffic_lights is None else self.traffic_lights.at(index),
             cameras=None if self.cameras is None else self.cameras[index],
-            perception_output=None
-            if self.output is None or self.output.perception_output is None
-            else self.output.perception_output[index],
+            perception_output=self.output.perception_output
+            if self.output is not None and index == self.current_index
+            else None,
             planning_output=self.output.planning_output
             if self.output is not None and index == self.current_index
             else None,
@@ -403,7 +400,6 @@ class T4Scene:
             values = [getattr(frame, name) for frame in frames]
             return values if any(value is not None for value in values) else None
 
-        perception = sequence("perception_output")
         statuses = [frame.ego_status for frame in frames]
         annotations = [frame.annotations for frame in frames]
         return cls(
@@ -429,10 +425,10 @@ class T4Scene:
             output=SceneOutput(
                 scene_metadata.scene_id,
                 int(timestamps_ns[current_index]),
-                perception,
+                current.perception_output,
                 current.planning_output,
             )
-            if perception is not None or current.planning_output is not None
+            if current.perception_output is not None or current.planning_output is not None
             else None,
             global_origin_3d=current.global_origin_3d,
             goal_poses_3d=stack_optional([frame.goal_pose_3d for frame in frames], (4, 4)),
@@ -469,13 +465,10 @@ class T4Scene:
                 or self.output.timestamp_ns != int(self.timestamps_ns[self.current_index])
             ):
                 raise ValueError("output must match the Scene ID and anchor")
-            rows = self.output.perception_output
-            if rows is not None:
-                if len(rows) != count:
-                    raise ValueError("perception_output requires one row per frame")
-                for row in rows:
-                    if row is not None:
-                        row.objects.validate_labels(self.scene_metadata.label_taxonomy)
+            if self.output.perception_output is not None:
+                self.output.perception_output.objects.validate_labels(
+                    self.scene_metadata.label_taxonomy
+                )
         if self.object_annotations is not None:
             self.object_annotations.validate(count)
             self.object_annotations.values.validate_labels(self.scene_metadata.label_taxonomy)

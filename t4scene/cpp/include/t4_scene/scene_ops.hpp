@@ -598,9 +598,7 @@ inline void SceneOutput::validate() const {
   if (planning_output)
     planning_output->validate(timestamp_ns);
   if (perception_output)
-    for (const auto &row : *perception_output)
-      if (row)
-        row->validate();
+    perception_output->validate();
 }
 inline void T4Scene::validate() const {
   using namespace scene_detail;
@@ -659,12 +657,9 @@ inline void T4Scene::validate() const {
     require(output->scene_id == scene_metadata.scene_id &&
                 output->timestamp_ns == timestamps_ns.at(current_index),
             "output must match the Scene ID and anchor");
-    if (const auto &rows = output->perception_output) {
-      require(rows->size() == size(), "perception row count mismatch");
-      for (const auto &row : *rows)
-        if (row)
-          check_labels(row->objects, scene_metadata.label_taxonomy);
-    }
+    if (output->perception_output)
+      check_labels(output->perception_output->objects,
+                   scene_metadata.label_taxonomy);
   }
   if (global_origin_3d)
     check_pose(global_origin_3d->data());
@@ -813,15 +808,7 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
     out.model_data = slice_model_data(*model_data, start, stop);
   } else
     out.model_data = model_data;
-  if (output) {
-    out.output = SceneOutput{output->scene_id, output->timestamp_ns,
-                             std::nullopt, output->planning_output};
-    if (const auto &rows = output->perception_output) {
-      require(rows->size() == size(), "perception row count mismatch");
-      out.output->perception_output.emplace(rows->begin() + start,
-                                            rows->begin() + stop);
-    }
-  }
+  out.output = output;
   out.timestamps_ns = timestamps_ns.slice_rows(start, count);
   out.current_index = current_index - start;
   out.frame_indices = cut(frame_indices, start, count);
@@ -946,10 +933,10 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
   }
   if (cameras)
     out.cameras = cameras->at(index);
-  if (output && output->perception_output)
-    out.perception_output = output->perception_output->at(index);
-  if (output && index == current_index)
+  if (output && index == current_index) {
+    out.perception_output = output->perception_output;
     out.planning_output = output->planning_output;
+  }
   if (lidar)
     out.lidar = lidar->at(index);
   return out;

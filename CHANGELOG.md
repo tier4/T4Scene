@@ -12,7 +12,9 @@ compatibility.
   field number 6 are preserved. Update Scene field access and JSON keys to the
   new name.
 - `SceneOutput` can be exchanged independently or attached at `scene.output`.
-  Its optional perception and planning blocks share the input Scene ID and decision time.
+  Each snapshot is keyed by Scene ID and anchor timestamp and can carry one perception
+  observation and one planning decision. Perception retains its measurement time.
+  Planning uses its optional trajectory origin or defaults to the snapshot anchor.
 - `PlanningOutput` holds candidate poses, pose spacing, optional scores and the turn
   decision. `SceneOutputs.outputs` exchanges a collection of perception or planning results
   keyed by input Scene and decision time. Evaluation runs keep model names and revisions.

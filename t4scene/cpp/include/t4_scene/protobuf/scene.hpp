@@ -910,6 +910,8 @@ inline ::t4scene::Lidar read(const wire::Lidar &in) {
 inline void write(const ::t4scene::PlanningOutput &in,
                   wire::PlanningOutput &out) {
   out.set_interval_ns(in.interval_ns);
+  if (in.timestamp_ns)
+    out.set_timestamp_ns(*in.timestamp_ns);
   write(in.poses, *out.mutable_poses());
   if (in.scores)
     write(*in.scores, *out.mutable_scores());
@@ -920,6 +922,8 @@ inline ::t4scene::PlanningOutput read(const wire::PlanningOutput &in) {
   require(in.has_poses(), "plan poses must be present");
   ::t4scene::PlanningOutput out;
   out.interval_ns = in.interval_ns();
+  if (in.has_timestamp_ns())
+    out.timestamp_ns = in.timestamp_ns();
   out.poses = read_array<double>(in.poses());
   if (in.has_scores())
     out.scores = read_array<double>(in.scores());
@@ -930,26 +934,16 @@ inline ::t4scene::PlanningOutput read(const wire::PlanningOutput &in) {
 inline void write(const ::t4scene::SceneOutput &in, wire::SceneOutput &out) {
   out.set_scene_id(in.scene_id);
   out.set_timestamp_ns(in.timestamp_ns);
-  if (in.perception_output) {
-    auto *sequence = out.mutable_perception_output();
-    for (const auto &value : *in.perception_output) {
-      auto *row = sequence->add_rows();
-      if (value)
-        write(*value, *row->mutable_value());
-    }
-  }
+  if (in.perception_output)
+    write(*in.perception_output, *out.mutable_perception_output());
   if (in.planning_output)
     write(*in.planning_output, *out.mutable_planning_output());
 }
 inline ::t4scene::SceneOutput read(const wire::SceneOutput &in) {
   require(in.has_timestamp_ns(), "output timestamp_ns must be present");
   ::t4scene::SceneOutput out{in.scene_id(), in.timestamp_ns()};
-  if (in.has_perception_output()) {
-    auto &rows = out.perception_output.emplace();
-    for (const auto &row : in.perception_output().rows())
-      rows.emplace_back(row.has_value() ? std::optional{read(row.value())}
-                                        : std::nullopt);
-  }
+  if (in.has_perception_output())
+    out.perception_output = read(in.perception_output());
   if (in.has_planning_output())
     out.planning_output = read(in.planning_output());
   return out;

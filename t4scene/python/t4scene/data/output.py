@@ -13,7 +13,7 @@ from .timestamps import as_int64
 class SceneOutput:
     scene_id: str
     timestamp_ns: int
-    perception_output: Sequence[PerceptionOutput | None] | None = None
+    perception_output: PerceptionOutput | None = None
     planning_output: PlanningOutput | None = None
 
     @classmethod
@@ -37,9 +37,7 @@ class SceneOutput:
         if self.planning_output is not None:
             self.planning_output.validate(anchor)
         if self.perception_output is not None:
-            for row in self.perception_output:
-                if row is not None:
-                    row.validate()
+            self.perception_output.validate()
 
     def to_proto(self, *, validate=True):
         from t4scene.protobuf import output_pb2
@@ -54,43 +52,24 @@ class SceneOutput:
             timestamp_ns=as_int64(value.timestamp_ns, "output timestamp_ns"),
         )
         if value.perception_output is not None:
-            message.perception_output.SetInParent()
-            for observation in value.perception_output:
-                row = message.perception_output.rows.add()
-                if observation is not None:
-                    write_block(observation, row.value)
+            write_block(value.perception_output, message.perception_output)
         if value.planning_output is not None:
             write_planning(value.planning_output, message.planning_output)
         return message
 
     @classmethod
     def from_proto(cls, message, *, validate=True):
-        return cls._decode(message, validate=validate)
-
-    @classmethod
-    def _decode(cls, message, *, validate, rows=None, keep_plan=True):
         from t4scene.protobuf.plans import read_planning
 
         if not message.HasField("timestamp_ns"):
             raise ValueError("output timestamp_ns must be present")
-        observations = None
-        if message.HasField("perception_output"):
-            selected = message.perception_output.rows
-            if rows is not None:
-                selected = selected[slice(*rows)]
-            observations = [
-                PerceptionOutput.from_proto(row.value, validate=False)
-                if row.HasField("value")
-                else None
-                for row in selected
-            ]
         result = cls(
             message.scene_id,
             message.timestamp_ns,
-            observations,
-            read_planning(message.planning_output)
-            if keep_plan and message.HasField("planning_output")
+            PerceptionOutput.from_proto(message.perception_output, validate=False)
+            if message.HasField("perception_output")
             else None,
+            read_planning(message.planning_output) if message.HasField("planning_output") else None,
         )
         if validate:
             result.validate()

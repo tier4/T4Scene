@@ -210,8 +210,7 @@ struct PerceptionOutput {
 struct SceneOutput {
   std::string scene_id{};
   int64_t timestamp_ns{};
-  std::optional<std::vector<std::optional<PerceptionOutput>>>
-      perception_output{};
+  std::optional<PerceptionOutput> perception_output{};
   std::optional<PlanningOutput> planning_output{};
   static SceneOutput for_scene(const T4Scene &);
   bool is_for(const T4Scene &) const;

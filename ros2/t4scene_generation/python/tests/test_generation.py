@@ -566,12 +566,12 @@ class InstalledGenerationTest(unittest.TestCase):
             scene = builder.build_range("sample")
             replay = SceneBuilder.open_bag(path, CONFIGS / "range.yaml")
             self.assertEqual(scene.to_proto(), replay.build_range("sample").to_proto())
-        # The empty batch from row 1 remains fresh through row 4.
-        self.assertEqual([r is not None for r in scene.output.perception_output], [True] * 5)
-        self.assertEqual([len(r.objects) for r in scene.output.perception_output], [2, 0, 0, 0, 0])
-        self.assertEqual(scene.output.perception_output[0].objects.boxes.labels.tolist(), [0, 0])
+        self.assertIsNone(scene.frame_at(1).perception_output)
+        empty = builder.build_range("sample", start_ns=STEP).current_frame.perception_output
+        self.assertEqual(len(empty.objects), 0)
+        self.assertEqual(scene.output.perception_output.objects.boxes.labels.tolist(), [0, 0])
         self.assertEqual(
-            scene.output.perception_output[0].objects.boxes.dimensions.tolist(),
+            scene.output.perception_output.objects.boxes.dimensions.tolist(),
             [[2.0, 4.0, 1.0], [0.0, 0.0, 0.0]],
         )
         self.assertEqual(scene.traffic_lights.values.group_ids.tolist(), [17, 17, 17])
@@ -746,16 +746,13 @@ class InstalledGenerationTest(unittest.TestCase):
                 for i in (10, 11):
                     self.assertTrue(builder.ingest(odometry(i), i * STEP))
                 if preset == "range.yaml":
-                    scene = builder.build_range("tracking-age")
-                    self.assertEqual(
-                        [r is not None for r in scene.output.perception_output],
-                        [True] * 11 + [False],
-                    )
+                    fresh = builder.build_range("fresh", start_ns=10 * STEP).current_frame
+                    expired = builder.build_range("expired", start_ns=11 * STEP).current_frame
                 else:
                     fresh = builder.build_window(10 * STEP, "fresh").current_frame
                     expired = builder.build_window(11 * STEP, "expired").current_frame
-                    self.assertIsNotNone(fresh.perception_output)
-                    self.assertIsNone(expired.perception_output)
+                self.assertIsNotNone(fresh.perception_output)
+                self.assertIsNone(expired.perception_output)
 
     def test_training_window_centers(self):
         builder = SceneBuilder(CONFIGS / "window.yaml")

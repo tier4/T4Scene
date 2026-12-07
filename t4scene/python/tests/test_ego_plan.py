@@ -186,6 +186,22 @@ def test_a_tensor_plan_keeps_its_graph_and_encodes_a_detached_copy(scene):
     ]
 
 
+def test_plan_reference_time_is_independent_of_scene_anchor(scene):
+    output = _plan_for(scene, _poses(), 100)
+    output.planning_output.timestamp_ns = 0
+    restored = SceneOutput.from_proto(output.to_proto())
+    assert restored.is_for(scene)
+    assert restored.planning_output.timestamps_ns(restored.timestamp_ns).tolist() == [
+        100,
+        200,
+        300,
+        400,
+    ]
+    output.planning_output.timestamp_ns = (1 << 63) - 2
+    with pytest.raises(ValueError, match="must fit in int64"):
+        output.to_proto()
+
+
 def test_the_decoder_requires_the_anchor_but_accepts_an_explicit_zero():
     message = _plan("drive/0001", 0, 100, _poses()).to_proto()
     assert message.HasField("timestamp_ns")

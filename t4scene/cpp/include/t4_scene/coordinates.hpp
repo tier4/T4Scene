@@ -265,13 +265,12 @@ T4Scene::reanchor(std::optional<Pose2D> origin,
     change.objects(groups.cylinders);
     change.objects(groups.polygons);
   }
-  if (out.output && out.output->perception_output)
-    for (auto &row : *out.output->perception_output)
-      if (row) {
-        change.objects(row->objects.boxes);
-        change.objects(row->objects.cylinders);
-        change.objects(row->objects.polygons);
-      }
+  if (out.output && out.output->perception_output) {
+    auto &groups = out.output->perception_output->objects;
+    change.objects(groups.boxes);
+    change.objects(groups.cylinders);
+    change.objects(groups.polygons);
+  }
   change.transform(out.goal_poses_3d, Geometry::pose);
   change.transform(out.start_poses_3d, Geometry::pose);
   if (global_origin_3d)

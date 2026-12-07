@@ -11,6 +11,8 @@ _ARRAYS = ("poses", "scores")
 
 
 def write_planning(plan: PlanningOutput, target: pb.PlanningOutput) -> None:
+    if plan.timestamp_ns is not None:
+        target.timestamp_ns = as_int64(plan.timestamp_ns, "plan timestamp_ns")
     target.interval_ns = as_int64(plan.interval_ns, "plan interval_ns")
     for name in _ARRAYS:
         value = getattr(plan, name)
@@ -37,6 +39,7 @@ def read_planning(message: pb.PlanningOutput) -> PlanningOutput:
         message.interval_ns,
         *map(array, _ARRAYS),
         _indicator(message.turn_indicator) if message.HasField("turn_indicator") else None,
+        message.timestamp_ns if message.HasField("timestamp_ns") else None,
     )
 
 

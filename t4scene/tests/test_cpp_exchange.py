@@ -13,7 +13,7 @@ from t4scene import T4Scene
 from t4scene.data.camera import Camera, Cameras
 from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
-from t4scene.data.objects import CylinderObjects
+from t4scene.data.objects import CylinderObjects, Objects
 from t4scene import SceneOutput, SceneOutputs, PlanningOutput
 from t4scene.data.perception import PerceptionOutput
 from t4scene.data.tag_set import TagInterval, TagSet, TagTaxonomy
@@ -76,19 +76,17 @@ def rich_scene(packed_scene):
         "test/events@1", "weather:rain means rainfall during the sample."
     )
 
-    scene.output = SceneOutput.for_scene(
-        scene, perception_output=[], planning_output=PlanningOutput(100, np.zeros((1, 2, 3)))
+    scene.scene_metadata.label_taxonomy = LabelTaxonomy(
+        "test/labels@1", {0: "unknown", 1: "vehicle", 2: "car", 3: "truck"}
     )
-    for index in range(len(scene.timestamps_ns)):
-        objects = scene.object_annotations.at(index)
-        if objects is None:
-            scene.output.perception_output.append(None)
-        else:
-            scene.scene_metadata.label_taxonomy = LabelTaxonomy(
-                "test/labels@1", {0: "unknown", 1: "vehicle", 2: "car", 3: "truck"}
-            )
-            scores = np.ma.array(np.full(len(objects), 0.75), mask=np.arange(len(objects)) == 1)
-            scene.output.perception_output.append(PerceptionOutput(objects, scores))
+    objects = scene.object_annotations.at(scene.current_index)
+    objects.timestamp_ns = int(scene.timestamps_ns[scene.current_index]) - 2
+    scores = np.ma.array(np.full(len(objects), 0.75), mask=np.arange(len(objects)) == 1)
+    scene.output = SceneOutput.for_scene(
+        scene,
+        perception_output=PerceptionOutput(objects, scores),
+        planning_output=PlanningOutput(100, np.zeros((1, 2, 3)), timestamp_ns=0),
+    )
     scene.scene_metadata.vehicle_id = "vehicle-7"
     scene.map = MapReference(
         sha256="a" * 64,
@@ -478,7 +476,7 @@ def _plans(scene):
                 scene, planning_output=PlanningOutput(100_000_000, poses, np.array([0.75, 0.25]), 3)
             ),
             SceneOutput("another-scene", -5, planning_output=PlanningOutput(1, poses[:1, :1])),
-            SceneOutput("perception-only", 0, perception_output=[None]),
+            SceneOutput("perception-only", 0, perception_output=PerceptionOutput(Objects())),
         ]
     )
 

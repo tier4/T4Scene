@@ -533,8 +533,13 @@ struct SceneBuilder::Impl {
         it != config.additional.end())
       pack_selected(scene, indicator, it->second, config, anchor, cutoffs);
     if (auto it = config.additional.find("annotations");
-        it != config.additional.end())
-      pack_selected(scene, annotations, it->second, config, anchor, cutoffs);
+        it != config.additional.end()) {
+      const auto observations =
+          eligible(annotations, config.monotonic, config.visibility, anchor,
+                   cutoffs.inputs);
+      if (const auto sample = select(observations, anchor, it->second.rule))
+        pack_perception(scene, *sample->value);
+    }
     if (auto it = config.additional.find("traffic_lights");
         it != config.additional.end())
       pack_lights(scene, traffic_lights, it->second, config, anchor, cutoffs);
@@ -657,8 +662,7 @@ T4Scene SceneBuilder::convert(
   auto objects = read_perception(msg, impl_->box_expansion);
   auto scene = observation(objects.objects.timestamp_ns.value());
   scene.output.emplace(t4scene::SceneOutput::for_scene(scene))
-      .perception_output.emplace()
-      .emplace_back(std::move(objects));
+      .perception_output.emplace(std::move(objects));
   scene.validate();
   return scene;
 }

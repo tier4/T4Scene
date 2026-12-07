@@ -469,26 +469,18 @@ Objects convert_tracked_objects(
   return convert_perception_output(msg, expansion, transform).objects;
 }
 
-void pack(T4Scene &scene, const std::vector<const PerceptionOutput *> &rows) {
+void pack_perception(T4Scene &scene, const PerceptionOutput &observation) {
   if (scene.scene_metadata.label_taxonomy &&
       scene.scene_metadata.label_taxonomy->version != default_label_taxonomy)
     throw std::invalid_argument(
         "the ROS tracked-object converter emits t4scene/perception-labels@1");
-  auto &outputs = scene.output.emplace(t4scene::SceneOutput::for_scene(scene))
-                      .perception_output.emplace();
-  outputs.reserve(rows.size());
-  for (const auto *row : rows) {
-    if (!row) {
-      outputs.emplace_back(std::nullopt);
-      continue;
-    }
-    auto &out = *outputs.emplace_back(*row);
-    detach_group(out.objects.boxes);
-    detach_group(out.objects.cylinders);
-    detach_group(out.objects.polygons);
-    detach(out.label_probabilities);
-    detach(out.existence_probabilities);
-  }
+  auto &out = scene.output.emplace(t4scene::SceneOutput::for_scene(scene))
+                  .perception_output.emplace(observation);
+  detach_group(out.objects.boxes);
+  detach_group(out.objects.cylinders);
+  detach_group(out.objects.polygons);
+  detach(out.label_probabilities);
+  detach(out.existence_probabilities);
 }
 void pack(
     T4Scene &scene,

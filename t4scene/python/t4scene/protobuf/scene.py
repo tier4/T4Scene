@@ -229,10 +229,6 @@ def from_proto(
     if message.HasField("output"):
         output = message.output
         times = columns["timestamps_ns"]
-        if output.HasField("perception_output") and len(output.perception_output.rows) != len(
-            times
-        ):
-            raise ValueError("perception_output requires one row per frame")
         if validate and (
             output.scene_id != metadata.scene_id
             or message.current_index >= len(times)
@@ -279,19 +275,10 @@ def from_proto(
         scene = scene.slice_time(start, stop, slice_model_data=slice_model_data)
         for name, values in read_sensors(message, start, stop).items():
             setattr(scene, name, values)
-    if message.HasField("output"):
-        same_anchor = current_index is None or current_index == message.current_index
-        scene.output = SceneOutput._decode(
-            message.output,
-            validate=False,
-            rows=(start, stop) if window else None,
-            keep_plan=same_anchor,
-        )
-        if not same_anchor:
-            if scene.output.perception_output is None:
-                scene.output = None
-            else:
-                scene.output.timestamp_ns = int(scene.timestamps_ns[scene.current_index])
+    if message.HasField("output") and (
+        current_index is None or current_index == message.current_index
+    ):
+        scene.output = SceneOutput.from_proto(message.output, validate=False)
     if validate:
         scene.validate()
     return scene
