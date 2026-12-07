@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .array_ops import Array, validate_snapshot, contains_tensor, to_numpy
+from .timestamps import as_int64
 from .objects import BoxObjects, CylinderObjects, Objects, PolygonObjects
 from typing import Generic, TypeVar
 
@@ -34,7 +35,7 @@ class Detections(Generic[Geometry]):
 
 @dataclass(slots=True)
 class PerceptionOutput:
-    timestamp_ns: int | None = None
+    timestamp_ns: int
     boxes: Detections[BoxObjects] | None = None
     cylinders: Detections[CylinderObjects] | None = None
     polygons: Detections[PolygonObjects] | None = None
@@ -49,6 +50,7 @@ class PerceptionOutput:
 
     @validate_snapshot
     def validate(self):
+        as_int64(self.timestamp_ns, "perception timestamp_ns")
         geometry = self.as_objects()
         geometry.validate()
         geometry.validate_labels()
@@ -64,13 +66,16 @@ class PerceptionOutput:
         if validate:
             value.validate()
         message = output_pb2.PerceptionOutput()
-        write_block(value, message)
+        message.timestamp_ns = as_int64(value.timestamp_ns, "perception timestamp_ns")
+        write_block(value, message, exclude=("timestamp_ns",))
         return message
 
     @classmethod
     def from_proto(cls, message, *, validate=True):
         from t4scene.protobuf.blocks import read_block
 
+        if not message.HasField("timestamp_ns"):
+            raise ValueError("perception timestamp_ns must be present")
         value = read_block(message, cls)
         if validate:
             value.validate()

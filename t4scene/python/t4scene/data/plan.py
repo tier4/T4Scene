@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .array_ops import Array, array_mask, validate_snapshot
+from .array_ops import Array, array_mask, validate_snapshot, contains_tensor, to_numpy
 from .ego import TurnIndicator
 from .timestamps import as_int64
 
@@ -26,20 +26,15 @@ def _known_finite(value, name: str) -> np.ndarray:
 class PlanningOutput:
     """Candidate ego trajectories in the vehicle axes at the plan reference time."""
 
+    timestamp_ns: int
     interval_ns: int
     poses: Array
     scores: Array | None = None
     turn_indicator: TurnIndicator | None = None
-    timestamp_ns: int | None = None
-
-    def reference_time(self, anchor_ns: int) -> int:
-        return as_int64(
-            anchor_ns if self.timestamp_ns is None else self.timestamp_ns, "plan timestamp_ns"
-        )
 
     @validate_snapshot
-    def validate(self, timestamp_ns: int) -> None:
-        timestamp_ns = self.reference_time(timestamp_ns)
+    def validate(self) -> None:
+        timestamp_ns = as_int64(self.timestamp_ns, "plan timestamp_ns")
         if self.turn_indicator is not None and (
             isinstance(self.turn_indicator, (bool, np.bool_))
             or not isinstance(self.turn_indicator, (int, np.integer))
@@ -59,8 +54,28 @@ class PlanningOutput:
             if scores.shape != poses.shape[:1]:
                 raise ValueError("plan scores must have one value per candidate")
 
-    def timestamps_ns(self, anchor_ns: int) -> np.ndarray:
+    def timestamps_ns(self) -> np.ndarray:
         """Recording-clock times of poses, starting one interval after the plan reference time."""
-        self.validate(anchor_ns)
+        self.validate()
         steps = np.arange(1, self.poses.shape[1] + 1, dtype=np.int64)
-        return np.int64(self.reference_time(anchor_ns)) + steps * np.int64(self.interval_ns)
+        return np.int64(self.timestamp_ns) + steps * np.int64(self.interval_ns)
+
+    def to_proto(self, *, validate=True):
+        from t4scene.protobuf import output_pb2
+        from t4scene.protobuf.plans import write_planning
+
+        value = to_numpy(self, detach=True, copy_arrays=False) if contains_tensor(self) else self
+        if validate:
+            value.validate()
+        message = output_pb2.PlanningOutput()
+        write_planning(value, message)
+        return message
+
+    @classmethod
+    def from_proto(cls, message, *, validate=True):
+        from t4scene.protobuf.plans import read_planning
+
+        value = read_planning(message)
+        if validate:
+            value.validate()
+        return value

@@ -170,31 +170,37 @@ each Scene. See [working with maps](maps.md#exchange-a-map-once).
 
 ## Return a plan for a Scene
 
-Use `SceneOutput.for_scene` to associate one result with the input. Use a
-`T4SceneOutputs` collection to exchange several decisions from one run on the same Scene.
+Collect planning decisions in `planning_outputs` with the Scene ID. Each plan
+sets the time origin for its trajectories.
 
 ```python
 from pathlib import Path
 
 import numpy as np
-from t4scene import PlanningOutput, SceneOutput, T4SceneOutputs
+from t4scene import PlanningOutput, T4SceneOutputs
 from t4scene.protobuf import output_pb2
 
 poses = np.zeros((2, 3, 3))
 poses[..., 0] = [2.5, 5.0, 7.5]
-plan = PlanningOutput(interval_ns=500_000_000, poses=poses, scores=np.array([0.8, 0.2]))
-output = SceneOutput.for_scene(scene, planning_output=plan)
-print(plan.timestamps_ns(output.timestamp_ns))
+plan = PlanningOutput(
+    timestamp_ns=int(scene.timestamps_ns[scene.current_index]),
+    interval_ns=500_000_000,
+    poses=poses,
+    scores=np.array([0.8, 0.2]),
+)
+print(plan.timestamps_ns())
 Path("outputs.pb").write_bytes(
-    T4SceneOutputs(scene.scene_metadata.scene_id, [output]).to_proto().SerializeToString()
+    T4SceneOutputs(scene.scene_metadata.scene_id, planning_outputs=[plan])
+    .to_proto()
+    .SerializeToString()
 )
 batch = T4SceneOutputs.from_proto(
     output_pb2.T4SceneOutputs.FromString(Path("outputs.pb").read_bytes())
 )
-assert batch.find(scene).timestamp_ns == output.timestamp_ns
+assert batch.planning_outputs[0].timestamp_ns == plan.timestamp_ns
 ```
 
-The batch stores the Scene ID once. Each snapshot has one grid timestamp.
+The batch stores the Scene ID once. Perception records can be added independently at their measurement times.
 Tensor encoding takes a detached CPU snapshot.
 See the [wire contract](../proto/README.md#ego-plans).
 

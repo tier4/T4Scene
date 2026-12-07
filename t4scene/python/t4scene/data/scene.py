@@ -58,8 +58,16 @@ class SceneMetadata:
             raise ValueError("scene_id must be a nonempty string")
         if self.label_taxonomy_version not in (None, DEFAULT_LABEL_TAXONOMY):
             raise ValueError("unsupported public label taxonomy version")
-        if self.object_annotation_source not in (None, "human", "online", "auto_label"):
-            raise ValueError("object_annotation_source must be human, online, or auto_label")
+        if self.object_annotation_source not in (
+            None,
+            "human",
+            "online",
+            "auto_label",
+            "simulator",
+        ):
+            raise ValueError(
+                "object_annotation_source must be human, online, auto_label, or simulator"
+            )
 
     def __post_init__(self):
         self.validate()

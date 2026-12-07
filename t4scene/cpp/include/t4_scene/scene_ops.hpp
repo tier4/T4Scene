@@ -585,41 +585,19 @@ inline void PerceptionOutput::validate() const {
   scores(cylinders);
   scores(polygons);
 }
-inline SceneOutput SceneOutput::for_scene(const T4Scene &scene) {
-  return {scene.timestamps_ns.at(scene.current_index)};
-}
-inline const SceneOutput *T4SceneOutputs::find(const T4Scene &scene) const {
-  return find(scene, scene.current_index);
-}
-inline const SceneOutput *T4SceneOutputs::find(const T4Scene &scene,
-                                               size_t index) const {
-  if (scene_id != scene.scene_metadata.scene_id || index >= scene.size())
-    return nullptr;
-  const auto matches = [&](const SceneOutput &row) {
-    return row.timestamp_ns == scene.timestamps_ns.at(index);
-  };
-  if (index < outputs.size() && matches(outputs[index]))
-    return &outputs[index];
-  for (const auto &output : outputs)
-    if (matches(output))
-      return &output;
-  return nullptr;
-}
 inline void T4SceneOutputs::validate() const {
   scene_detail::require(!scene_id.empty(),
                         "output scene_id must be a nonempty string");
-  std::set<int64_t> keys;
-  for (const auto &output : outputs) {
-    output.validate();
-    scene_detail::require(keys.emplace(output.timestamp_ns).second,
-                          "one output per Scene anchor is allowed");
-  }
-}
-inline void SceneOutput::validate() const {
-  if (planning_output)
-    planning_output->validate(timestamp_ns);
-  if (perception_output)
-    perception_output->validate();
+  const auto check = [](const auto &records) {
+    std::set<int64_t> stamps;
+    for (const auto &record : records) {
+      scene_detail::require(stamps.insert(record.timestamp_ns).second,
+                            "duplicate module output timestamp_ns");
+      record.validate();
+    }
+  };
+  check(perception_outputs);
+  check(planning_outputs);
 }
 inline void T4Scene::validate() const {
   using namespace scene_detail;
@@ -647,7 +625,7 @@ inline void T4Scene::validate() const {
   require(scene_metadata.object_annotation_source >=
                   ObjectAnnotationSource::Unspecified &&
               scene_metadata.object_annotation_source <=
-                  ObjectAnnotationSource::AutoLabel,
+                  ObjectAnnotationSource::Simulator,
           "unknown object annotation source");
   require(!scene_metadata.scene_id.empty(),
           "scene_id must be a nonempty string");

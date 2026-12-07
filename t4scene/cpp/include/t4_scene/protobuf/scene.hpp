@@ -590,8 +590,7 @@ template <class W> inline auto read_detections(const W &in) {
 }
 inline void write(const ::t4scene::PerceptionOutput &in,
                   wire::PerceptionOutput &out) {
-  if (in.timestamp_ns)
-    out.set_timestamp_ns(*in.timestamp_ns);
+  out.set_timestamp_ns(in.timestamp_ns);
   if (in.boxes)
     write_detections(*in.boxes, *out.mutable_boxes());
   if (in.cylinders)
@@ -601,8 +600,8 @@ inline void write(const ::t4scene::PerceptionOutput &in,
 }
 inline ::t4scene::PerceptionOutput read(const wire::PerceptionOutput &in) {
   ::t4scene::PerceptionOutput out;
-  if (in.has_timestamp_ns())
-    out.timestamp_ns = in.timestamp_ns();
+  require(in.has_timestamp_ns(), "output timestamp_ns must be present");
+  out.timestamp_ns = in.timestamp_ns();
   if (in.has_boxes())
     out.boxes = read_detections(in.boxes());
   if (in.has_cylinders())
@@ -901,8 +900,7 @@ inline ::t4scene::Lidar read(const wire::Lidar &in) {
 inline void write(const ::t4scene::PlanningOutput &in,
                   wire::PlanningOutput &out) {
   out.set_interval_ns(in.interval_ns);
-  if (in.timestamp_ns)
-    out.set_timestamp_ns(*in.timestamp_ns);
+  out.set_timestamp_ns(in.timestamp_ns);
   write(in.poses, *out.mutable_poses());
   if (in.scores)
     write(*in.scores, *out.mutable_scores());
@@ -913,8 +911,8 @@ inline ::t4scene::PlanningOutput read(const wire::PlanningOutput &in) {
   require(in.has_poses(), "plan poses must be present");
   ::t4scene::PlanningOutput out;
   out.interval_ns = in.interval_ns();
-  if (in.has_timestamp_ns())
-    out.timestamp_ns = in.timestamp_ns();
+  require(in.has_timestamp_ns(), "output timestamp_ns must be present");
+  out.timestamp_ns = in.timestamp_ns();
   out.poses = read_array<double>(in.poses());
   if (in.has_scores())
     out.scores = read_array<double>(in.scores());
@@ -922,34 +920,21 @@ inline ::t4scene::PlanningOutput read(const wire::PlanningOutput &in) {
     out.turn_indicator = in.turn_indicator();
   return out;
 }
-inline void write(const ::t4scene::SceneOutput &in, wire::SceneOutput &out) {
-  out.Clear();
-  out.set_timestamp_ns(in.timestamp_ns);
-  if (in.perception_output)
-    write(*in.perception_output, *out.mutable_perception_output());
-  if (in.planning_output)
-    write(*in.planning_output, *out.mutable_planning_output());
-}
-inline ::t4scene::SceneOutput read(const wire::SceneOutput &in) {
-  require(in.has_timestamp_ns(), "output timestamp_ns must be present");
-  ::t4scene::SceneOutput out{in.timestamp_ns()};
-  if (in.has_perception_output())
-    out.perception_output = read(in.perception_output());
-  if (in.has_planning_output())
-    out.planning_output = read(in.planning_output());
-  return out;
-}
 inline void write(const ::t4scene::T4SceneOutputs &in,
                   wire::T4SceneOutputs &out) {
   out.set_scene_id(in.scene_id);
-  for (const auto &row : in.outputs)
-    write(row, *out.add_outputs());
+  for (const auto &row : in.perception_outputs)
+    write(row, *out.add_perception_outputs());
+  for (const auto &row : in.planning_outputs)
+    write(row, *out.add_planning_outputs());
 }
 inline ::t4scene::T4SceneOutputs read(const wire::T4SceneOutputs &in) {
   ::t4scene::T4SceneOutputs out;
   out.scene_id = in.scene_id();
-  for (const auto &row : in.outputs())
-    out.outputs.push_back(read(row));
+  for (const auto &row : in.perception_outputs())
+    out.perception_outputs.push_back(read(row));
+  for (const auto &row : in.planning_outputs())
+    out.planning_outputs.push_back(read(row));
   return out;
 }
 inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
@@ -1081,13 +1066,14 @@ from_proto(const wire::PerceptionOutput &message) {
   value.validate();
   return value;
 }
-inline wire::SceneOutput to_proto(const ::t4scene::SceneOutput &output) {
+inline wire::PlanningOutput to_proto(const ::t4scene::PlanningOutput &output) {
   output.validate();
-  wire::SceneOutput message;
+  wire::PlanningOutput message;
   record_io::write(output, message);
   return message;
 }
-inline ::t4scene::SceneOutput from_proto(const wire::SceneOutput &message) {
+inline ::t4scene::PlanningOutput
+from_proto(const wire::PlanningOutput &message) {
   auto output = record_io::read(message);
   output.validate();
   return output;

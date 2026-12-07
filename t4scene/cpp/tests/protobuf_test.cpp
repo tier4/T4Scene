@@ -156,29 +156,24 @@ void check_reanchor_roundtrip() {
 
 void check_plan_roundtrip() {
   t4scene::T4SceneOutputs batch{"drive/0001"};
-  batch.outputs.push_back(
-      {1100, std::nullopt,
-       t4scene::PlanningOutput{100,
-                               t4scene::Array<double>::from_values(
-                                   {1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3}),
-                               t4scene::Array<double>::from_values({0.9}, {1}),
-                               3}});
-  batch.outputs.push_back(
-      {5000, std::nullopt,
-       t4scene::PlanningOutput{
-           250, t4scene::Array<double>::from_values({1, 0, 0}, {1, 1, 3})}});
+  batch.planning_outputs.push_back(
+      {1100, 100,
+       t4scene::Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3}),
+       t4scene::Array<double>::from_values({0.9}, {1}), 3});
+  batch.planning_outputs.push_back(
+      {5000, 250, t4scene::Array<double>::from_values({1, 0, 0}, {1, 1, 3})});
   auto message = parse<wire::T4SceneOutputs>(serialize(to_proto(batch)));
   const auto restored = from_proto(message);
   message.Clear();
-  require(restored.outputs.size() == 2, "output count survives exchange");
-  const auto &first = restored.outputs[0];
-  const auto &plan = *first.planning_output;
-  require(restored.scene_id == "drive/0001" && first.timestamp_ns == 1100 &&
+  require(restored.planning_outputs.size() == 2,
+          "output count survives exchange");
+  const auto &plan = restored.planning_outputs[0];
+  require(restored.scene_id == "drive/0001" && plan.timestamp_ns == 1100 &&
               plan.interval_ns == 100 && plan.poses.at(4) == 0.5 &&
               plan.scores && plan.scores->at(0) == 0.9 &&
               plan.turn_indicator == 3,
           "plan fields round-trip");
-  const auto &second = *restored.outputs[1].planning_output;
+  const auto &second = restored.planning_outputs[1];
   require(!second.scores && !second.turn_indicator,
           "optional plan fields stay absent");
 
@@ -190,20 +185,19 @@ void check_plan_roundtrip() {
     }
     return false;
   };
-  const auto valid = to_proto(batch.outputs[0]);
+  const auto valid = to_proto(batch.planning_outputs[0]);
   auto missing = valid;
-  missing.mutable_planning_output()->clear_poses();
+  missing.clear_poses();
   auto narrow = valid;
-  *narrow.mutable_planning_output()->mutable_poses() =
-      to_array<float>({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3});
+  *narrow.mutable_poses() = to_array<float>({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3});
   auto unset = valid;
-  unset.mutable_planning_output()->set_interval_ns(0);
+  unset.set_interval_ns(0);
   auto indicator = valid;
-  indicator.mutable_planning_output()->set_turn_indicator(5);
+  indicator.set_turn_indicator(5);
   wire::T4SceneOutputs twice;
   twice.set_scene_id("drive/0001");
-  *twice.add_outputs() = valid;
-  *twice.add_outputs() = valid;
+  *twice.add_planning_outputs() = valid;
+  *twice.add_planning_outputs() = valid;
   require(rejected(missing) && rejected(narrow) && rejected(unset) &&
               rejected(indicator) && rejected(twice),
           "invalid plan wires are rejected");

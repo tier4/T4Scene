@@ -52,13 +52,10 @@ void exchange_outputs(const std::string &input, const char *output) {
   if (input == "--make") {
     T4Scene scene = native_scene();
     batch.scene_id = scene.scene_metadata.scene_id;
-    auto output = SceneOutput::for_scene(scene);
-    output.planning_output = PlanningOutput{
-        100, Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3})};
-    batch.outputs.push_back(output);
-    const auto *found = batch.find(scene);
-    if (!found ||
-        found->planning_output->timestamps_ns(found->timestamp_ns).at(1) != 400)
+    auto &plan = batch.planning_outputs.emplace_back(PlanningOutput{
+        scene.timestamps_ns.at(scene.current_index), 100,
+        Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3})});
+    if (plan.timestamps_ns().at(1) != 400)
       throw std::runtime_error("plan pose times do not follow its anchor");
   } else {
     auto message = codec::parse<wire::T4SceneOutputs>(read_file(input.c_str()));
@@ -104,12 +101,6 @@ int main(int argc, char **argv) {
       auto tags = codec::tags_from_legacy_scene(
           codec::parse<wire::T4Scene>(read_file(argv[2])));
       write_file(argv[3], codec::serialize(codec::to_proto(tags)));
-      return 0;
-    }
-    if (argc == 4 && std::string(argv[1]) == "--output") {
-      auto output = codec::from_proto(
-          codec::parse<wire::SceneOutput>(read_file(argv[2])));
-      write_file(argv[3], codec::serialize(codec::to_proto(output)));
       return 0;
     }
     if (argc == 4 && std::string(argv[1]) == "--outputs") {

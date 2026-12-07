@@ -10,13 +10,13 @@ compatibility.
 - `ObjectSequence` represents packed object batches over time.
   `T4Scene.object_annotations` uses it for reference objects, their offsets,
   availability and observation times. When known, their origin is recorded once
-  in `SceneMetadata.object_annotation_source`. The v0.1.0 binary layout and Scene
+  in `SceneMetadata.object_annotation_source`. Use `SIMULATOR` for ground
+  truth exported from simulated world state. The v0.1.0 binary layout and Scene
   field number 6 are preserved. Update Scene field access and JSON keys to the
   new name.
-- `T4SceneOutputs` stores one run for one Scene. Each snapshot selects a grid
-  timestamp and can carry perception, planning, or both. Each detection group
-  stores its own probability columns. Module timestamps retain their measurement
-  time or trajectory origin.
+- `T4SceneOutputs` stores one run for one Scene. Its independent sequences
+  `perception_outputs` and `planning_outputs` use measurement time and
+  trajectory origin respectively. Each detection group stores its own probability columns.
 - `SceneMetadata.label_taxonomy_version` references the public object vocabulary.
   Omitting it selects the released v1 IDs. Both SDKs derive these from the same YAML.
 - Breaking change (`breaking-change`): tags now travel in `T4SceneTags`,
@@ -26,8 +26,8 @@ compatibility.
   before writing the new Scene and tags separately.
 - ROS builders write per-frame tracked-object annotations by default. Each
   `build_*_with_outputs` entry point also returns a separate result batch.
-  Both APIs accept `include_object_annotations`. A window returns its current
-  snapshot and a range returns one per grid timestamp.
+  Both APIs accept `include_object_annotations`. A window exports the measurement selected at its
+  current row. A range exports each distinct selected measurement once.
 - The generated protobuf definitions are split across `common.proto`,
   `objects.proto`, `tags.proto`, `output.proto`, and `t4_scene.proto`.
   Compile the full set when generating your own bindings. In Python import

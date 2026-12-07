@@ -27,7 +27,13 @@ using Pose2D = std::array<double, 3>; // x and y in metres, yaw in radians.
 using Transform3D = std::array<double, 16>;
 enum class MapScope { Unspecified, Full, Local };
 // Origin of the reference objects stored in T4Scene.object_annotations.
-enum class ObjectAnnotationSource { Unspecified, Human, Online, AutoLabel };
+enum class ObjectAnnotationSource {
+  Unspecified,
+  Human,
+  Online,
+  AutoLabel,
+  Simulator
+};
 using ModelDataValue = std::variant<NumericArray, std::string>;
 using ModelData = std::unordered_map<std::string, ModelDataValue>;
 using SliceModelData = std::function<std::optional<ModelData>(
@@ -202,7 +208,7 @@ template <class G> struct Detections {
   std::optional<Array<double>> label_probabilities{}, existence_probabilities{};
 };
 struct PerceptionOutput {
-  std::optional<int64_t> timestamp_ns{};
+  int64_t timestamp_ns{};
   std::optional<Detections<BoxObjects>> boxes{};
   std::optional<Detections<CylinderObjects>> cylinders{};
   std::optional<Detections<PolygonObjects>> polygons{};
@@ -220,18 +226,10 @@ struct PerceptionOutput {
   void validate() const;
 };
 
-struct SceneOutput {
-  int64_t timestamp_ns{};
-  std::optional<PerceptionOutput> perception_output{};
-  std::optional<PlanningOutput> planning_output{};
-  static SceneOutput for_scene(const T4Scene &);
-  void validate() const;
-};
 struct T4SceneOutputs {
   std::string scene_id{};
-  std::vector<SceneOutput> outputs{};
-  const SceneOutput *find(const T4Scene &) const;
-  const SceneOutput *find(const T4Scene &, size_t index) const;
+  std::vector<PerceptionOutput> perception_outputs{};
+  std::vector<PlanningOutput> planning_outputs{};
   void validate() const;
 };
 

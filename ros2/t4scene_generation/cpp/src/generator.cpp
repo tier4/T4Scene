@@ -554,11 +554,6 @@ struct SceneBuilder::Impl {
           select_rows(scene, annotations, it->second, config, anchor, cutoffs);
       pack_tracks(scene, tracks, include_object_annotations, config.window,
                   outputs ? &batch : nullptr);
-    } else if (outputs) {
-      const size_t first = config.window ? scene.current_index : 0;
-      const size_t stop = config.window ? first + 1 : scene.size();
-      for (size_t i = first; i < stop; ++i)
-        batch.outputs.push_back({scene.timestamps_ns.at(i)});
     }
     if (auto it = config.additional.find("traffic_lights");
         it != config.additional.end())
@@ -675,7 +670,7 @@ bool SceneBuilder::ingest(
     if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
       throw std::invalid_argument("unexpected annotations frame");
     auto objects = read_perception(msg, impl_->box_expansion);
-    const auto stamp = objects.timestamp_ns.value();
+    const auto stamp = objects.timestamp_ns;
     return std::pair{
         stamp, std::make_shared<const PerceptionOutput>(std::move(objects))};
   });
@@ -687,7 +682,7 @@ T4Scene SceneBuilder::convert_impl(
   if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
     throw std::invalid_argument("unexpected annotations frame");
   auto objects = read_perception(msg, impl_->box_expansion);
-  auto scene = observation(objects.timestamp_ns.value());
+  auto scene = observation(objects.timestamp_ns);
   scene.scene_metadata = std::move(meta);
   T4SceneOutputs batch{scene.scene_metadata.scene_id};
   pack_tracks(scene, {&objects}, include_object_annotations, true,

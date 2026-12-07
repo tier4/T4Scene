@@ -149,10 +149,14 @@ If you only need to convert an observation while keeping your own history,
 measurement time and leaves the buffer untouched.
 
 The Scene-only builders and their `_with_outputs` counterparts both write
-per-frame tracked-object annotations with source `ONLINE` by default. Set
+per-frame tracked-object annotations with source `ONLINE` by default. For a
+simulator ground-truth object stream, pass `SceneMetadata(scene_id, object_annotation_source="simulator")`. Set
 `include_object_annotations` to false to omit them. The paired builder returns
-the same Scene and a separate `T4SceneOutputs` for the current window frame or
-every range timestamp. Both results come from the same observation selection.
+the same Scene and a separate `T4SceneOutputs`. A window exports the observation
+selected at its current frame. A range collects distinct observations selected
+across its grid, each at the original measurement time. A held measurement
+appears once. Missing input produces no entry, while an observed empty object
+list produces a timestamped entry with no detections.
 
 ```python
 scene = builder.build_range("drive-01")

@@ -94,7 +94,10 @@ extents, which can differ.
 `T4Scene.object_annotations` uses it for reference annotations. Its `values` store
 grouped geometry and integer labels. It stores the group offsets, frame availability
 and observation times. `SceneMetadata.object_annotation_source` describes the
-origin of the reference objects when known (human, online or offline auto-labeling). A missing object sequence
+origin of the reference objects when known. Use `SIMULATOR` for ground truth
+exported from simulator world state, `ONLINE` for runtime perception used as
+reference objects (including during simulation), `HUMAN` for manual labels,
+and `AUTO_LABEL` for offline auto-labeling. A missing object sequence
 means the Scene has no object annotations. In a present sequence,
 `available[i] = false` means frame i has no object annotation. A known frame
 can contain zero objects.
@@ -256,16 +259,17 @@ ownership while providing equivalent lookup.
 ## Ego plans
 
 A separate `T4SceneOutputs` stores one run against one immutable Scene ID.
-Each snapshot has a unique grid timestamp and can carry perception, planning,
-or both. The batch stores the Scene ID once. A consumer uses the linked Scene
+The two repeated fields, `perception_outputs` and `planning_outputs`, can have
+different lengths and cadences. Each record carries its own `timestamp_ns` on
+the recording clock. A timestamp is unique within its module and can occur in
+both modules. Records may fall between Scene grid timestamps. A consumer uses the linked Scene
 for axes and the label vocabulary. Persisting changed inputs under a new Scene
 ID keeps previously exported results associated with their original input.
 
 `poses` is float64 `[K,N,3]`: `K` candidates of `N` poses, each `x`, `y` in
 metres and `yaw` in radians. The axes are the vehicle axes at the
 trajectory origin, with x forward and y left. The origin is
-`planning_output.timestamp_ns` when present and `SceneOutput.timestamp_ns`
-otherwise. Reanchoring the Scene preserves those axes. Pose `n` (from zero) of
+the required `PlanningOutput.timestamp_ns`. Reanchoring the Scene preserves those axes. Pose `n` (from zero) of
 every candidate is at `origin + (n + 1) * interval_ns`. The first pose is one
 interval after the origin. `interval_ns` is positive and need not
 equal the Scene's step. Candidate 0 is the plan the planner selects. Optional

@@ -562,13 +562,11 @@ void pack_tracks(T4Scene &scene,
   if (outputs) {
     const size_t first = current_only ? scene.current_index : 0;
     const size_t stop = current_only ? first + 1 : rows.size();
-    auto &batch = outputs->outputs;
-    batch.reserve(stop - first);
+    std::set<int64_t> emitted;
     for (size_t i = first; i < stop; ++i) {
-      batch.push_back({scene.timestamps_ns.at(i)});
-      if (!rows[i])
+      if (!rows[i] || !emitted.insert(rows[i]->timestamp_ns).second)
         continue;
-      auto &out = batch.back().perception_output.emplace(*rows[i]);
+      auto &out = outputs->perception_outputs.emplace_back(*rows[i]);
       detach_group(out.boxes);
       detach_group(out.cylinders);
       detach_group(out.polygons);
@@ -578,17 +576,17 @@ void pack_tracks(T4Scene &scene,
     return;
   auto &batch = scene.object_annotations.emplace();
   batch.available = availability(rows);
-  batch.timestamps_ns = timestamps(
-      rows, [](const auto &row) { return row.timestamp_ns.value(); });
+  batch.timestamps_ns =
+      timestamps(rows, [](const auto &row) { return row.timestamp_ns; });
   pack_groups(rows, batch.values.boxes, &PerceptionOutput::boxes,
               batch.box_offsets);
   pack_groups(rows, batch.values.cylinders, &PerceptionOutput::cylinders,
               batch.cylinder_offsets);
   pack_groups(rows, batch.values.polygons, &PerceptionOutput::polygons,
               batch.polygon_offsets);
-  if (observed)
-    scene.scene_metadata.object_annotation_source =
-        ObjectAnnotationSource::Online;
+  auto &source = scene.scene_metadata.object_annotation_source;
+  if (observed && source == ObjectAnnotationSource::Unspecified)
+    source = ObjectAnnotationSource::Online;
 }
 void pack(
     T4Scene &scene,

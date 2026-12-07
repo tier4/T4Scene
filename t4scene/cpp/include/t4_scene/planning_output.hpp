@@ -19,22 +19,21 @@ inline void known_finite(const Array<double> &values, const char *message) {
 } // namespace plan_detail
 
 struct PlanningOutput {
+  int64_t timestamp_ns{};
   int64_t interval_ns{};
   Array<double> poses{};
   std::optional<Array<double>> scores{};
   std::optional<int64_t> turn_indicator{};
-  std::optional<int64_t> timestamp_ns{};
-  Array<int64_t> timestamps_ns(int64_t anchor_ns) const {
-    validate(anchor_ns);
+  Array<int64_t> timestamps_ns() const {
+    validate();
     Array<int64_t> times({poses.shape()[1]});
     // Unsigned arithmetic: the offset can exceed int64 while the sum fits.
     for (std::size_t n = 0; n < times.size(); ++n)
-      times.mutable_data()[n] =
-          int64_t(uint64_t(timestamp_ns.value_or(anchor_ns)) +
-                  uint64_t(n + 1) * uint64_t(interval_ns));
+      times.mutable_data()[n] = int64_t(
+          uint64_t(timestamp_ns) + uint64_t(n + 1) * uint64_t(interval_ns));
     return times;
   }
-  void validate(int64_t anchor_ns) const {
+  void validate() const {
     using namespace plan_detail;
     require(interval_ns > 0, "plan interval_ns must be positive");
     const auto &shape = poses.shape();
@@ -43,8 +42,7 @@ struct PlanningOutput {
     known_finite(poses, "plan poses must be known and finite");
     const auto limit = std::numeric_limits<int64_t>::max();
     // limit - timestamp_ns, which can exceed int64 for a negative anchor.
-    const uint64_t headroom =
-        uint64_t(limit) - uint64_t(timestamp_ns.value_or(anchor_ns));
+    const uint64_t headroom = uint64_t(limit) - uint64_t(timestamp_ns);
     require(shape[1] <= headroom / uint64_t(interval_ns),
             "plan pose times must fit in int64");
     if (scores) {

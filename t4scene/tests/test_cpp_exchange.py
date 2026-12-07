@@ -14,7 +14,7 @@ from t4scene.data.camera import Camera, Cameras
 from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
 from t4scene.data.objects import CylinderObjects, Objects
-from t4scene import SceneOutput, T4SceneOutputs, PlanningOutput
+from t4scene import T4SceneOutputs, PlanningOutput
 from t4scene.data.perception import PerceptionOutput
 from t4scene.data.tag_set import Tag, TagGroup, TagInterval, T4SceneTags, TagTaxonomy
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
@@ -71,7 +71,7 @@ def rich_scene(packed_scene):
         np.repeat(covariance[None], 5, axis=0), mask=False
     )
     scene.ego.position_covariances_3d.mask[2] = True
-    scene.scene_metadata.object_annotation_source = "human"
+    scene.scene_metadata.object_annotation_source = "simulator"
     scene.scene_metadata.label_taxonomy_version = DEFAULT_LABEL_TAXONOMY
     scene.scene_metadata.vehicle_id = "vehicle-7"
     scene.map = MapReference(
@@ -447,15 +447,16 @@ def _plans(scene):
     poses[1, :, 1:] = [[0.1, 0.01], [0.2, 0.02], [0.3, 0.03]]
     return T4SceneOutputs(
         scene.scene_metadata.scene_id,
-        [
-            SceneOutput.for_scene(
-                scene, planning_output=PlanningOutput(100_000_000, poses, np.array([0.75, 0.25]), 3)
+        perception_outputs=[PerceptionOutput(10)],
+        planning_outputs=[
+            PlanningOutput(
+                scene.timestamps_ns[scene.current_index],
+                100_000_000,
+                poses,
+                np.array([0.75, 0.25]),
+                3,
             ),
-            SceneOutput(
-                -5,
-                planning_output=PlanningOutput(1, poses[:1, :1]),
-            ),
-            SceneOutput(10, perception_output=PerceptionOutput()),
+            PlanningOutput(-5, 1, poses[:1, :1]),
         ],
     )
 
@@ -467,7 +468,7 @@ def test_plans_roundtrip_through_cpp(cpp_exchange, rich_scene, tmp_path):
     subprocess.run([cpp_exchange, "--outputs", str(source), str(output)], check=True)
     actual = output_pb2.T4SceneOutputs.FromString(output.read_bytes())
     assert actual == wire
-    assert T4SceneOutputs.from_proto(actual).find(rich_scene).planning_output.scores.tolist() == [
+    assert T4SceneOutputs.from_proto(actual).planning_outputs[0].scores.tolist() == [
         0.75,
         0.25,
     ]
@@ -479,12 +480,12 @@ def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_pa
     subprocess.run([cpp_exchange, "--outputs", "--make", str(plans_file)], check=True)
     scene = T4Scene.from_proto(pb.T4Scene.FromString(scene_file.read_bytes()))
     plans = T4SceneOutputs.from_proto(output_pb2.T4SceneOutputs.FromString(plans_file.read_bytes()))
-    plan = plans.find(scene)
-    assert plan is not None
-    assert (plan.timestamp_ns, plan.planning_output.interval_ns) == (200, 100)
-    assert plan.planning_output.timestamps_ns(plan.timestamp_ns).tolist() == [300, 400]
-    np.testing.assert_array_equal(plan.planning_output.poses, [[[1, 0, 0], [2, 0.5, 0.1]]])
-    assert plan.planning_output.scores is None
+    assert plans.scene_id == scene.scene_metadata.scene_id
+    plan = plans.planning_outputs[0]
+    assert (plan.timestamp_ns, plan.interval_ns) == (200, 100)
+    assert plan.timestamps_ns().tolist() == [300, 400]
+    np.testing.assert_array_equal(plan.poses, [[[1, 0, 0], [2, 0.5, 0.1]]])
+    assert plan.scores is None
 
 
 @pytest.mark.parametrize(
@@ -497,10 +498,10 @@ def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_pa
 def test_plan_times_cross_both_codecs_without_overflow(
     cpp_exchange, tmp_path, anchor, interval, times
 ):
-    plan = SceneOutput(anchor, planning_output=PlanningOutput(interval, np.zeros((1, 2, 3))))
-    assert plan.planning_output.timestamps_ns(plan.timestamp_ns).tolist() == times
-    wire = T4SceneOutputs("drive/0001", [plan]).to_proto()
-    assert wire.outputs[0].HasField("timestamp_ns")
+    plan = PlanningOutput(anchor, interval, np.zeros((1, 2, 3)))
+    assert plan.timestamps_ns().tolist() == times
+    wire = T4SceneOutputs("drive/0001", planning_outputs=[plan]).to_proto()
+    assert wire.planning_outputs[0].HasField("timestamp_ns")
     source, output = tmp_path / "plans.pb", tmp_path / "output.pb"
     source.write_bytes(wire.SerializeToString())
     subprocess.run([cpp_exchange, "--outputs", str(source), str(output)], check=True)
@@ -514,6 +515,8 @@ def test_plan_times_cross_both_codecs_without_overflow(
         "scene_id",
         "poses_missing",
         "timestamp_missing",
+        "perception_timestamp_missing",
+        "duplicate_perception",
         "shape",
         "dtype",
         "nan",
@@ -522,31 +525,35 @@ def test_plan_times_cross_both_codecs_without_overflow(
         "twice",
     ],
 )
-def test_both_decoders_reject_invalid_plans(cpp_exchange, rich_scene, tmp_path, case):
+def test_both_decoders_reject_invalid_module_outputs(cpp_exchange, rich_scene, tmp_path, case):
     wire = _plans(rich_scene).to_proto()
-    plan = wire.outputs[0]
+    plan = wire.planning_outputs[0]
     if case == "interval":
-        plan.planning_output.interval_ns = 0
+        plan.interval_ns = 0
     elif case == "scene_id":
         wire.scene_id = ""
     elif case == "poses_missing":
-        plan.planning_output.ClearField("poses")
+        plan.ClearField("poses")
+    elif case == "perception_timestamp_missing":
+        wire.perception_outputs[0].ClearField("timestamp_ns")
+    elif case == "duplicate_perception":
+        wire.perception_outputs.add().CopyFrom(wire.perception_outputs[0])
     elif case == "timestamp_missing":
         plan.ClearField("timestamp_ns")
     elif case == "shape":
-        plan.planning_output.poses.shape[:] = [2, 9]
+        plan.poses.shape[:] = [2, 9]
     elif case == "dtype":
-        plan.planning_output.poses.dtype = common_pb2.NumericArray.FLOAT32
-        plan.planning_output.poses.data = np.zeros((2, 3, 3), dtype="<f4").tobytes()
+        plan.poses.dtype = common_pb2.NumericArray.FLOAT32
+        plan.poses.data = np.zeros((2, 3, 3), dtype="<f4").tobytes()
     elif case == "nan":
-        plan.planning_output.poses.data = np.full((2, 3, 3), np.nan).tobytes()
+        plan.poses.data = np.full((2, 3, 3), np.nan).tobytes()
     elif case == "indicator":
-        plan.planning_output.turn_indicator = 5
+        plan.turn_indicator = 5
     elif case == "scores":
-        plan.planning_output.scores.shape[:] = [1]
-        plan.planning_output.scores.data = np.zeros(1).tobytes()
+        plan.scores.shape[:] = [1]
+        plan.scores.data = np.zeros(1).tobytes()
     else:
-        wire.outputs[1].CopyFrom(plan)
+        wire.planning_outputs[1].CopyFrom(plan)
     with pytest.raises(ValueError):
         T4SceneOutputs.from_proto(wire)
     source = tmp_path / "invalid.pb"
@@ -644,12 +651,11 @@ def test_independent_output_batch_roundtrips_each_module_combination(
         return Detections(geometry, np.ma.array(np.full(n, 0.75), mask=np.arange(n) == 1))
 
     detection = PerceptionOutput(7, boxes=group(objects.boxes), polygons=group(objects.polygons))
-    row = SceneOutput.for_scene(
-        rich_scene,
-        perception_output=detection if perception else None,
-        planning_output=PlanningOutput(20, np.zeros((1, 2, 3))) if planning else None,
+    batch = T4SceneOutputs(
+        rich_scene.scene_metadata.scene_id,
+        perception_outputs=[PerceptionOutput(0), detection] if perception else [],
+        planning_outputs=[PlanningOutput(7, 20, np.zeros((1, 2, 3)))] if planning else [],
     )
-    batch = T4SceneOutputs(rich_scene.scene_metadata.scene_id, [row])
     source, target = tmp_path / "outputs.pb", tmp_path / "restored.pb"
     source.write_bytes(batch.to_proto().SerializeToString())
     subprocess.run([cpp_exchange, "--outputs", source, target], check=True)

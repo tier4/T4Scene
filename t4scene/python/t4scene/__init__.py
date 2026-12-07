@@ -6,13 +6,12 @@ from .data.scene import SceneMetadata, T4Scene
 
 from .data.objects import ObjectSequence
 from .data.tag_set import T4SceneTags
-from .data.output import SceneOutput, T4SceneOutputs
+from .data.output import T4SceneOutputs
 from .data.plan import PlanningOutput
 
 __all__ = [
     "ObjectSequence",
     "Array",
-    "SceneOutput",
     "T4SceneTags",
     "T4SceneOutputs",
     "PlanningOutput",

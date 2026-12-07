@@ -4,22 +4,17 @@ package t4scene.protobuf;
 import "common.proto";
 import "objects.proto";
 
-// One run against one immutable Scene. Each grid timestamp may occur once.
+// Independent module timelines for one run against one immutable Scene.
+// Timestamps are unique within each module and need not fall on the Scene grid.
 message T4SceneOutputs {
   string scene_id = 1;
-  repeated SceneOutput outputs = 2;
-}
-
-// Results associated with one instant on the input Scene grid.
-message SceneOutput {
-  optional int64 timestamp_ns = 1; // Required; zero is valid.
-  PerceptionOutput perception_output = 2;
-  PlanningOutput planning_output = 3;
+  repeated PerceptionOutput perception_outputs = 2;
+  repeated PlanningOutput planning_outputs = 3;
 }
 
 // One observed batch, including an empty observation. Geometry uses the owning Scene axes.
 message PerceptionOutput {
-  optional int64 timestamp_ns = 1; // Original measurement time.
+  optional int64 timestamp_ns = 1; // Required measurement time on the recording clock. Zero is valid.
   BoxDetections boxes = 2;
   CylinderDetections cylinders = 3;
   PolygonDetections polygons = 4;
@@ -61,7 +56,6 @@ message PlanningOutput {
   // EgoSequence.turn_indicators: unknown=0, disabled=1, left=2, right=3, hazard=4.
   // Absent means the planner made no decision, which differs from disabled.
   optional int64 turn_indicator = 4;
-  // Trajectory time origin on the recording clock. When omitted, poses are relative
-  // to the enclosing SceneOutput.timestamp_ns. Zero is a valid explicit origin.
+  // Required trajectory origin on the recording clock. Zero is valid.
   optional int64 timestamp_ns = 5;
 }

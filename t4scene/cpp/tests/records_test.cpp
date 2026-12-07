@@ -430,36 +430,25 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
   scene.timestamps_ns = Array<int64_t>::from_values({1000, 1100, 1200}, {3});
   scene.current_index = 1;
   // Two candidates of two poses: x, y, yaw in the anchor's vehicle axes.
-  auto plan = SceneOutput::for_scene(scene);
-  plan.planning_output =
-      PlanningOutput{100,
+  auto plan =
+      PlanningOutput{scene.timestamps_ns.at(scene.current_index), 100,
                      Array<double>::from_values(
                          {1, 0, 0, 2, 0, 0, 1, 0.5, 0.1, 2, 1, 0.2}, {2, 2, 3}),
                      Array<double>::from_values({0.9, 0.1}, {2})};
   plan.validate();
   check(plan.timestamp_ns == 1100, "plan is keyed to the Scene anchor");
-  const auto times = plan.planning_output->timestamps_ns(plan.timestamp_ns);
+  const auto times = plan.timestamps_ns();
   check(times.shape() == std::vector<uint64_t>{2} && times.at(0) == 1200 &&
             times.at(1) == 1300,
         "the first pose is one interval after the anchor");
-  auto off_grid = *plan.planning_output;
+  auto off_grid = plan;
   off_grid.timestamp_ns = 0;
   check(
-      off_grid.timestamps_ns(plan.timestamp_ns).at(0) == 100,
+      off_grid.timestamps_ns().at(0) == 100,
       "an explicit zero trajectory origin is independent of the Scene anchor");
-  T4SceneOutputs plans{scene.scene_metadata.scene_id, {plan}};
-  check(plans.find(scene), "plan belongs to its Scene");
-  auto moved = scene;
-  moved.current_index = 2;
-  auto other = scene;
-  other.scene_metadata.scene_id = "drive/0002";
-  check(!plans.find(moved) && !plans.find(other),
-        "another anchor or Scene has no plan");
-
+  T4SceneOutputs plans{scene.scene_metadata.scene_id, {}, {plan}};
   plans.validate();
-  check(plans.find(scene) == &plans.outputs[0] && plans.find(other) == nullptr,
-        "plans are found by Scene anchor");
-  plans.outputs.push_back(plan);
+  plans.planning_outputs.push_back(plan);
   rejects<std::invalid_argument>([&] { plans.validate(); });
 
   const auto invalid = [&](auto edit) {
@@ -468,34 +457,27 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
     rejects<std::invalid_argument>([&] { changed.validate(); });
   };
 
-  invalid([](SceneOutput &p) { p.planning_output->turn_indicator = 5; });
-  plan.planning_output->turn_indicator = 2;
+  invalid([](PlanningOutput &p) { p.turn_indicator = 5; });
+  plan.turn_indicator = 2;
   plan.validate();
-  invalid([](SceneOutput &p) { p.planning_output->interval_ns = 0; });
-  invalid([](SceneOutput &p) {
+  invalid([](PlanningOutput &p) { p.interval_ns = 0; });
+  invalid([](PlanningOutput &p) {
     p.timestamp_ns = std::numeric_limits<int64_t>::max() - 150;
   });
-  invalid([](SceneOutput &p) {
-    p.planning_output->poses = Array<double>({2, 2, 2});
+  invalid([](PlanningOutput &p) { p.poses = Array<double>({2, 2, 2}); });
+  invalid([](PlanningOutput &p) { p.poses = Array<double>({0, 2, 3}); });
+  invalid([](PlanningOutput &p) { p.poses = Array<double>({2, 0, 3}); });
+  invalid([](PlanningOutput &p) {
+    p.poses = p.poses.clone();
+    p.poses.set(0, std::numeric_limits<double>::quiet_NaN());
   });
-  invalid([](SceneOutput &p) {
-    p.planning_output->poses = Array<double>({0, 2, 3});
+  invalid([](PlanningOutput &p) {
+    p.poses = p.poses.clone();
+    p.poses.set_mask(std::vector<uint8_t>(12, 1));
   });
-  invalid([](SceneOutput &p) {
-    p.planning_output->poses = Array<double>({2, 0, 3});
-  });
-  invalid([](SceneOutput &p) {
-    p.planning_output->poses = p.planning_output->poses.clone();
-    p.planning_output->poses.set(0, std::numeric_limits<double>::quiet_NaN());
-  });
-  invalid([](SceneOutput &p) {
-    p.planning_output->poses = p.planning_output->poses.clone();
-    p.planning_output->poses.set_mask(std::vector<uint8_t>(12, 1));
-  });
-  invalid(
-      [](SceneOutput &p) { p.planning_output->scores = Array<double>({3}); });
-  invalid([](SceneOutput &p) {
-    p.planning_output->scores = Array<double>::from_values(
+  invalid([](PlanningOutput &p) { p.scores = Array<double>({3}); });
+  invalid([](PlanningOutput &p) {
+    p.scores = Array<double>::from_values(
         {1, std::numeric_limits<double>::infinity()}, {2});
   });
   plan.validate();
