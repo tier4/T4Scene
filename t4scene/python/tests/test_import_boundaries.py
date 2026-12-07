@@ -30,7 +30,7 @@ from t4scene.requirements import SceneRequirements
 
 for module in pkgutil.iter_modules(t4scene.data.__path__, "t4scene.data."):
     importlib.import_module(module.name)
-for name in ("arrays", "blocks", "fixed", "maps", "model_data", "plans", "routes", "scene"):
+for name in ("arrays", "blocks", "fixed", "maps", "model_data", "plans", "routes", "scene", "tag_sets"):
     importlib.import_module(f"t4scene.protobuf.{name}")
 
 assert not {"sources", "maps", "_vendor", "common"}.intersection(

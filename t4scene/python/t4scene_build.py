@@ -1,5 +1,6 @@
 """Generate the Python wire bindings from the same schema used by C++."""
 
+import re
 from pathlib import Path
 
 from setuptools.command.build_py import build_py
@@ -25,6 +26,11 @@ def generate_protos() -> None:
     )
     if status:
         raise RuntimeError(f"Protobuf generation failed with exit code {status}")
+    # protoc imports a schema by its bare import path; make it a package-relative import.
+    for path in OUT_DIR.glob("*_pb2.py*"):
+        path.write_text(
+            re.sub(r"^import (\w+_pb2)\b", r"from . import \1", path.read_text(), flags=re.M)
+        )
 
 
 class BuildPyWithProtos(build_py):

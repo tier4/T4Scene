@@ -1,6 +1,7 @@
 #pragma once
 
 #include "t4_scene/protobuf/arrays.hpp"
+#include "t4_scene/protobuf/t4_scene.pb.h"
 
 namespace t4scene::protobuf {
 

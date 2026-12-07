@@ -2,19 +2,30 @@ find_package(Protobuf REQUIRED)
 
 set(t4scene_schema_dir "${CMAKE_CURRENT_SOURCE_DIR}/../proto")
 set(t4scene_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/t4_scene/protobuf")
-set(schema_file "${t4scene_schema_dir}/t4_scene.proto")
-set(output "${t4scene_generated_dir}/t4_scene.pb")
+set(t4scene_schemas common ego_plan t4_scene)
+set(schema_files)
+set(generated_sources)
+set(generated_headers)
+foreach(schema IN LISTS t4scene_schemas)
+  list(APPEND schema_files "${t4scene_schema_dir}/${schema}.proto")
+  list(APPEND generated_sources "${t4scene_generated_dir}/${schema}.pb.cc")
+  list(APPEND generated_headers "${t4scene_generated_dir}/${schema}.pb.h")
+endforeach()
+# protoc includes an imported schema by its import path ("common.pb.h"); name the
+# installed location instead.
 add_custom_command(
-  OUTPUT "${output}.cc" "${output}.h"
+  OUTPUT ${generated_sources} ${generated_headers}
   COMMAND ${CMAKE_COMMAND} -E make_directory "${t4scene_generated_dir}"
   COMMAND protobuf::protoc --experimental_allow_proto3_optional
-    "--cpp_out=${t4scene_generated_dir}" "-I${t4scene_schema_dir}" "${schema_file}"
-  DEPENDS "${schema_file}"
+    "--cpp_out=${t4scene_generated_dir}" "-I${t4scene_schema_dir}" ${schema_files}
+  COMMAND ${CMAKE_COMMAND} "-DDIR=${t4scene_generated_dir}" "-DSCHEMAS=${t4scene_schemas}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/qualify_includes.cmake"
+  DEPENDS ${schema_files} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/qualify_includes.cmake"
   VERBATIM)
 
 # Protobuf registers the exchange schema once per process. A shared library lets
 # every module in a process use that single registration.
-add_library(t4scene_protobuf SHARED "${output}.cc")
+add_library(t4scene_protobuf SHARED ${generated_sources})
 add_library(t4scene::protobuf ALIAS t4scene_protobuf)
 set_target_properties(t4scene_protobuf PROPERTIES
   EXPORT_NAME protobuf
@@ -27,9 +38,9 @@ target_include_directories(t4scene_protobuf PUBLIC
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(t4scene_protobuf PUBLIC protobuf::libprotobuf)
 install(TARGETS t4scene_protobuf EXPORT t4sceneTargets)
-install(FILES "${output}.h"
+install(FILES ${generated_headers}
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/t4_scene/protobuf)
-install(FILES "${schema_file}"
+install(FILES ${schema_files}
   DESTINATION ${CMAKE_INSTALL_DATADIR}/t4scene)
 
 add_library(t4scene_data INTERFACE)

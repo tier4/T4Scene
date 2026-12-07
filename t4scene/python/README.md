@@ -126,6 +126,7 @@ Both sets accept `ego`, `annotations`, `map`, `route`, `traffic_lights`, `camera
 `lidar`, `goal`, `start` and `model_data`. Required fields take precedence on
 overlap. `route` checks `scene.routes`. `goal` checks `scene.goal_poses_3d` and
 `start` checks `scene.start_poses_3d`.
+`t4scene.requirements.FIELD_MEMBERS` is that table: each field name and the `T4Scene` member that holds it.
 The frame minima default to zero and exclude the current row.
 Missing required blocks or insufficient rows raise `ValueError`.
 A present block can contain masked values or empty observations. Consumers
@@ -174,7 +175,7 @@ read. Continue with the Scene above, whose current row is at 1 s.
 
 ```python
 import numpy as np
-from t4scene.data.plan import EgoPlan, EgoPlans
+from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
 
 # Two candidates of three poses: x, y in metres and yaw in radians, in the
 # vehicle axes of the current ego pose. Candidate 0 is the selected plan.
@@ -183,15 +184,17 @@ poses[..., 0] = [2.5, 5.0, 7.5]
 plan = EgoPlan.for_scene(scene, poses, interval_ns=500_000_000, scores=np.array([0.8, 0.2]))
 print(plan.timestamps_ns)  # [1500000000 2000000000 2500000000]
 
-plans = EgoPlans([plan], producer="my-planner 1.0")
+plans = EgoPlans([plan], PlanSource("my-planner", revision="1.0", inputs=("ego", "map", "routes")))
 Path("plans.pb").write_bytes(plans.to_proto().SerializeToString())
-restored = EgoPlans.from_proto(t4_scene_pb2.EgoPlans.FromString(Path("plans.pb").read_bytes()))
+restored = EgoPlans.from_proto(ego_plan_pb2.EgoPlans.FromString(Path("plans.pb").read_bytes()))
 assert restored.find(scene).is_for(scene)
 ```
 
 The first pose is one interval after the Scene's anchor; the anchor pose is not
 stored. `find` returns the plan made from a Scene at its decision anchor, or
-`None`. Poses can be NumPy arrays or Torch tensors; encoding takes a detached
+`None`. It matches `(scene_id, timestamp_ns)` only, which is unique within one
+source of Scenes: keep one `EgoPlans` per source, or scope lookups yourself, for
+example by `scene_sha256`. Poses can be NumPy arrays or Torch tensors; encoding takes a detached
 CPU copy. The [wire contract](../proto/README.md#ego-plans) defines the fields,
 and the [plan examples](tests/test_ego_plan.py) show the checks.
 
