@@ -192,16 +192,18 @@ within `max_age_ns`. Traffic lights also support
 the closest measurement within `max_delta_ns` and chooses the earlier one in a tie.
 
 When a source rounds timestamps, `previous` and `previous_per_group` can
-accept a measurement slightly after the row. For example, to allow up to
-1 µs for tracked objects, replace the `annotations` entry under `resampling`:
+accept a measurement slightly after the row. `range.yaml`, `window.yaml`, and
+`online.yaml` allow up to 1 µs for tracked objects:
 
 ```yaml
 annotations: {method: previous, max_age_ns: 1000000000, timestamp_tolerance_ns: 1000}
 ```
 
 A batch stamped 500 ns after a row can then supply that row if the visibility
-and receipt cutoffs admit it. The default tolerance is zero. The age limit
-still applies to the distance between the selected stamp and the row.
+and receipt cutoffs admit it. In the online preset, this can affect history
+rows, and the current row still excludes batches stamped after the anchor.
+Omitting the tolerance defaults it to zero. The age limit still applies to the
+distance between the selected stamp and the row.
 
 The interpolation methods behave as follows for a target row at 10.0 s. The
 measurements shown are eligible and within the configured time limits.
