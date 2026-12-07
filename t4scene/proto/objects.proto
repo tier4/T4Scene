@@ -36,6 +36,9 @@ message PolygonObjects {
   NumericArray footprint_available = 10; // bool [N], known; false requires zero vertices.
   NumericArray heights = 11; // float64 [N], object-axis height, metres; not a 3D mesh.
 }
+// Physical objects in the metric coordinate frame specified by the enclosing field.
+// Boxes and cylinders have 3D dimensions. Polygon footprints use XY vertices
+// in metres with optional object-axis heights.
 message Objects {
   BoxObjects boxes = 1;
   CylinderObjects cylinders = 2;
