@@ -17,6 +17,7 @@ from .arrays import read_numeric, write_numeric
 if TYPE_CHECKING:
     from lanelet2.core import LaneletMap
 
+
 _SCOPE = {"full": pb.MapReference.FULL, "local": pb.MapReference.LOCAL}
 _METADATA_ARRAYS = ("global_origin", "global_origin_3d")
 
