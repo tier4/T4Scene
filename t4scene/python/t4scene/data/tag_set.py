@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 
 from .tags import normalize_tags
-from .timestamps import as_int64
+from .timestamps import TimeInterval, as_int64
 
 if TYPE_CHECKING:
     from t4scene.protobuf import tags_pb2
@@ -27,26 +27,6 @@ def _label(value, name):
 
 
 @dataclass(frozen=True, slots=True)
-class TagInterval:
-    """Half-open recording-clock interval with an optional representative instant."""
-
-    start_ns: int
-    end_ns: int
-    key_ns: int | None = None
-
-    def validate(self) -> None:
-        start = as_int64(self.start_ns, "tag interval start_ns")
-        end = as_int64(self.end_ns, "tag interval end_ns")
-        if end <= start:
-            raise ValueError("tag interval end_ns must be greater than start_ns")
-        if (
-            self.key_ns is not None
-            and not start <= as_int64(self.key_ns, "tag interval key_ns") < end
-        ):
-            raise ValueError("tag interval key_ns must fall within the interval")
-
-
-@dataclass(frozen=True, slots=True)
 class Tag:
     key: str
     value: str
@@ -61,7 +41,7 @@ class Tag:
 class TagGroup:
     values: tuple[Tag, ...]
     at_ns: int | None = None
-    interval: TagInterval | None = None
+    interval_ns: TimeInterval | None = None
 
     def validate(self):
         if not self.values:
@@ -72,16 +52,19 @@ class TagGroup:
             raise ValueError("duplicate tag in group")
         if self.at_ns is not None:
             as_int64(self.at_ns, "tag at_ns")
-            if self.interval is not None:
-                raise ValueError("tag at_ns and interval are mutually exclusive")
-        if self.interval is not None:
-            self.interval.validate()
+        if self.interval_ns is not None:
+            self.interval_ns.validate()
+            if (
+                self.at_ns is not None
+                and not self.interval_ns.start_ns <= self.at_ns < self.interval_ns.end_ns
+            ):
+                raise ValueError("tag at_ns must fall within interval_ns")
 
     def meets(self, first_ns: int, last_ns: int) -> bool:
+        if self.interval_ns is not None:
+            return self.interval_ns.start_ns <= last_ns and self.interval_ns.end_ns > first_ns
         if self.at_ns is not None:
             return first_ns <= self.at_ns <= last_ns
-        if self.interval is not None:
-            return self.interval.start_ns <= last_ns and self.interval.end_ns > first_ns
         return True
 
 

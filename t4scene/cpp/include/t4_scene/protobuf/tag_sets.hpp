@@ -17,28 +17,23 @@ inline void write_tag(const ::t4scene::TagGroup &tag, wire::TagGroup &out) {
     v->set_key(pair.key);
     v->set_value(pair.value);
   }
-  if (const auto *at = std::get_if<int64_t>(&tag.timing))
-    out.set_at_ns(*at);
-  else if (const auto *span =
-               std::get_if<::t4scene::TagInterval>(&tag.timing)) {
-    auto *interval = out.mutable_interval();
+  if (tag.at_ns)
+    out.set_at_ns(*tag.at_ns);
+  if (const auto &span = tag.interval_ns) {
+    auto *interval = out.mutable_interval_ns();
     interval->set_start_ns(span->start_ns);
     interval->set_end_ns(span->end_ns);
-    if (span->key_ns)
-      interval->set_key_ns(*span->key_ns);
   }
 }
 inline ::t4scene::TagGroup read_tag(const wire::TagGroup &in) {
   ::t4scene::TagGroup tag;
   for (const auto &v : in.values())
     tag.values.push_back({v.key(), v.value()});
-  if (in.timing_case() == wire::TagGroup::kAtNs)
-    tag.timing = in.at_ns();
-  else if (in.has_interval()) {
-    const auto &i = in.interval();
-    tag.timing = ::t4scene::TagInterval{
-        i.start_ns(), i.end_ns(),
-        i.has_key_ns() ? std::optional{i.key_ns()} : std::nullopt};
+  if (in.has_at_ns())
+    tag.at_ns = in.at_ns();
+  if (in.has_interval_ns()) {
+    const auto &i = in.interval_ns();
+    tag.interval_ns = ::t4scene::TimeInterval{i.start_ns(), i.end_ns()};
   }
   return tag;
 }

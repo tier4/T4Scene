@@ -3,7 +3,7 @@
 The schema defines how Python and C++ exchange Scenes, including units,
 coordinates, timestamps, and missing values. All messages share the package
 `t4scene.protobuf`. The Scene is defined in [t4_scene.proto](t4_scene.proto).
-[common.proto](common.proto) holds arrays and coordinates, and
+[common.proto](common.proto) holds arrays, coordinates and `TimeInterval`, and
 [objects.proto](objects.proto) defines grouped object geometry and the reference object
 sequence carried by a Scene.
 [output.proto](output.proto) defines perception observations, planning decisions, and
@@ -300,8 +300,10 @@ and by which metrics, belongs to the evaluating tool.
 `tag_taxonomy` gives the vocabulary version and a free-text description for
 the entire file. Each `TagGroup` holds one or more key/value pairs from one
 event. Separate groups can share identical time bounds. Omit timing for a
-whole-Scene event, use `at_ns` for an instant, or use a half-open interval
-`[start_ns, end_ns)` with an optional representative `key_ns` inside it.
+whole-Scene event. An `at_ns` alone applies at that instant. An `interval_ns`
+uses the shared `TimeInterval` from `common.proto` and applies throughout
+`[start_ns, end_ns)`. If both fields are present, `at_ns` marks a representative
+instant in the interval. Window and anchor queries match the full interval.
 
 To migrate v0.1 binary tags, read `T4SceneTags.from_legacy_scene(wire_scene)`
 or C++ `protobuf::tags_from_legacy_scene(wire_scene)` from the original bytes.

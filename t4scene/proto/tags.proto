@@ -1,6 +1,8 @@
 syntax = "proto3";
 package t4scene.protobuf;
 
+import "common.proto";
+
 message T4SceneTags {
   string scene_id = 1; // Exact input Scene identity.
   TagTaxonomy tag_taxonomy = 2; // Shared by all entries; omit for free-form tags.
@@ -17,13 +19,8 @@ message Tag {
 }
 message TagGroup {
   repeated Tag values = 1; // Key/value pairs from one annotation event.
-  oneof timing {
-    int64 at_ns = 2;
-    TagInterval interval = 3;
-  }
-}
-message TagInterval {
-  int64 start_ns = 1; // Inclusive.
-  int64 end_ns = 2; // Exclusive, strictly greater than start_ns.
-  optional int64 key_ns = 3; // Representative instant within the interval.
+  // With no timing the tag applies to the whole Scene. With only at_ns it
+  // applies at that instant. With an interval it applies throughout the interval.
+  optional int64 at_ns = 2; // When both are set, a representative instant inside interval_ns.
+  TimeInterval interval_ns = 3;
 }

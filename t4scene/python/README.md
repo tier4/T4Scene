@@ -211,11 +211,12 @@ event and keeps its key/value pairs together.
 
 ```python
 from t4scene import T4SceneTags
-from t4scene.data.tag_set import Tag, TagGroup, TagInterval
+from t4scene import TimeInterval
+from t4scene.data.tag_set import Tag, TagGroup
 
 event = TagGroup(
     (Tag("maneuver", "lane_change"), Tag("traffic", "merging")),
-    interval=TagInterval(10_000_000_000, 15_000_000_000),
+    interval_ns=TimeInterval(10_000_000_000, 15_000_000_000),
 )
 tags = T4SceneTags(scene.scene_metadata.scene_id, [event])
 active = tags.scene_tags(scene, scope="anchor")

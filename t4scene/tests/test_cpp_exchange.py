@@ -16,7 +16,8 @@ from t4scene.data.map import MapReference
 from t4scene.data.objects import CylinderObjects, Objects
 from t4scene import T4SceneOutputs, PlanningOutput
 from t4scene.data.perception import PerceptionOutput
-from t4scene.data.tag_set import Tag, TagGroup, TagInterval, T4SceneTags, TagTaxonomy
+from t4scene.data.timestamps import TimeInterval
+from t4scene.data.tag_set import Tag, TagGroup, T4SceneTags, TagTaxonomy
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.ego import EgoShape
 from t4scene.protobuf import common_pb2, output_pb2, tags_pb2
@@ -574,16 +575,18 @@ def _tag_set():
             TagGroup((Tag("weather", "rain"),)),
             TagGroup(
                 (Tag("lateral", "follow_lane"), Tag("traffic", "light")),
-                interval=TagInterval(0, 25, key_ns=0),
+                at_ns=0,
+                interval_ns=TimeInterval(0, 25),
             ),
             TagGroup(
                 (Tag("event", "cruising"), Tag("road", "urban")),
-                interval=TagInterval(0, 25, key_ns=0),
+                at_ns=0,
+                interval_ns=TimeInterval(0, 25),
             ),
-            TagGroup((Tag("lateral", "turn_left"),), interval=TagInterval(25, 45)),
+            TagGroup((Tag("lateral", "turn_left"),), interval_ns=TimeInterval(25, 45)),
             TagGroup((Tag("event", "stopped"),), at_ns=30),
             TagGroup((Tag("event", "start"),), at_ns=0),
-            TagGroup((Tag("lateral", "follow_lane"),), interval=TagInterval(45, 90)),
+            TagGroup((Tag("lateral", "follow_lane"),), interval_ns=TimeInterval(45, 90)),
         ],
     )
 
@@ -608,19 +611,17 @@ def test_both_sdks_project_the_same_scene_tags(cpp_exchange, rich_scene, tmp_pat
     assert tuple(paths[2].read_text().splitlines()) == expected
 
 
-@pytest.mark.parametrize(
-    "case", ["order", "empty-interval", "key-at-end", "colon", "space", "twice"]
-)
+@pytest.mark.parametrize("case", ["order", "empty-interval", "at-end", "colon", "space", "twice"])
 def test_both_decoders_reject_invalid_tag_sets(cpp_exchange, tmp_path, case):
     wire = _tag_set().to_proto()
     tag = wire.tags[1]
-    interval = tag.interval
+    interval = tag.interval_ns
     if case == "order":
         interval.end_ns = -1
     elif case == "empty-interval":
         interval.end_ns = interval.start_ns
-    elif case == "key-at-end":
-        interval.key_ns = interval.end_ns
+    elif case == "at-end":
+        tag.at_ns = interval.end_ns
     elif case == "colon":
         tag.values[0].key = "lat:eral"
     elif case == "space":

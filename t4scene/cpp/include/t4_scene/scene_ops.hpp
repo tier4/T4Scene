@@ -534,11 +534,11 @@ inline void validate_tags(const T4SceneTags &collection) {
       require(!tag.value.empty() && !tag_boundary_space(tag.value),
               "invalid tag value");
     }
-    if (const auto *span = std::get_if<TagInterval>(&group.timing)) {
-      require(span->start_ns < span->end_ns, "invalid tag interval");
-      require(!span->key_ns || (span->start_ns <= *span->key_ns &&
-                                *span->key_ns < span->end_ns),
-              "tag interval key_ns must fall within the interval");
+    if (const auto &span = group.interval_ns) {
+      require(span->start_ns < span->end_ns, "invalid time interval");
+      require(!group.at_ns || (span->start_ns <= *group.at_ns &&
+                               *group.at_ns < span->end_ns),
+              "tag at_ns must fall within interval_ns");
     }
   }
 }
@@ -553,12 +553,11 @@ inline std::vector<std::string> scene_tags(const T4SceneTags &collection,
       scope == TagScope::Anchor ? scene.current_index : scene.size() - 1);
   std::vector<std::string> result;
   for (const auto &group : collection.tags) {
-    if (const auto *at = std::get_if<int64_t>(&group.timing)) {
-      if (*at < first || *at > last)
-        continue;
-    } else if (const auto *span = std::get_if<TagInterval>(&group.timing)) {
+    if (const auto &span = group.interval_ns) {
       if (span->start_ns > last || span->end_ns <= first)
         continue;
+    } else if (group.at_ns && (*group.at_ns < first || *group.at_ns > last)) {
+      continue;
     }
     for (const auto &tag : group.values)
       result.push_back(tag.key + ":" + tag.value);

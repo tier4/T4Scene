@@ -516,12 +516,14 @@ void tag_sets_project_their_intervals_onto_a_scene() {
   scene.timestamps_ns = Array<int64_t>::from_values({8, 9, 10, 11, 12}, {5});
   scene.current_index = 2;
   scene.scene_metadata.scene_id = "drive";
-  T4SceneTags tags{"drive",
-                   {{{{"lateral", "follow_lane"}, {"event", "cruising"}},
-                     TagInterval{0, 10}},
-                    {{{"lateral", "turn_left"}}, TagInterval{10, 18}},
-                    {{{"event", "stopped"}}, int64_t{11}},
-                    {{{"lateral", "follow_lane"}}, TagInterval{20, 30}}}};
+  T4SceneTags tags{
+      "drive",
+      {{{{"lateral", "follow_lane"}, {"event", "cruising"}},
+        int64_t{0},
+        TimeInterval{0, 10}},
+       {{{"lateral", "turn_left"}}, std::nullopt, TimeInterval{10, 18}},
+       {{{"event", "stopped"}}, int64_t{11}},
+       {{{"lateral", "follow_lane"}}, std::nullopt, TimeInterval{20, 30}}}};
   validate_tags(tags);
   const std::vector<std::string> window{"lateral:follow_lane", "event:cruising",
                                         "lateral:turn_left", "event:stopped"};
@@ -536,9 +538,7 @@ void tag_sets_project_their_intervals_onto_a_scene() {
     edit(changed);
     rejects<std::invalid_argument>([&] { validate_tags(changed); });
   };
-  invalid([](T4SceneTags &t) {
-    std::get<TagInterval>(t.tags[0].timing).end_ns = 0;
-  });
+  invalid([](T4SceneTags &t) { t.tags[0].interval_ns->end_ns = 0; });
   invalid([](T4SceneTags &t) { t.tags[0].values[0].key = "lat:eral"; });
   invalid([](T4SceneTags &t) { t.tags[0].values[0].value = " turn"; });
   invalid(

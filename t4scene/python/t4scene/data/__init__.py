@@ -9,7 +9,10 @@ from .tag_set import T4SceneTags
 from .output import T4SceneOutputs
 from .plan import PlanningOutput
 
+from .timestamps import TimeInterval
+
 __all__ = [
+    "TimeInterval",
     "ObjectSequence",
     "Array",
     "T4SceneTags",

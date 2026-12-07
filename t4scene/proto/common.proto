@@ -10,6 +10,12 @@ package t4scene.protobuf;
 // common clock. Missing times stay absent/masked; no implicit Scene-time fallback.
 // Original acquisition history and processing/arrival times are not encoded here.
 
+// Half-open interval on the recording clock: [start_ns, end_ns), with start_ns < end_ns.
+message TimeInterval {
+  int64 start_ns = 1;
+  int64 end_ns = 2;
+}
+
 // Dense C-order, little-endian numeric data. Missing message = absent array.
 // Byte length must equal product(shape) * sizeof(dtype). Empty shape = scalar.
 // Each field fixes its dtype and every dimension but the leading count(s) in

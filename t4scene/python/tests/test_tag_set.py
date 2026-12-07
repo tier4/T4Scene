@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 
 from t4scene import SceneMetadata, T4Scene
-from t4scene.data.tag_set import Tag, TagGroup, TagInterval, T4SceneTags, TagTaxonomy
+from t4scene.data.timestamps import TimeInterval
+from t4scene.data.tag_set import Tag, TagGroup, T4SceneTags, TagTaxonomy
 from t4scene.protobuf import tags_pb2 as pb
 
 S = 1_000_000_000
@@ -14,10 +15,12 @@ def drive():
     return T4SceneTags(
         "clip",
         [
-            TagGroup((Tag("lateral", "follow_lane"),), interval=TagInterval(0, 10 * S, key_ns=0)),
-            TagGroup((Tag("event", "cruising"),), interval=TagInterval(0, 10 * S)),
-            TagGroup((Tag("lateral", "turn_left"),), interval=TagInterval(10 * S, 18 * S)),
-            TagGroup((Tag("lateral", "follow_lane"),), interval=TagInterval(18 * S, 30 * S)),
+            TagGroup(
+                (Tag("lateral", "follow_lane"),), at_ns=0, interval_ns=TimeInterval(0, 10 * S)
+            ),
+            TagGroup((Tag("event", "cruising"),), interval_ns=TimeInterval(0, 10 * S)),
+            TagGroup((Tag("lateral", "turn_left"),), interval_ns=TimeInterval(10 * S, 18 * S)),
+            TagGroup((Tag("lateral", "follow_lane"),), interval_ns=TimeInterval(18 * S, 30 * S)),
             TagGroup((Tag("event", "stopped"),), at_ns=25 * S),
         ],
     )
@@ -68,7 +71,11 @@ def test_a_tag_set_round_trips_as_its_own_message():
     )
     window = scene(0, 15, 9)
     wire = tags.to_proto()
-    assert [t.WhichOneof("timing") for t in wire.tags[-2:]] == [None, "at_ns"]
+    assert [
+        (t.HasField("at_ns"), t.HasField("interval_ns"))
+        for t in (wire.tags[-2], wire.tags[-1], wire.tags[1], wire.tags[0])
+    ] == [(False, False), (True, False), (False, True), (True, True)]
+    assert wire.tags[0].at_ns == 0
     assert T4SceneTags.from_proto(wire).tags == tags.tags
     assert "tags" not in window.to_proto().scene_metadata.DESCRIPTOR.fields_by_name
 
@@ -76,15 +83,14 @@ def test_a_tag_set_round_trips_as_its_own_message():
 @pytest.mark.parametrize(
     ("tags", "message"),
     [
-        ([TagGroup((Tag("k", "v"),), interval=TagInterval(5, 4))], "greater"),
-        ([TagGroup((Tag("k", "v"),), interval=TagInterval(4, 4))], "greater"),
+        ([TagGroup((Tag("k", "v"),), interval_ns=TimeInterval(5, 4))], "greater"),
+        ([TagGroup((Tag("k", "v"),), interval_ns=TimeInterval(4, 4))], "greater"),
         ([TagGroup((Tag("k:x", "v"),))], "':'"),
         ([TagGroup((Tag("k", " v"),))], "surrounding spaces"),
         ([TagGroup((Tag("k", ""),))], "nonempty"),
         ([TagGroup((Tag("k", "v"), Tag("k", "v")))], "duplicate tag"),
-        ([TagGroup((Tag("k", "v"),), interval=TagInterval(0, 4, key_ns=-1))], "key_ns"),
-        ([TagGroup((Tag("k", "v"),), interval=TagInterval(0, 4, key_ns=4))], "key_ns"),
-        ([TagGroup((Tag("k", "v"),), at_ns=0, interval=TagInterval(0, 4))], "mutually exclusive"),
+        ([TagGroup((Tag("k", "v"),), at_ns=-1, interval_ns=TimeInterval(0, 4))], "at_ns"),
+        ([TagGroup((Tag("k", "v"),), at_ns=4, interval_ns=TimeInterval(0, 4))], "at_ns"),
         ([TagGroup((Tag("k", "v"),), at_ns=0.5)], "integer"),
     ],
 )
@@ -95,10 +101,10 @@ def test_invalid_tags_are_refused(tags, message):
 
 def test_invalid_interval_on_wire():
     message = drive().to_proto()
-    message.tags[0].interval.end_ns = -1
+    message.tags[0].interval_ns.end_ns = -1
     with pytest.raises(ValueError, match="greater"):
         T4SceneTags.from_proto(message)
-    assert T4SceneTags.from_proto(message, validate=False).tags[0].interval.end_ns == -1
+    assert T4SceneTags.from_proto(message, validate=False).tags[0].interval_ns.end_ns == -1
 
 
 @pytest.mark.parametrize(

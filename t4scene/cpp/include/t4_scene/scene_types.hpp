@@ -8,7 +8,6 @@
 #include <string>
 #include <t4_scene/array.hpp>
 #include <t4_scene/planning_output.hpp>
-#include <tuple>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -25,6 +24,9 @@ using Vector3 = std::array<double, 3>;
 using Matrix3x3 = std::array<double, 9>;
 using Pose2D = std::array<double, 3>; // x and y in metres, yaw in radians.
 using Transform3D = std::array<double, 16>;
+struct TimeInterval {
+  int64_t start_ns{}, end_ns{}; // Half-open recording-clock interval.
+};
 enum class MapScope { Unspecified, Full, Local };
 // Origin of the reference objects stored in T4Scene.object_annotations.
 enum class ObjectAnnotationSource {
@@ -48,20 +50,13 @@ struct T4Frame;
 
 struct T4Scene;
 enum class TagScope { Window, Anchor };
-struct TagInterval {
-  int64_t start_ns{}, end_ns{};
-  std::optional<int64_t> key_ns{};
-  bool operator<(const TagInterval &other) const {
-    return std::tie(start_ns, end_ns, key_ns) <
-           std::tie(other.start_ns, other.end_ns, other.key_ns);
-  }
-};
 struct Tag {
   std::string key, value;
 };
 struct TagGroup {
   std::vector<Tag> values;
-  std::variant<std::monostate, int64_t, TagInterval> timing{};
+  std::optional<int64_t> at_ns{};
+  std::optional<TimeInterval> interval_ns{};
 };
 struct TagTaxonomy {
   std::string version;

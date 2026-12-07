@@ -20,7 +20,8 @@ compatibility.
 - `SceneMetadata.label_version` references the public object vocabulary.
   Omitting it selects the released v1 IDs. Both SDKs derive these from the same YAML.
 - Breaking change (`breaking-change`): tags now travel in `T4SceneTags`,
-  keyed by Scene ID. Each event groups its key/value pairs under one timing.
+  keyed by Scene ID. Each event groups its key/value pairs with optional `at_ns` and
+  `interval_ns`. The shared `TimeInterval` stores the start and end.
   During migration, extract the old metadata field 3 from the original wire
   message using `T4SceneTags.from_legacy_scene` or C++ `tags_from_legacy_scene`
   before writing the new Scene and tags separately.

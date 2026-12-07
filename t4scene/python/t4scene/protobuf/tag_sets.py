@@ -1,7 +1,7 @@
-"""Encode tag records embedded in metadata or exchanged as a standalone collection."""
+"""Exchange groups of tags for one Scene."""
 
-from t4scene.data.tag_set import Tag, TagGroup, TagInterval, TagTaxonomy, T4SceneTags
-from t4scene.data.timestamps import as_int64
+from t4scene.data.tag_set import Tag, TagGroup, TagTaxonomy, T4SceneTags
+from t4scene.data.timestamps import TimeInterval, as_int64
 from ._generated import tags_pb2 as pb
 
 
@@ -11,31 +11,22 @@ def write_tags(tags, target):
         for pair in tag.values:
             item.values.add(key=pair.key, value=pair.value)
         if tag.at_ns is not None:
-            if tag.interval is not None:
-                raise ValueError("tag at_ns and interval are mutually exclusive")
             item.at_ns = as_int64(tag.at_ns, "tag at_ns")
-        elif tag.interval is not None:
-            interval = tag.interval
-            item.interval.start_ns = as_int64(interval.start_ns, "tag interval start_ns")
-            item.interval.end_ns = as_int64(interval.end_ns, "tag interval end_ns")
-            if interval.key_ns is not None:
-                item.interval.key_ns = as_int64(interval.key_ns, "tag interval key_ns")
+        if tag.interval_ns is not None:
+            item.interval_ns.start_ns = as_int64(tag.interval_ns.start_ns, "interval start_ns")
+            item.interval_ns.end_ns = as_int64(tag.interval_ns.end_ns, "interval end_ns")
 
 
 def read_tags(records):
     tags = []
     for item in records:
-        timing = item.WhichOneof("timing")
         interval = None
-        if timing == "interval":
-            value = item.interval
-            interval = TagInterval(
-                value.start_ns, value.end_ns, value.key_ns if value.HasField("key_ns") else None
-            )
+        if item.HasField("interval_ns"):
+            interval = TimeInterval(item.interval_ns.start_ns, item.interval_ns.end_ns)
         tags.append(
             TagGroup(
                 tuple(Tag(pair.key, pair.value) for pair in item.values),
-                item.at_ns if timing == "at_ns" else None,
+                item.at_ns if item.HasField("at_ns") else None,
                 interval,
             )
         )
