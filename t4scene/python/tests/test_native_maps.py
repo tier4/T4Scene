@@ -1,6 +1,7 @@
 """Using a shared native map in a Scene and transferring its resource once."""
 
 import hashlib
+import sys
 from xml.etree import ElementTree
 
 import numpy as np
@@ -160,3 +161,13 @@ def test_equal_resources_keep_both_native_maps_registered():
     for road in maps:
         with pytest.raises(KeyError):
             store.reference(road)
+
+
+def test_standard_resource_round_trips_without_the_autoware_extension(native_road, monkeypatch):
+    monkeypatch.setitem(sys.modules, "autoware_lanelet2_extension_python", None)
+    resource = MapResourceStore().export_map(MapData(native_road, scope="full", has_elevation=True))
+    receiver = MapResourceStore()
+    receiver.register(resource)
+    lane = receiver._get(resource.sha256)[0].laneletLayer[20]
+    assert [reg.id for reg in lane.regulatoryElements] == [30]
+    assert [point.id for point in lane.centerline] == [5, 6]
