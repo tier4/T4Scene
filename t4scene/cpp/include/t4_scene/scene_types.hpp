@@ -26,9 +26,8 @@ using Matrix3x3 = std::array<double, 9>;
 using Pose2D = std::array<double, 3>; // x and y in metres, yaw in radians.
 using Transform3D = std::array<double, 16>;
 enum class MapScope { Unspecified, Full, Local };
-// Who made a Scene's annotations: people; the vehicle's own perception output,
-// recorded while driving (causal); or an offline auto-labeling model.
-enum class AnnotationSource { Unspecified, Human, Online, AutoLabel };
+// Origin of the reference objects stored in T4Scene.object_annotations.
+enum class ObjectAnnotationSource { Unspecified, Human, Online, AutoLabel };
 using ModelDataValue = std::variant<NumericArray, std::string>;
 using ModelData = std::unordered_map<std::string, ModelDataValue>;
 using SliceModelData = std::function<std::optional<ModelData>(
@@ -73,6 +72,8 @@ struct SceneMetadata {
   std::optional<std::string> vehicle_id{};
   std::optional<LabelTaxonomy> label_taxonomy{};
   std::optional<TagTaxonomy> tag_taxonomy{};
+  ObjectAnnotationSource object_annotation_source =
+      ObjectAnnotationSource::Unspecified;
 };
 
 struct EgoShape {
@@ -216,7 +217,7 @@ struct SceneOutputs {
   void validate() const;
 };
 
-struct ObjectAnnotationSequence {
+struct ObjectSequence {
   // Each geometry group has its own packed object rows.
   Objects values{};
   // bool [T]; false=missing batch, true may be empty.
@@ -227,8 +228,6 @@ struct ObjectAnnotationSequence {
   std::optional<Array<int64_t>> cylinder_offsets{};
   // int64 [T+1], time-to-object boundaries, not vertex boundaries.
   std::optional<Array<int64_t>> polygon_offsets{};
-  // Who made the annotations; Unspecified: not stated.
-  AnnotationSource source = AnnotationSource::Unspecified;
   // int64 [T], batch times; mask unknown times.
   std::optional<Array<int64_t>> timestamps_ns{};
 };
@@ -333,7 +332,7 @@ struct T4Scene {
   // int64 [T], original source indices; no masked elements.
   std::optional<Array<int64_t>> frame_indices{};
   std::optional<EgoSequence> ego{};
-  std::optional<ObjectAnnotationSequence> object_annotations{};
+  std::optional<ObjectSequence> object_annotations{};
   // Scene-to-world.
   std::optional<Transform3D> global_origin_3d{};
   // float64 [T,4,4] goal-to-Scene transforms.

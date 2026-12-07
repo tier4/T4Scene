@@ -4,12 +4,12 @@ from .frame import T4Frame
 from .array_ops import Array
 from .scene import SceneMetadata, T4Scene
 
-from .objects import ObjectAnnotationSequence
+from .objects import ObjectSequence
 from .output import SceneOutput, SceneOutputs
 from .plan import PlanningOutput
 
 __all__ = [
-    "ObjectAnnotationSequence",
+    "ObjectSequence",
     "Array",
     "SceneOutput",
     "SceneOutputs",

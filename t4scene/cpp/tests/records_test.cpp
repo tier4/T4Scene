@@ -519,10 +519,12 @@ void scene_provenance_is_checked_and_follows_slices() {
   scene.object_annotations.emplace();
   scene.object_annotations->available =
       Array<bool>::from_values({true, true, true}, {3});
-  scene.object_annotations->source = AnnotationSource::Online;
+  scene.scene_metadata.object_annotation_source =
+      ObjectAnnotationSource::Online;
   scene.validate();
   const auto sliced = scene.slice_time(0, 2);
-  check(sliced.object_annotations->source == AnnotationSource::Online &&
+  check(sliced.scene_metadata.object_annotation_source ==
+                ObjectAnnotationSource::Online &&
             sliced.scene_metadata.vehicle_id == std::string("vehicle-7"),
         "the annotation source and vehicle follow a slice");
 }

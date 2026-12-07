@@ -68,10 +68,6 @@ class LabelTaxonomy:
         raise KeyError(f"load vocabulary {self.version!r} to resolve label {label}")
 
 
-#: ObjectAnnotationSequence.source: who made the annotations.
-ANNOTATION_SOURCES = ("human", "online", "auto_label")
-
-
 @dataclass(slots=True)
 class ObjectAttributes:
     """One row per observed object; None fields are absent.
@@ -348,7 +344,7 @@ class Objects:
 
     @validate_snapshot
     def validate(self, *, unique_ids=True):
-        validate_timestamp(self.timestamp_ns, (), "annotation timestamp_ns")
+        validate_timestamp(self.timestamp_ns, (), "object batch timestamp_ns")
         ids = []
         for name, group in self.iter_groups():
             if type(group) is not _GROUP_TYPES[name]:
@@ -371,7 +367,7 @@ def _validate_available(value, count, name):
 
 
 @dataclass(slots=True)
-class ObjectAnnotationSequence:
+class ObjectSequence:
     """Packed geometry groups, each with independent time-to-object offsets."""
 
     values: Objects
@@ -380,10 +376,6 @@ class ObjectAnnotationSequence:
     cylinder_offsets: Array | None = None
     polygon_offsets: Array | None = None
     timestamps_ns: Array | None = None  # [T], batch times; mask unknown.
-    # Who made the annotations (ANNOTATION_SOURCES): "human"; "online", the vehicle's own
-    # perception output recorded while driving (causal); "auto_label", an offline
-    # auto-labeling model's output. None: not stated.
-    source: str | None = field(default=None, kw_only=True)
 
     def at(self, index):
         index = range(len(self.available))[index]
@@ -426,26 +418,24 @@ class ObjectAnnotationSequence:
 
     @validate_snapshot
     def validate(self, count):
-        if self.source is not None and self.source not in ANNOTATION_SOURCES:
-            raise ValueError(f"annotation source must be one of {', '.join(ANNOTATION_SOURCES)}")
-        validate_timestamp(self.timestamps_ns, (count,), "annotation timestamps_ns")
+        validate_timestamp(self.timestamps_ns, (count,), "object sequence timestamps_ns")
         if self.values.timestamp_ns is not None:
             raise ValueError("packed objects use sequence timestamps, not one batch timestamp")
-        _validate_available(self.available, count, "annotation")
+        _validate_available(self.available, count, "object sequence")
         self.values.validate(unique_ids=False)
         for name in _GROUP_TYPES:
             group = getattr(self.values, name)
             offsets = getattr(self, _offset_name(name))
             if group is None:
                 if offsets is not None:
-                    raise ValueError("offsets require the corresponding annotation group")
+                    raise ValueError("offsets require the corresponding object group")
                 continue
             if offsets is None:
-                raise ValueError("each annotation group requires time offsets")
+                raise ValueError("each object group requires time offsets")
             validate_shape(offsets, (count + 1,), name + " offsets")
             validate_offsets(offsets, len(group))
             if np.any((~self.available) & (np.diff(offsets) != 0)):
-                raise ValueError("unavailable annotations cannot contain object rows")
+                raise ValueError("unavailable object batches cannot contain object rows")
         for i in np.flatnonzero(self.available):
             # IDs may repeat across time, but never within one batch.
             ids = []
@@ -475,4 +465,4 @@ BoxAnnotations = BoxObjects
 CylinderAnnotations = CylinderObjects
 PolygonAnnotations = PolygonObjects
 
-AnnotationSequence = ObjectAnnotationSequence
+AnnotationSequence = ObjectSequence

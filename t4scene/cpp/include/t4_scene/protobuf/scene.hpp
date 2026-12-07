@@ -179,6 +179,9 @@ inline void write(const ::t4scene::SceneMetadata &in,
                   wire::SceneMetadata &out) {
   out.Clear();
   out.set_scene_id(in.scene_id);
+  out.set_object_annotation_source(
+      static_cast<wire::SceneMetadata::ObjectAnnotationSource>(
+          in.object_annotation_source));
   if (in.recording_id) {
     out.set_recording_id(*in.recording_id);
   }
@@ -204,6 +207,11 @@ inline void write(const ::t4scene::SceneMetadata &in,
 inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   ::t4scene::SceneMetadata out;
   out.scene_id = in.scene_id();
+  require(wire::SceneMetadata::ObjectAnnotationSource_IsValid(
+              in.object_annotation_source()),
+          "unknown object annotation source");
+  out.object_annotation_source = static_cast<::t4scene::ObjectAnnotationSource>(
+      in.object_annotation_source());
   if (in.has_recording_id()) {
     out.recording_id = in.recording_id();
   }
@@ -630,8 +638,8 @@ inline ::t4scene::PerceptionOutput read(const wire::PerceptionOutput &in) {
         read_array<double>(in.existence_probabilities());
   return out;
 }
-inline void write(const ::t4scene::ObjectAnnotationSequence &in,
-                  wire::ObjectAnnotationSequence &out) {
+inline void write(const ::t4scene::ObjectSequence &in,
+                  wire::ObjectSequence &out) {
   out.Clear();
   write(in.values, *out.mutable_values());
   write(in.available, *out.mutable_available());
@@ -647,15 +655,12 @@ inline void write(const ::t4scene::ObjectAnnotationSequence &in,
   if (in.timestamps_ns) {
     write(*in.timestamps_ns, *out.mutable_timestamps_ns());
   }
-  out.set_source(
-      static_cast<wire::ObjectAnnotationSequence::Source>(in.source));
 }
-inline ::t4scene::ObjectAnnotationSequence
-read(const wire::ObjectAnnotationSequence &in) {
-  ::t4scene::ObjectAnnotationSequence out;
-  require(in.has_values(), "ObjectAnnotationSequence.values is required");
+inline ::t4scene::ObjectSequence read(const wire::ObjectSequence &in) {
+  ::t4scene::ObjectSequence out;
+  require(in.has_values(), "ObjectSequence.values is required");
   out.values = read(in.values());
-  require(in.has_available(), "ObjectAnnotationSequence.available is required");
+  require(in.has_available(), "ObjectSequence.available is required");
   out.available = read_array<bool>(in.available());
   if (in.has_box_offsets()) {
     out.box_offsets = read_array<int64_t>(in.box_offsets());
@@ -669,9 +674,6 @@ read(const wire::ObjectAnnotationSequence &in) {
   if (in.has_timestamps_ns()) {
     out.timestamps_ns = read_array<int64_t>(in.timestamps_ns());
   }
-  require(wire::ObjectAnnotationSequence::Source_IsValid(in.source()),
-          "unknown annotation source");
-  out.source = static_cast<::t4scene::AnnotationSource>(in.source());
   return out;
 }
 inline void write(const ::t4scene::MapData &in, wire::MapReference &out,

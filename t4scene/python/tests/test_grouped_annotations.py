@@ -6,7 +6,7 @@ import pytest
 from t4scene.data.frame import T4Frame
 from t4scene.data.objects import (
     Objects,
-    ObjectAnnotationSequence,
+    ObjectSequence,
     BoxObjects,
     CylinderObjects,
     PolygonObjects,
@@ -48,7 +48,7 @@ def test_mixed_groups_pack_independently_and_identity_can_change_shape():
         cylinders=CylinderObjects(np.array([[12.0, 24.0, 3.0]]), track_ids=["poly"]),
         timestamp_ns=130,
     )
-    sequence = ObjectAnnotationSequence.from_frames([first, None, Objects(), last])
+    sequence = ObjectSequence.from_frames([first, None, Objects(), last])
     sequence.validate(4)
     np.testing.assert_array_equal(sequence.box_offsets, [0, 1, 1, 1, 1])
     np.testing.assert_array_equal(sequence.cylinder_offsets, [0, 1, 1, 1, 2])
@@ -90,9 +90,7 @@ def test_mixed_scene_and_camera_protobuf_roundtrip():
 
 def test_missing_polygon_geometry_keeps_identity_and_partial_height():
     missing = PolygonObjects(np.zeros((1, 3)), track_ids=["missing"], heights=np.ma.masked_all(1))
-    sequence = ObjectAnnotationSequence.from_frames(
-        [Objects(polygons=missing), Objects(polygons=polygon())]
-    )
+    sequence = ObjectSequence.from_frames([Objects(polygons=missing), Objects(polygons=polygon())])
     sequence.validate(2)
     first = sequence.at(0).polygons
     assert first.track_ids == ("missing",)
@@ -115,14 +113,14 @@ def test_duplicate_known_ids_rejected_within_batch_but_not_across_time(where):
     with pytest.raises(ValueError, match="unique"):
         batch.validate()
     with pytest.raises(ValueError, match="unique"):
-        ObjectAnnotationSequence.from_frames([batch])
+        ObjectSequence.from_frames([batch])
     good = Objects(polygons=polygon())
-    ObjectAnnotationSequence.from_frames([good, good]).validate(2)
+    ObjectSequence.from_frames([good, good]).validate(2)
 
 
 def test_trusted_packing_does_not_disable_explicit_sequence_validation():
     batch = Objects(boxes=BoxObjects(np.zeros((2, 3)), track_ids=["same", "same"]))
-    sequence = ObjectAnnotationSequence.from_frames([batch], validate=False)
+    sequence = ObjectSequence.from_frames([batch], validate=False)
     with pytest.raises(ValueError, match="unique"):
         sequence.validate(1)
 

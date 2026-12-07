@@ -6,7 +6,7 @@ import pytest
 from t4scene import T4Scene
 from t4scene.data.array_ops import to_numpy
 from t4scene.data.ego import EgoSequence
-from t4scene.data.objects import Objects, ObjectAnnotationSequence, BoxObjects
+from t4scene.data.objects import Objects, ObjectSequence, BoxObjects
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.scene import SceneMetadata
 
@@ -34,7 +34,7 @@ def sample():
         SceneMetadata("independent-python", "recording", ("source:synthetic",)),
         BASE + np.array([0, 100, 200], dtype=np.int64),
         1,
-        object_annotations=ObjectAnnotationSequence.from_frames([first, None, last]),
+        object_annotations=ObjectSequence.from_frames([first, None, last]),
         routes=RouteSequence.from_samples([route, None, route]),
     )
 

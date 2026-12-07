@@ -7,8 +7,10 @@ compatibility.
 
 ### Standalone SDK
 
-- `T4Scene.object_annotations` holds the reference object sequence, its offsets,
-  availability, observation times and source. The v0.1.0 binary layout and Scene
+- `ObjectSequence` represents packed object batches over time.
+  `T4Scene.object_annotations` uses it for reference objects, their offsets,
+  availability and observation times. When known, their origin is recorded once
+  in `SceneMetadata.object_annotation_source`. The v0.1.0 binary layout and Scene
   field number 6 are preserved. Update Scene field access and JSON keys to the
   new name.
 - `SceneOutput` can be exchanged independently or attached at `scene.output`.

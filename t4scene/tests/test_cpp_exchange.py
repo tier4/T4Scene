@@ -71,7 +71,7 @@ def rich_scene(packed_scene):
         np.repeat(covariance[None], 5, axis=0), mask=False
     )
     scene.ego.position_covariances_3d.mask[2] = True
-    scene.object_annotations.source = "human"
+    scene.scene_metadata.object_annotation_source = "human"
     scene.scene_metadata.tag_taxonomy = TagTaxonomy(
         "test/events@1", "weather:rain means rainfall during the sample."
     )
@@ -337,6 +337,7 @@ def test_single_row_route_table(cpp_exchange, rich_scene, tmp_path, row):
         "tag-utf8",
         "mixed-tags",
         "tag-version",
+        "annotation-source",
     ],
 )
 def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path, case):
@@ -384,7 +385,9 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
     wire = scene.to_proto(validate=False)
     if case == "map-planar":
         wire.map.global_origin.cos_yaw = 0
-    if case == "tag-version":
+    if case == "annotation-source":
+        wire.scene_metadata.object_annotation_source = 99
+    elif case == "tag-version":
         wire.scene_metadata.tag_taxonomy.ClearField("version")
     elif case in ("tag", "tag-space", "tag-utf8", "mixed-tags"):
         # Field 3, wire type 2, as emitted by a v0.1.0 metadata writer.

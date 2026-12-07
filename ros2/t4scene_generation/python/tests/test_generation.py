@@ -767,7 +767,9 @@ class InstalledGenerationTest(unittest.TestCase):
             Tag("maneuver", "turn", interval=TagInterval(0, 2 * STEP, key_ns=STEP)),
             Tag("event", "boundary", at_ns=0),
         ]
-        meta = SceneMetadata("train", recording_id="bag-1", tags=tags)
+        meta = SceneMetadata(
+            "train", recording_id="bag-1", tags=tags, object_annotation_source="auto_label"
+        )
         scene = builder.build_window(STEP, meta)
         self.assertEqual(scene.scene_metadata, meta)
         self.assertEqual((len(scene.timestamps_ns), scene.current_index), (117, 36))

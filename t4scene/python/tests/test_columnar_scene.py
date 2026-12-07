@@ -6,7 +6,7 @@ import pytest
 from t4scene.data.ego import EgoSequence, EgoStatus, planar_pose_3d
 from t4scene.data.frame import T4Frame
 from t4scene.data.map import MapReference
-from t4scene.data.objects import Objects, ObjectAnnotationSequence, BoxObjects
+from t4scene.data.objects import Objects, ObjectSequence, BoxObjects
 from t4scene.data.scene import SceneMetadata, T4Scene
 from t4scene.data.traffic_light import TrafficLights, TrafficLightSequence
 
@@ -72,7 +72,7 @@ def test_ragged_objects_preserve_empty_missing_and_partial_columns():
     first = Objects(boxes=BoxObjects(np.array([[1.0, 2.0, 3.0]]), labels=np.array([2])))
     empty = Objects(boxes=BoxObjects(np.empty((0, 3))))
     last = Objects(boxes=BoxObjects(np.array([[4.0, 5.0, 6.0], [7.0, 8.0, 9.0]])))
-    packed = ObjectAnnotationSequence.from_frames([first, empty, None, last])
+    packed = ObjectSequence.from_frames([first, empty, None, last])
     packed.validate(4)
     np.testing.assert_array_equal(packed.box_offsets, [0, 1, 1, 1, 3])
     assert packed.at(1).boxes.positions.shape == (0, 3)
@@ -136,7 +136,7 @@ def test_validation_rejects_missing_structural_values(owner, field):
         1,
         frame_indices=np.array([0, 1]),
         ego=EgoSequence(available=np.array([True, True])),
-        object_annotations=ObjectAnnotationSequence.from_frames(
+        object_annotations=ObjectSequence.from_frames(
             [Objects(boxes=BoxObjects(np.zeros((1, 3))))] * 2
         ),
         traffic_lights=TrafficLightSequence.from_frames(

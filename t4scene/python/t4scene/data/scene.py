@@ -32,7 +32,7 @@ from .frame import T4Frame
 from .lidar import Lidar
 from .map import MapData, MapReference
 from .model_data import ModelData, validate_model_data
-from .objects import ObjectAnnotationSequence, LabelTaxonomy
+from .objects import ObjectSequence, LabelTaxonomy
 from .route import RouteData, RouteSequence
 from .tag_set import Tag, TagTaxonomy, legacy_tags, validate_tags
 from .output import SceneOutput
@@ -55,12 +55,15 @@ class SceneMetadata:
 
     label_taxonomy: LabelTaxonomy | None = None
     tag_taxonomy: TagTaxonomy | None = None
+    object_annotation_source: str | None = field(default=None, kw_only=True)
 
     def validate(self):
         if self.label_taxonomy is not None:
             self.label_taxonomy.validate()
         if self.tag_taxonomy is not None:
             self.tag_taxonomy.validate()
+        if self.object_annotation_source not in (None, "human", "online", "auto_label"):
+            raise ValueError("object_annotation_source must be human, online, or auto_label")
         validate_tags(self.tags)
 
     def __post_init__(self):
@@ -91,7 +94,7 @@ class T4Scene:
     current_index: int  # Index in [0,T); range reads use the first row.
     frame_indices: Array | None = None  # [T] original source row indices; None when unavailable.
     ego: EgoSequence | None = None  # Ego rows may have independent reference times.
-    object_annotations: ObjectAnnotationSequence | None = (
+    object_annotations: ObjectSequence | None = (
         None  # Packed object columns and per-time row boundaries.
     )
     map: MapData | MapReference | None = None  # Shared static map for the entire interval.
@@ -414,7 +417,7 @@ class T4Scene:
             ego=EgoSequence.from_statuses(statuses)
             if any(s is not None for s in statuses)
             else None,
-            object_annotations=ObjectAnnotationSequence.from_frames(annotations)
+            object_annotations=ObjectSequence.from_frames(annotations)
             if any(a is not None for a in annotations)
             else None,
             map=current.map,

@@ -367,7 +367,7 @@ std::optional<Group> cut_group(const std::optional<Group> &group,
   require(begin >= 0 && end >= begin, "invalid object range");
   return cut_columns(*group, begin, end - begin);
 }
-inline Objects cut_annotations(const ObjectAnnotationSequence &sequence,
+inline Objects cut_annotations(const ObjectSequence &sequence,
                                std::size_t first, std::size_t count) {
   return {cut_group(sequence.values.boxes, sequence.box_offsets, first, count),
           cut_group(sequence.values.cylinders, sequence.cylinder_offsets, first,
@@ -488,7 +488,7 @@ normalized_tags(const std::vector<std::string> &tags) {
 }
 inline void check_ids(const Objects &objects,
                       std::vector<std::string_view> &ids,
-                      const ObjectAnnotationSequence *sequence = nullptr,
+                      const ObjectSequence *sequence = nullptr,
                       std::size_t row = 0) {
   ids.clear();
   auto collect = [&](const auto &group, auto member) {
@@ -505,9 +505,9 @@ inline void check_ids(const Objects &objects,
       if (const auto &id = group->track_ids->at(i))
         ids.emplace_back(*id);
   };
-  collect(objects.boxes, &ObjectAnnotationSequence::box_offsets);
-  collect(objects.cylinders, &ObjectAnnotationSequence::cylinder_offsets);
-  collect(objects.polygons, &ObjectAnnotationSequence::polygon_offsets);
+  collect(objects.boxes, &ObjectSequence::box_offsets);
+  collect(objects.cylinders, &ObjectSequence::cylinder_offsets);
+  collect(objects.polygons, &ObjectSequence::polygon_offsets);
   std::sort(ids.begin(), ids.end());
   require(std::adjacent_find(ids.begin(), ids.end()) == ids.end(),
           "duplicate track ID in one batch");
@@ -624,6 +624,11 @@ inline void T4Scene::validate() const {
   check_column(goal_poses_3d, count, {4, 4});
   check_column(start_poses_3d, count, {4, 4});
   validate_tags(scene_metadata.tags);
+  require(scene_metadata.object_annotation_source >=
+                  ObjectAnnotationSource::Unspecified &&
+              scene_metadata.object_annotation_source <=
+                  ObjectAnnotationSource::AutoLabel,
+          "unknown object annotation source");
   auto valid_name = [](const std::string &value) {
     return !value.empty() && !tag_boundary_space(value);
   };
@@ -695,9 +700,6 @@ inline void T4Scene::validate() const {
     check_column(s.timestamps_ns, count);
     require(!s.values.timestamp_ns,
             "packed annotations cannot have a batch timestamp");
-    require(s.source >= AnnotationSource::Unspecified &&
-                s.source <= AnnotationSource::AutoLabel,
-            "unknown annotation source");
     check_annotations(s.values);
     check_group(s.values.boxes, s.box_offsets, s.available);
     check_group(s.values.cylinders, s.cylinder_offsets, s.available);
@@ -829,7 +831,6 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
     if (object_annotations->polygon_offsets)
       s.polygon_offsets =
           rebase(*object_annotations->polygon_offsets, start, count);
-    s.source = object_annotations->source;
   }
   if (traffic_lights) {
     auto &s = out.traffic_lights.emplace();

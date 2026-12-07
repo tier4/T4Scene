@@ -89,9 +89,11 @@ extents, which can differ.
 
 ## Object labels and perception output
 
-`T4Scene.object_annotations` holds the reference object sequence. Its `values` store
-grouped geometry and integer labels. Its offsets, frame availability, observation
-times and source all belong to that object sequence. A missing object sequence
+`ObjectSequence` stores a time sequence of object batches. The field
+`T4Scene.object_annotations` uses it for reference annotations. Its `values` store
+grouped geometry and integer labels. It stores the group offsets, frame availability
+and observation times. `SceneMetadata.object_annotation_source` describes the
+origin of the reference objects when known (human, online or offline auto-labeling). A missing object sequence
 means the Scene has no object annotations. In a present sequence,
 `available[i] = false` means frame i has no object annotation. A known frame
 can contain zero objects.

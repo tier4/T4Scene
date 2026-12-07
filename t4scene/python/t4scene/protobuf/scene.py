@@ -12,7 +12,7 @@ from t4scene.data.tag_set import TagTaxonomy, legacy_tags
 from .tag_sets import read_tags, write_tags
 from t4scene.data.output import SceneOutput
 from t4scene.data.ego import EgoSequence
-from t4scene.data.objects import ObjectAnnotationSequence, LabelTaxonomy
+from t4scene.data.objects import ObjectSequence, LabelTaxonomy
 from t4scene.data.scene import ModelData, SceneMetadata, T4Scene
 
 from ._generated import t4_scene_pb2 as pb
@@ -65,6 +65,10 @@ def to_proto(
     result = pb.T4Scene(current_index=scene.current_index)
     metadata = result.scene_metadata
     metadata.scene_id = scene.scene_metadata.scene_id
+    if scene.scene_metadata.object_annotation_source is not None:
+        metadata.object_annotation_source = pb.SceneMetadata.ObjectAnnotationSource.Value(
+            scene.scene_metadata.object_annotation_source.upper()
+        )
     taxonomy = scene.scene_metadata.label_taxonomy
     if taxonomy is not None:
         metadata.label_taxonomy.version = taxonomy.version
@@ -237,7 +241,7 @@ def from_proto(
         for name in ("values", "available"):
             if not block.HasField(name):
                 raise ValueError(f"missing required annotations field: {name}")
-        annotations = read_block(block, ObjectAnnotationSequence, lazy_strings=window)
+        annotations = read_block(block, ObjectSequence, lazy_strings=window)
     if message.HasField("output"):
         output = message.output
         times = columns["timestamps_ns"]
@@ -252,6 +256,11 @@ def from_proto(
             scene_id=metadata.scene_id,
             recording_id=metadata.recording_id if metadata.HasField("recording_id") else None,
             tags=_read_metadata_tags(metadata),
+            object_annotation_source=pb.SceneMetadata.ObjectAnnotationSource.Name(
+                metadata.object_annotation_source
+            ).lower()
+            if metadata.object_annotation_source
+            else None,
             label_taxonomy=LabelTaxonomy(
                 metadata.label_taxonomy.version,
                 dict(metadata.label_taxonomy.mapping),

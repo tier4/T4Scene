@@ -35,6 +35,15 @@ SceneMetadata metadata(const py::object &value) {
   out.recording_id =
       value.attr("recording_id").cast<std::optional<std::string>>();
   out.vehicle_id = value.attr("vehicle_id").cast<std::optional<std::string>>();
+  const auto source = value.attr("object_annotation_source");
+  if (!source.is_none()) {
+    t4scene::protobuf::SceneMetadata::ObjectAnnotationSource parsed;
+    if (!t4scene::protobuf::SceneMetadata::ObjectAnnotationSource_Parse(
+            source.attr("upper")().cast<std::string>(), &parsed))
+      throw std::invalid_argument("unknown object annotation source");
+    out.object_annotation_source =
+        static_cast<t4scene::ObjectAnnotationSource>(parsed);
+  }
   const auto tag_taxonomy = value.attr("tag_taxonomy");
   if (!tag_taxonomy.is_none()) {
     out.tag_taxonomy = t4scene::TagTaxonomy{
