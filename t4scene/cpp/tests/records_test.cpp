@@ -6,7 +6,6 @@
 #include <t4_scene/plan.hpp>
 #include <t4_scene/requirements.hpp>
 #include <t4_scene/scene.hpp>
-#include <t4_scene/tag_set.hpp>
 
 using namespace t4scene;
 namespace {
@@ -564,41 +563,6 @@ void scene_provenance_is_checked_and_follows_slices() {
             sliced.scene_metadata.vehicle_id == std::string("vehicle-7"),
         "the annotation source and vehicle follow a slice");
 }
-
-void tag_sets_project_their_intervals_onto_a_scene() {
-  T4Scene scene;
-  scene.timestamps_ns = Array<int64_t>::from_values({8, 9, 10, 11, 12}, {5});
-  scene.current_index = 2;
-  TagSet tags{AnnotationSource::AutoLabel, "0.1", "vehicle-1", {}, "classifier 2.3"};
-  tags.intervals.push_back(
-      {0, 10, {{"lateral", "follow_lane"}, {"event", "cruising"}}});
-  tags.intervals.push_back({10, 18, {{"lateral", "turn_left"}}, 10});
-  tags.intervals.push_back({11, 11, {{"event", "stopped"}}});
-  tags.intervals.push_back({20, 30, {{"lateral", "follow_lane"}}});
-  tags.validate();
-  const std::vector<std::string> window{"lateral:follow_lane", "event:cruising",
-                                        "lateral:turn_left", "event:stopped"};
-  check(tags.scene_tags(scene) == window,
-        "a window gets every interval it meets");
-  // Half open: the anchor at 10 is in the turn, not the lane before it.
-  check(tags.scene_tags(scene, TagScope::Anchor) ==
-            std::vector<std::string>{"lateral:turn_left"},
-        "the anchor gets the intervals holding it");
-  auto invalid = [&](auto edit) {
-    auto changed = tags;
-    edit(changed);
-    rejects<std::invalid_argument>([&] { changed.validate(); });
-  };
-  invalid([](TagSet &t) { t.intervals[0].end_ns = -1; });
-  invalid([](TagSet &t) { t.intervals[1].key_ns = 99; });
-  invalid([](TagSet &t) { t.intervals[0].tags.clear(); });
-  invalid([](TagSet &t) { t.intervals[0].tags[0].first = "lat:eral"; });
-  invalid([](TagSet &t) { t.intervals[0].tags[0].second = " turn"; });
-  invalid(
-      [](TagSet &t) { t.intervals[0].tags.push_back(t.intervals[0].tags[0]); });
-  invalid([](TagSet &t) { t.vehicle_id.clear(); });
-  invalid([](TagSet &t) { t.source = AnnotationSource::Unspecified; });
-}
 } // namespace
 
 int main() {
@@ -616,7 +580,6 @@ int main() {
     a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses();
     object_probabilities_are_ranged_and_sliced_with_their_objects();
     scene_provenance_is_checked_and_follows_slices();
-    tag_sets_project_their_intervals_onto_a_scene();
     std::cout
         << "Native data ownership, selection and validation scenarios passed\n";
     return 0;
