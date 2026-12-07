@@ -66,8 +66,7 @@ def to_proto(
     taxonomy = scene.scene_metadata.label_taxonomy
     if taxonomy is not None:
         metadata.label_taxonomy.version = taxonomy.version
-        if taxonomy.mapping is not None:
-            metadata.label_taxonomy.mapping.names.update(taxonomy.mapping)
+        metadata.label_taxonomy.mapping.update(taxonomy.mapping)
     if scene.scene_metadata.tag_taxonomy is not None:
         write_block(scene.scene_metadata.tag_taxonomy, metadata.tag_taxonomy)
     tags = scene.scene_metadata.tags
@@ -245,13 +244,16 @@ def from_proto(
             else TagSet.from_legacy(tuple(metadata.legacy_tags)),
             label_taxonomy=LabelTaxonomy(
                 metadata.label_taxonomy.version,
-                dict(metadata.label_taxonomy.mapping.names)
-                if metadata.label_taxonomy.HasField("mapping")
-                else None,
+                dict(metadata.label_taxonomy.mapping),
             )
             if metadata.HasField("label_taxonomy")
             else None,
-            tag_taxonomy=read_block(metadata.tag_taxonomy, TagTaxonomy)
+            tag_taxonomy=TagTaxonomy(
+                metadata.tag_taxonomy.version,
+                metadata.tag_taxonomy.description
+                if metadata.tag_taxonomy.HasField("description")
+                else None,
+            )
             if metadata.HasField("tag_taxonomy")
             else None,
             vehicle_id=metadata.vehicle_id if metadata.HasField("vehicle_id") else None,

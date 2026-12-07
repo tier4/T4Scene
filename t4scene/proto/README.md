@@ -101,7 +101,7 @@ All object labels in a Scene, including perception and camera annotations, use
 one vocabulary from `scene_metadata.label_taxonomy`. The default is
 [`t4scene/perception-labels@1`](../taxonomy/perception-labels-v1.yaml), with
 the IDs used in v0.1.0. The `version` field identifies an externally managed
-vocabulary. A producer can embed the complete ID-to-name mapping once for a
+vocabulary. An empty mapping uses the vocabulary by reference. A producer can embed the complete ID-to-name mapping once for a
 private vocabulary. Remap detector classes before combining them with reference
 labels from a different vocabulary. In particular, two IDs with the same numeric
 value in separate source vocabularies can mean different things. A standalone
@@ -312,8 +312,8 @@ instant. The SDK's `scene_tags` query returns whole-sample labels plus the
 intervals overlapping the requested window or containing its anchor.
 
 Keys and values are free-form strings. `SceneMetadata.tag_taxonomy.version`
-can reference a vocabulary such as `team/driving-events@2`. Its optional
+identifies a vocabulary such as `team/driving-events@2`. Its optional
 `description` can explain the keys and their values directly, for example,
 “maneuver=lane_change means that the ego vehicle crossed into an adjacent lane.”
-A producer can send either field, both, or omit the entire tag taxonomy.
+Omit the entire tag taxonomy for free-form tags. When present, it requires a nonempty version.
 Vehicle and recording identities are available on the enclosing Scene metadata.

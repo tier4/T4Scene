@@ -55,7 +55,7 @@ def test_private_vocabulary_validates_both_gt_and_perception(packed_scene):
     )
     packed_scene.perception_output = [detection] * len(packed_scene.timestamps_ns)
     wire = packed_scene.to_proto()
-    assert dict(wire.scene_metadata.label_taxonomy.mapping.names) == {101: "cart"}
+    assert dict(wire.scene_metadata.label_taxonomy.mapping) == {101: "cart"}
     assert "label_taxonomy" not in wire.annotations.values.DESCRIPTOR.fields_by_name
     detection.objects.boxes.labels[0] = 102
     with pytest.raises(ValueError, match="category index"):

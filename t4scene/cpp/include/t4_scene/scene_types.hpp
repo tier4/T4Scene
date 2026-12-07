@@ -61,11 +61,12 @@ struct TagSet {
                                       TagScope = TagScope::Window) const;
 };
 struct TagTaxonomy {
-  std::optional<std::string> version{}, description{};
+  std::string version;
+  std::optional<std::string> description{};
 };
 struct LabelTaxonomy {
   std::string version;
-  std::optional<std::map<int64_t, std::string>> mapping{};
+  std::map<int64_t, std::string> mapping{};
 };
 struct SceneMetadata {
   std::string scene_id{};

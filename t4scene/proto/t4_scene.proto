@@ -9,15 +9,12 @@ import "common.proto";
 import public "objects.proto";
 import "perception_output.proto";
 
-message LabelMapping {
-  map<int64, string> names = 1; // Complete ID-to-class-name mapping.
-}
 message LabelTaxonomy {
   string version = 1; // Qualified version, e.g. t4scene/perception-labels@1.
-  LabelMapping mapping = 2; // Optional inline definition for private vocabularies.
+  map<int64, string> mapping = 2; // Empty when the vocabulary is supplied by reference.
 }
 message TagTaxonomy {
-  optional string version = 1; // Qualified version, e.g. team/driving-events@2.
+  string version = 1; // Required, nonempty qualified version, e.g. team/driving-events@2.
   optional string description = 2; // Human-readable explanation of the keys and values.
 }
 message SceneMetadata {
@@ -230,6 +227,6 @@ message TagInterval {
   repeated Tag tags = 3;
 }
 message TagSet {
-  repeated Tag sample = 1; // Applies to the entire sample.
+  repeated Tag sample = 1; // Whole-Scene labels without timestamps, including migrated v0.1.0 tags.
   repeated TagInterval intervals = 2;
 }

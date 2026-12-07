@@ -330,6 +330,7 @@ def test_single_row_route_table(cpp_exchange, rich_scene, tmp_path, row):
         "polygon",
         "tag",
         "tag-space",
+        "tag-version",
     ],
 )
 def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path, case):
@@ -377,7 +378,9 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
     wire = scene.to_proto(validate=False)
     if case == "map-planar":
         wire.map.global_origin.cos_yaw = 0
-    if case.startswith("tag"):
+    if case == "tag-version":
+        wire.scene_metadata.tag_taxonomy.ClearField("version")
+    elif case in ("tag", "tag-space"):
         wire.scene_metadata.legacy_tags.append("rain" if case == "tag" else "rain:\u3000heavy")
     with pytest.raises(ValueError):
         T4Scene.from_proto(wire)

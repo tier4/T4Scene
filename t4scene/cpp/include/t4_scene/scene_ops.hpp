@@ -276,14 +276,14 @@ inline void check_polygon(const PolygonAnnotations &group) {
 inline void check_labels(const Annotations &value,
                          const std::optional<LabelTaxonomy> &taxonomy) {
   bool builtin = !taxonomy || taxonomy->version == default_label_taxonomy;
-  if (!builtin && !taxonomy->mapping)
+  if (!builtin && taxonomy->mapping.empty())
     return;
   auto check = [&](const auto &group) {
     if (group && group->labels)
       for (std::size_t i = 0; i < group->labels->size(); ++i)
         if (auto id = group->labels->get(i))
           require(builtin ? perception_label_name_v1(*id) != nullptr
-                          : taxonomy->mapping->count(*id) != 0,
+                          : taxonomy->mapping.count(*id) != 0,
                   "unknown public category index");
   };
   check(value.boxes);
@@ -594,22 +594,19 @@ inline void T4Scene::validate() const {
   };
   if (scene_metadata.tag_taxonomy) {
     const auto &taxonomy = *scene_metadata.tag_taxonomy;
-    require(taxonomy.version || taxonomy.description,
-            "tag taxonomy needs a version or description");
-    for (const auto *text : {&taxonomy.version, &taxonomy.description})
-      require(!*text || valid_name(**text),
-              "tag taxonomy fields must be nonempty and trimmed");
+    require(valid_name(taxonomy.version), "invalid tag taxonomy version");
+    require(!taxonomy.description || valid_name(*taxonomy.description),
+            "invalid tag taxonomy description");
   }
   if (scene_metadata.label_taxonomy) {
     const auto &taxonomy = *scene_metadata.label_taxonomy;
     require(valid_name(taxonomy.version), "invalid label taxonomy version");
-    if (taxonomy.mapping) {
-      require(!taxonomy.mapping->empty(), "empty inline label mapping");
+    if (!taxonomy.mapping.empty()) {
       bool builtin = taxonomy.version == default_label_taxonomy;
       if (builtin)
-        require(taxonomy.mapping->size() == perception_label_count_v1,
+        require(taxonomy.mapping.size() == perception_label_count_v1,
                 "incomplete built-in vocabulary");
-      for (const auto &[id, name] : *taxonomy.mapping) {
+      for (const auto &[id, name] : taxonomy.mapping) {
         require(valid_name(name), "invalid class name");
         if (builtin)
           require(perception_label_name_v1(id) &&

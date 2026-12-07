@@ -45,6 +45,7 @@ def test_source_taxonomy_and_vehicle_round_trip_and_follow_slices():
     assert message.scene_metadata.vehicle_id == "vehicle-7"
     restored = from_proto(message)
     restored.validate()
+    assert restored.scene_metadata.label_taxonomy.mapping == {}
     assert restored.annotations.source == "human"
     assert restored.scene_metadata.vehicle_id == "vehicle-7"
     assert restored.scene_metadata.label_taxonomy.version == "example/objects@1"

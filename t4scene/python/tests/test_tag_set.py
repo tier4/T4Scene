@@ -85,7 +85,6 @@ def test_invalid_interval_on_wire():
     "taxonomy",
     [
         TagTaxonomy(version="team/events@2"),
-        TagTaxonomy(description="lane_change means the ego crossed into an adjacent lane."),
         TagTaxonomy("team/events@2", "The maneuver key describes the ego vehicle."),
     ],
 )

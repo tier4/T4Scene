@@ -186,16 +186,13 @@ inline void write(const ::t4scene::SceneMetadata &in,
   if (in.label_taxonomy) {
     auto *taxonomy = out.mutable_label_taxonomy();
     taxonomy->set_version(in.label_taxonomy->version);
-    if (in.label_taxonomy->mapping) {
-      auto *names = taxonomy->mutable_mapping()->mutable_names();
-      for (const auto &[key, value] : *in.label_taxonomy->mapping)
-        (*names)[key] = value;
-    }
+    auto *mapping = taxonomy->mutable_mapping();
+    for (const auto &[key, value] : in.label_taxonomy->mapping)
+      (*mapping)[key] = value;
   }
   if (in.tag_taxonomy) {
     auto *taxonomy = out.mutable_tag_taxonomy();
-    if (in.tag_taxonomy->version)
-      taxonomy->set_version(*in.tag_taxonomy->version);
+    taxonomy->set_version(in.tag_taxonomy->version);
     if (in.tag_taxonomy->description)
       taxonomy->set_description(*in.tag_taxonomy->description);
   }
@@ -214,16 +211,12 @@ inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   if (in.has_label_taxonomy()) {
     auto &taxonomy = out.label_taxonomy.emplace();
     taxonomy.version = in.label_taxonomy().version();
-    if (in.label_taxonomy().has_mapping()) {
-      auto &names = taxonomy.mapping.emplace();
-      for (const auto &entry : in.label_taxonomy().mapping().names())
-        names.emplace(entry.first, entry.second);
-    }
+    for (const auto &entry : in.label_taxonomy().mapping())
+      taxonomy.mapping.emplace(entry.first, entry.second);
   }
   if (in.has_tag_taxonomy()) {
     auto &taxonomy = out.tag_taxonomy.emplace();
-    if (in.tag_taxonomy().has_version())
-      taxonomy.version = in.tag_taxonomy().version();
+    taxonomy.version = in.tag_taxonomy().version();
     if (in.tag_taxonomy().has_description())
       taxonomy.description = in.tag_taxonomy().description();
   }

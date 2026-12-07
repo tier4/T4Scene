@@ -38,15 +38,14 @@ SceneMetadata metadata(const py::object &value) {
   const auto tag_taxonomy = value.attr("tag_taxonomy");
   if (!tag_taxonomy.is_none()) {
     out.tag_taxonomy = t4scene::TagTaxonomy{
-        tag_taxonomy.attr("version").cast<std::optional<std::string>>(),
+        tag_taxonomy.attr("version").cast<std::string>(),
         tag_taxonomy.attr("description").cast<std::optional<std::string>>()};
   }
   const auto taxonomy = value.attr("label_taxonomy");
   if (!taxonomy.is_none()) {
     out.label_taxonomy = t4scene::LabelTaxonomy{
         taxonomy.attr("version").cast<std::string>(),
-        taxonomy.attr("mapping")
-            .cast<std::optional<std::map<int64_t, std::string>>>()};
+        taxonomy.attr("mapping").cast<std::map<int64_t, std::string>>()};
   }
   const auto tags = value.attr("tags");
   out.tags.sample = tags.attr("sample").cast<std::vector<t4scene::Tag>>();
