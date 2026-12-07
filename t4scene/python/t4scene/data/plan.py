@@ -51,6 +51,11 @@ class EgoPlan:
     decision anchor (``timestamps_ns[current_index]``). Pose ``n`` of every
     candidate is at ``timestamp_ns + (n + 1) * interval_ns``; the anchor pose is
     not stored. The poses do not change when the Scene is sliced or reanchored.
+
+    ``scene_id`` identifies a sample within its source, so the key is unique only
+    within one source. ``is_for`` compares the key and nothing else; a caller that
+    holds Scenes of several sources scopes the lookup itself, for example by
+    ``scene_sha256``.
     """
 
     scene_id: str
@@ -102,6 +107,7 @@ class EgoPlan:
     def timestamps_ns(self) -> np.ndarray:
         """int64 [N]: the time of each pose on the Scene's clock."""
         steps = np.arange(1, self.poses.shape[1] + 1, dtype=np.int64)
+        # int64 wraparound is exact: a valid plan ends within int64.
         return np.int64(self.timestamp_ns) + steps * np.int64(self.interval_ns)
 
     @validate_snapshot
@@ -179,7 +185,11 @@ class PlanSource:
 
 @dataclass(slots=True)
 class EgoPlans:
-    """The plans of one planner, each for a different Scene anchor."""
+    """The plans of one planner over one source of Scenes, each for a different anchor.
+
+    ``(scene_id, timestamp_ns)`` is unique only within a source, so a collection
+    refuses two plans with the same key. Keep one collection per source.
+    """
 
     plans: Sequence[EgoPlan] = field(default_factory=list)
     source: PlanSource | None = None  # What made the plans.

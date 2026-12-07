@@ -257,8 +257,16 @@ agreeing on anything but this contract.
 
 A plan names the Scene it was made from with `scene_id` and `timestamp_ns`.
 `timestamp_ns` is that Scene's decision anchor, `timestamps_ns[current_index]`.
-The key holds no file path and no row index, so it stays valid when the Scene
-is stored elsewhere or sliced to another window around the same anchor.
+`timestamp_ns` is required and has explicit presence: a message without it is
+refused, because zero is a valid anchor. The key holds no file path and no row
+index, so it stays valid when the Scene is stored elsewhere or sliced to another
+window around the same anchor.
+
+`scene_id` identifies a sample within its source, not across sources, so the key
+is unique only within one source. Two recordings can both have a sample with the
+same `scene_id` and anchor. An `EgoPlans` message therefore holds the plans of
+one source; a reader that holds Scenes of several sources keeps one `EgoPlans`
+per source, or scopes its lookups itself, for example by `scene_sha256`.
 
 `poses` is float64 `[K,N,3]`: `K` candidates of `N` poses, each `x`, `y` in
 metres and `yaw` in radians. The axes are the vehicle axes of the ego pose at
@@ -282,7 +290,8 @@ and `interval_ns`. It has no free-form fields either: model-private values stay
 with the model that produced them.
 
 `EgoPlans` holds the plans of one planner, for example over an evaluation run.
-Each `(scene_id, timestamp_ns)` pair appears once. Its optional `PlanSource`
+Each `(scene_id, timestamp_ns)` pair appears once, so the plans come from one
+source of Scenes. Its optional `PlanSource`
 states what made the plans, each as a typed field: the method `name`, the model
 or code `revision`, the `training_data`, the Scene fields the planner read
 (`inputs`, by T4Scene field name, each once), and the model's `parameters`. Two

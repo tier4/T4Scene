@@ -53,6 +53,7 @@ inline ::t4scene::PlanSource read(const wire::PlanSource &in) {
 }
 inline ::t4scene::EgoPlan read(const wire::EgoPlan &in) {
   require(in.has_poses(), "plan poses must be present");
+  require(in.has_timestamp_ns(), "plan timestamp_ns must be present");
   ::t4scene::EgoPlan out;
   out.scene_id = in.scene_id();
   out.timestamp_ns = in.timestamp_ns();

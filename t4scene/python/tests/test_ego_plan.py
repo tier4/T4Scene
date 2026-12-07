@@ -186,3 +186,46 @@ def test_a_plan_source_states_typed_facts_only(source, message):
 def test_a_plan_source_names_every_scene_input_it_may_state():
     assert set(PLAN_INPUTS) <= set(pb.T4Scene.DESCRIPTOR.fields_by_name)
     PlanSource("p", inputs=PLAN_INPUTS).validate()
+
+
+def test_the_decoder_requires_the_anchor_but_accepts_an_explicit_zero():
+    message = EgoPlan("drive/0001", 0, 100, _poses()).to_proto()
+    assert message.HasField("timestamp_ns")
+    assert EgoPlan.from_proto(message).timestamp_ns == 0
+    message.ClearField("timestamp_ns")
+    with pytest.raises(ValueError, match="timestamp_ns must be present"):
+        EgoPlan.from_proto(message)
+    with pytest.raises(ValueError, match="timestamp_ns must be present"):
+        EgoPlans.from_proto(pb.EgoPlans(plans=[message]), validate=False)
+
+
+def test_plan_keys_are_unique_within_one_source_only(scene):
+    # Scenes of two recordings can share scene_id and anchor; one collection cannot hold both.
+    first = EgoPlan.for_scene(scene, _poses(), 100, scene_sha256="aa" * 32)
+    second = EgoPlan.for_scene(scene, _poses(), 100, scene_sha256="bb" * 32)
+    with pytest.raises(ValueError, match="one plan per Scene anchor"):
+        EgoPlans([first, second]).validate()
+    # find keys on (scene_id, anchor) alone: callers scope lookups, one collection per source.
+    assert EgoPlans([second]).find(scene) is second
+
+
+def test_a_torch_plan_is_copied_to_cpu_once_per_plan(scene, monkeypatch):
+    torch = pytest.importorskip("torch")
+    from t4scene.data import array_ops
+    from t4scene.protobuf import plans as plans_module
+
+    calls = []
+    original = array_ops.to_numpy
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(array_ops, "to_numpy", counting)
+    monkeypatch.setattr(plans_module, "to_numpy", counting)
+    plans = [
+        EgoPlan.for_scene(scene, torch.tensor(_poses()), 100),
+        EgoPlan("drive/0002", 5, 100, torch.tensor(_poses())),
+    ]
+    EgoPlans(plans).to_proto()
+    assert len(calls) == 2

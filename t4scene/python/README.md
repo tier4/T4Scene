@@ -192,7 +192,9 @@ assert restored.find(scene).is_for(scene)
 
 The first pose is one interval after the Scene's anchor; the anchor pose is not
 stored. `find` returns the plan made from a Scene at its decision anchor, or
-`None`. Poses can be NumPy arrays or Torch tensors; encoding takes a detached
+`None`. It matches `(scene_id, timestamp_ns)` only, which is unique within one
+source of Scenes: keep one `EgoPlans` per source, or scope lookups yourself, for
+example by `scene_sha256`. Poses can be NumPy arrays or Torch tensors; encoding takes a detached
 CPU copy. The [wire contract](../proto/README.md#ego-plans) defines the fields,
 and the [plan examples](tests/test_ego_plan.py) show the checks.
 

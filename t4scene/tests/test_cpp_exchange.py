@@ -492,11 +492,32 @@ def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_pa
 
 
 @pytest.mark.parametrize(
+    ("anchor", "interval", "times"),
+    [
+        (0, 100, [100, 200]),  # an explicit zero anchor is valid
+        (-(2**63), 2**62, [-(2**62), 0]),  # the offset exceeds int64, the times fit
+    ],
+)
+def test_plan_times_cross_both_codecs_without_overflow(
+    cpp_exchange, tmp_path, anchor, interval, times
+):
+    plan = EgoPlan("drive/0001", anchor, interval, np.zeros((1, 2, 3)))
+    assert plan.timestamps_ns.tolist() == times
+    wire = EgoPlans([plan]).to_proto()
+    assert wire.plans[0].HasField("timestamp_ns")
+    source, output = tmp_path / "plans.pb", tmp_path / "output.pb"
+    source.write_bytes(wire.SerializeToString())
+    subprocess.run([cpp_exchange, "--plans", str(source), str(output)], check=True)
+    assert pb.EgoPlans.FromString(output.read_bytes()) == wire
+
+
+@pytest.mark.parametrize(
     "case",
     [
         "interval",
         "scene_id",
         "poses_missing",
+        "timestamp_missing",
         "shape",
         "dtype",
         "nan",
@@ -516,6 +537,8 @@ def test_both_decoders_reject_invalid_plans(cpp_exchange, rich_scene, tmp_path, 
         plan.scene_id = ""
     elif case == "poses_missing":
         plan.ClearField("poses")
+    elif case == "timestamp_missing":
+        plan.ClearField("timestamp_ns")
     elif case == "shape":
         plan.poses.shape[:] = [2, 9]
     elif case == "dtype":

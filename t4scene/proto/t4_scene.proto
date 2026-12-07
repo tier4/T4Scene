@@ -347,10 +347,16 @@ message ModelData {
 // A planner's output for one decision: candidate ego trajectories from a
 // Scene's decision anchor. Exchanged on its own; a Scene never contains one.
 // (scene_id, timestamp_ns) names the Scene the planner read and its anchor, so
-// neither a file path nor a row index is part of the key.
+// neither a file path nor a row index is part of the key. scene_id identifies a
+// sample within its source (one recording or data list), so the key is unique
+// only within one source: a message of EgoPlans holds the plans of one source,
+// and a reader holding Scenes of several sources scopes its lookups itself, for
+// example by scene_sha256.
 message EgoPlan {
   string scene_id = 1; // Nonempty SceneMetadata.scene_id of that Scene.
-  int64 timestamp_ns = 2; // Its anchor time, timestamps_ns[current_index].
+  // Required: its anchor time, timestamps_ns[current_index]. Zero is a valid
+  // anchor, so decoders refuse a message that omits it.
+  optional int64 timestamp_ns = 2;
   // Positive pose spacing in ns. Pose n is at timestamp_ns + (n + 1) * interval_ns,
   // which must fit int64. The anchor pose itself is not stored.
   int64 interval_ns = 3;
@@ -385,7 +391,8 @@ message PlanSource {
 }
 // The plans of one planner, e.g. over one evaluation run.
 message EgoPlans {
-  repeated EgoPlan plans = 1; // (scene_id, timestamp_ns) pairs are unique.
+  // (scene_id, timestamp_ns) pairs are unique: all plans come from one source of Scenes.
+  repeated EgoPlan plans = 1;
   PlanSource source = 2; // Optional: what made the plans.
 }
 // Time-ranged labels of a drive, kept and exchanged apart from Scenes, so a label

@@ -34,6 +34,8 @@ def _write_plan(plan: EgoPlan, target: pb.EgoPlan, validate: bool) -> None:
 def _read_plan(message: pb.EgoPlan, validate: bool) -> EgoPlan:
     if not message.HasField("poses"):
         raise ValueError("plan poses must be present")
+    if not message.HasField("timestamp_ns"):
+        raise ValueError("plan timestamp_ns must be present")
 
     def array(name):
         if not message.HasField(name):
@@ -72,6 +74,14 @@ def plan_from_proto(message: pb.EgoPlan, *, validate: bool = True) -> EgoPlan:
 
 def plans_to_proto(plans: EgoPlans, *, validate: bool = True) -> pb.EgoPlans:
     """Encode the plans of one planner."""
+    # One CPU snapshot per plan, shared by validation and writing.
+    plans = EgoPlans(
+        [
+            to_numpy(p, detach=True, copy_arrays=False) if contains_tensor(p) else p
+            for p in plans.plans
+        ],
+        plans.source,
+    )
     if validate:
         plans.validate()
     result = pb.EgoPlans()

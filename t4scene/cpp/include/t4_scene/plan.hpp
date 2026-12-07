@@ -47,7 +47,10 @@ inline const std::vector<std::string> &plan_inputs() {
 // scene_id and timestamp_ns name the Scene the planner read and its decision
 // anchor, timestamps_ns[current_index]. Pose n of every candidate is at
 // timestamp_ns + (n + 1) * interval_ns; the anchor pose is not stored. The
-// poses do not change when the Scene is sliced or reanchored.
+// poses do not change when the Scene is sliced or reanchored. scene_id
+// identifies a sample within its source, so the key is unique only within one
+// source; is_for compares the key and nothing else, and a caller holding Scenes
+// of several sources scopes the lookup itself, for example by scene_sha256.
 struct EgoPlan {
   std::string scene_id{};
   int64_t timestamp_ns{};
@@ -88,8 +91,10 @@ struct EgoPlan {
   Array<int64_t> timestamps_ns() const {
     validate();
     Array<int64_t> times({poses.shape()[1]});
+    // Unsigned arithmetic: the offset can exceed int64 while the sum fits.
     for (std::size_t n = 0; n < times.size(); ++n)
-      times.mutable_data()[n] = timestamp_ns + int64_t(n + 1) * interval_ns;
+      times.mutable_data()[n] = int64_t(uint64_t(timestamp_ns) +
+                                        uint64_t(n + 1) * uint64_t(interval_ns));
     return times;
   }
   void validate() const {
@@ -101,8 +106,9 @@ struct EgoPlan {
             "plan poses must have shape [K,N,3] with K >= 1 and N >= 1");
     known_finite(poses, "plan poses must be known and finite");
     const auto limit = std::numeric_limits<int64_t>::max();
-    require(shape[1] <= uint64_t(limit / interval_ns) &&
-                timestamp_ns <= limit - int64_t(shape[1]) * interval_ns,
+    // limit - timestamp_ns, which can exceed int64 for a negative anchor.
+    const uint64_t headroom = uint64_t(limit) - uint64_t(timestamp_ns);
+    require(shape[1] <= headroom / uint64_t(interval_ns),
             "plan pose times must fit in int64");
     if (scores) {
       require(scores->shape() == std::vector<uint64_t>{shape[0]},
@@ -145,7 +151,8 @@ struct PlanSource {
   }
 };
 
-// The plans of one planner, each for a different Scene anchor.
+// The plans of one planner over one source of Scenes, each for a different
+// anchor. (scene_id, timestamp_ns) is unique only within a source.
 struct EgoPlans {
   std::vector<EgoPlan> plans{};
   std::optional<PlanSource> source{}; // What made the plans.

@@ -9,7 +9,10 @@ compatibility.
 
 - A planner can return its trajectories as an `EgoPlan`: `[K,N,3]` candidate
   poses in the vehicle axes of a Scene's decision anchor, keyed by `scene_id`
-  and the anchor time, with the pose spacing stated in the message. A plan can
+  and the anchor time (`timestamp_ns`, required: a message without it is
+  refused, since zero is a valid anchor), with the pose spacing stated in the
+  message. `scene_id` is unique within one source, so an `EgoPlans` holds the
+  plans of one source of Scenes and callers scope lookups across sources. A plan can
   also carry a turn-indicator decision and the digest of the stored Scene it
   was made from. `EgoPlans` holds the plans of one planner, with a typed
   `PlanSource` (method, revision, training data, Scene inputs read, parameter
