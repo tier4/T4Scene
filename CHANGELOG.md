@@ -17,7 +17,7 @@ compatibility.
 - `T4SceneOutputs` stores one run for one Scene. Its independent sequences
   `perception_outputs` and `planning_outputs` use measurement time and
   trajectory origin respectively. Each detection group stores its own probability columns.
-- `SceneMetadata.label_taxonomy_version` references the public object vocabulary.
+- `SceneMetadata.label_version` references the public object vocabulary.
   Omitting it selects the released v1 IDs. Both SDKs derive these from the same YAML.
 - Breaking change (`breaking-change`): tags now travel in `T4SceneTags`,
   keyed by Scene ID. Each event groups its key/value pairs under one timing.

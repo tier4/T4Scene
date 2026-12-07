@@ -50,7 +50,7 @@ class ObjectAttributes:
     )
     accelerations: Array | None = None  # [N,2]: ax/ay, m/s^2 in Frame/Scene axes.
     labels: Array | None = (
-        None  # [N]: integer IDs in the public vocabulary selected by SceneMetadata.label_taxonomy_version
+        None  # [N]: integer IDs in the public vocabulary selected by SceneMetadata.label_version
     )
     track_ids: Sequence[str | None] | None = (
         None  # [N] stable source IDs; None per row if identity is unavailable.

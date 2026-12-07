@@ -27,9 +27,7 @@ def _scene():
     )
     second = Objects(boxes=BoxObjects(np.zeros((1, 3))), timestamp_ns=200)
     scene = T4Scene.from_frames(
-        SceneMetadata(
-            "drive/0001", vehicle_id="vehicle-7", label_taxonomy_version=DEFAULT_LABEL_TAXONOMY
-        ),
+        SceneMetadata("drive/0001", vehicle_id="vehicle-7", label_version=DEFAULT_LABEL_TAXONOMY),
         [T4Frame(0, 100, annotations=first), T4Frame(1, 200, annotations=second)],
     )
     scene.scene_metadata.object_annotation_source = "human"
@@ -47,10 +45,10 @@ def test_source_taxonomy_and_vehicle_round_trip_and_follow_slices():
     restored.validate()
     assert restored.scene_metadata.object_annotation_source == "human"
     assert restored.scene_metadata.vehicle_id == "vehicle-7"
-    assert restored.scene_metadata.label_taxonomy_version == DEFAULT_LABEL_TAXONOMY
+    assert restored.scene_metadata.label_version == DEFAULT_LABEL_TAXONOMY
     sliced = restored.slice_time(1, 2)
     assert sliced.scene_metadata.object_annotation_source == "human"
-    assert sliced.scene_metadata.label_taxonomy_version == DEFAULT_LABEL_TAXONOMY
+    assert sliced.scene_metadata.label_version == DEFAULT_LABEL_TAXONOMY
 
 
 def test_absent_facts_stay_absent():
@@ -60,7 +58,7 @@ def test_absent_facts_stay_absent():
     scene = _scene()
     scene.scene_metadata.object_annotation_source = None
     scene.scene_metadata = SceneMetadata(
-        "drive/0001", label_taxonomy_version=scene.scene_metadata.label_taxonomy_version
+        "drive/0001", label_version=scene.scene_metadata.label_version
     )
     restored = from_proto(to_proto(scene))
     assert restored.scene_metadata.object_annotation_source is None

@@ -24,7 +24,7 @@ message SceneMetadata {
   optional string recording_id = 2;
   // Nonempty when set: the vehicle that recorded the Scene, as its source names it.
   optional string vehicle_id = 4;
-  optional string label_taxonomy_version = 5; // Object label vocabulary. Default: t4scene/perception-labels@1.
+  optional string label_version = 5; // Object label vocabulary. Default: t4scene/perception-labels@1.
   // Origin of T4Scene.object_annotations only. Omit when unknown.
   ObjectAnnotationSource object_annotation_source = 6;
 }

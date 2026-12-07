@@ -115,7 +115,7 @@ one-to-one with those rows. Known probabilities are finite and in [0,1].
 A mask denotes an unknown probability.
 
 All object labels use the public vocabulary referenced by
-`SceneMetadata.label_taxonomy_version`. Omission selects
+`SceneMetadata.label_version`. Omission selects
 [`t4scene/perception-labels@1`](../taxonomy/perception-labels-v1.yaml).
 Producers map their source classes to this vocabulary. Consumers validate the
 version before interpreting an ID.

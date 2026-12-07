@@ -72,7 +72,7 @@ def rich_scene(packed_scene):
     )
     scene.ego.position_covariances_3d.mask[2] = True
     scene.scene_metadata.object_annotation_source = "simulator"
-    scene.scene_metadata.label_taxonomy_version = DEFAULT_LABEL_TAXONOMY
+    scene.scene_metadata.label_version = DEFAULT_LABEL_TAXONOMY
     scene.scene_metadata.vehicle_id = "vehicle-7"
     scene.map = MapReference(
         sha256="a" * 64,

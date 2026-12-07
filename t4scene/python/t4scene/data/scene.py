@@ -50,13 +50,13 @@ class SceneMetadata:
     # The vehicle that recorded the Scene, as its source names it.
     vehicle_id: str | None = field(default=None, kw_only=True)
 
-    label_taxonomy_version: str | None = None
+    label_version: str | None = None
     object_annotation_source: str | None = field(default=None, kw_only=True)
 
     def validate(self):
         if not isinstance(self.scene_id, str) or not self.scene_id:
             raise ValueError("scene_id must be a nonempty string")
-        if self.label_taxonomy_version not in (None, DEFAULT_LABEL_TAXONOMY):
+        if self.label_version not in (None, DEFAULT_LABEL_TAXONOMY):
             raise ValueError("unsupported public label taxonomy version")
         if self.object_annotation_source not in (
             None,

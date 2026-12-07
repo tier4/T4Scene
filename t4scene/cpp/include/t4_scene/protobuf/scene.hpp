@@ -189,8 +189,8 @@ inline void write(const ::t4scene::SceneMetadata &in,
   if (in.vehicle_id) {
     out.set_vehicle_id(*in.vehicle_id);
   }
-  if (in.label_taxonomy_version)
-    out.set_label_taxonomy_version(*in.label_taxonomy_version);
+  if (in.label_version)
+    out.set_label_version(*in.label_version);
 }
 inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   ::t4scene::SceneMetadata out;
@@ -206,8 +206,8 @@ inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   if (in.has_vehicle_id()) {
     out.vehicle_id = in.vehicle_id();
   }
-  if (in.has_label_taxonomy_version())
-    out.label_taxonomy_version = in.label_taxonomy_version();
+  if (in.has_label_version())
+    out.label_version = in.label_version();
   return out;
 }
 inline void write(const ::t4scene::EgoShape &in, wire::EgoShape &out) {

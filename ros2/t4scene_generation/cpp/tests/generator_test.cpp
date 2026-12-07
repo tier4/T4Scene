@@ -449,7 +449,7 @@ int main(int argc, char **argv) {
               window.ego->tire_steering_angles->at(36) == 0.25,
           "rows before the first admitted steering measurement must be missing");
     SceneMetadata invalid_metadata{"invalid"};
-    invalid_metadata.label_taxonomy_version = "private";
+    invalid_metadata.label_version = "private";
     const auto rejects_invalid_metadata = [](auto &&operation) {
       try {
         operation();

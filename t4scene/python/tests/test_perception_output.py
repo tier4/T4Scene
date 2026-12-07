@@ -39,7 +39,7 @@ def test_detection_requires_geometry():
 
 def test_labels_are_public_in_scenes_and_standalone_outputs():
     with pytest.raises(ValueError, match="public label taxonomy"):
-        SceneMetadata("drive", label_taxonomy_version="private@1")
+        SceneMetadata("drive", label_version="private@1")
     with pytest.raises(ValueError, match="category index"):
         PerceptionOutput(
             0, boxes=Detections(BoxObjects(np.zeros((1, 3)), labels=np.array([101])))

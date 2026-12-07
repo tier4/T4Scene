@@ -64,8 +64,8 @@ def to_proto(
         metadata.object_annotation_source = pb.SceneMetadata.ObjectAnnotationSource.Value(
             scene.scene_metadata.object_annotation_source.upper()
         )
-    if scene.scene_metadata.label_taxonomy_version is not None:
-        metadata.label_taxonomy_version = scene.scene_metadata.label_taxonomy_version
+    if scene.scene_metadata.label_version is not None:
+        metadata.label_version = scene.scene_metadata.label_version
     if scene.scene_metadata.recording_id is not None:
         metadata.recording_id = scene.scene_metadata.recording_id
     if scene.scene_metadata.vehicle_id is not None:
@@ -224,9 +224,7 @@ def from_proto(
             ).lower()
             if metadata.object_annotation_source
             else None,
-            label_taxonomy_version=metadata.label_taxonomy_version
-            if metadata.HasField("label_taxonomy_version")
-            else None,
+            label_version=metadata.label_version if metadata.HasField("label_version") else None,
             vehicle_id=metadata.vehicle_id if metadata.HasField("vehicle_id") else None,
         ),
         current_index=message.current_index if current_index is None else current_index,

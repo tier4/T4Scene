@@ -78,7 +78,7 @@ struct SceneMetadata {
   // Nonempty when set: the vehicle that recorded the Scene, as its source names
   // it.
   std::optional<std::string> vehicle_id{};
-  std::optional<std::string> label_taxonomy_version{};
+  std::optional<std::string> label_version{};
   ObjectAnnotationSource object_annotation_source =
       ObjectAnnotationSource::Unspecified;
 };

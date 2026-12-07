@@ -629,8 +629,8 @@ inline void T4Scene::validate() const {
           "unknown object annotation source");
   require(!scene_metadata.scene_id.empty(),
           "scene_id must be a nonempty string");
-  if (scene_metadata.label_taxonomy_version)
-    require(*scene_metadata.label_taxonomy_version == default_label_taxonomy,
+  if (scene_metadata.label_version)
+    require(*scene_metadata.label_version == default_label_taxonomy,
             "unsupported public label taxonomy version");
   if (object_annotations)
     check_labels(object_annotations->values);
