@@ -14,12 +14,12 @@ from t4scene.data.camera import Camera, Cameras
 from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
 from t4scene.data.objects import CylinderObjects
-from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
+from t4scene import SceneOutput, SceneOutputs, PlanningOutput
 from t4scene.data.perception import PerceptionOutput
 from t4scene.data.tag_set import TagInterval, TagSet, TagTaxonomy
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.ego import EgoShape
-from t4scene.protobuf import common_pb2, planning_output_pb2
+from t4scene.protobuf import common_pb2, output_pb2
 from t4scene.protobuf import t4_scene_pb2 as pb
 from t4scene.requirements import SceneRequirements
 
@@ -75,7 +75,6 @@ def rich_scene(packed_scene):
     scene.scene_metadata.tag_taxonomy = TagTaxonomy(
         "test/events@1", "weather:rain means rainfall during the sample."
     )
-    from t4scene import SceneOutput, PlanningOutput
 
     scene.output = SceneOutput.for_scene(
         scene, perception_output=[], planning_output=PlanningOutput(100, np.zeros((1, 2, 3)))
@@ -473,18 +472,14 @@ def _plans(scene):
     poses = np.zeros((2, 3, 3))
     poses[..., 0] = [1.0, 2.0, 3.0]
     poses[1, :, 1:] = [[0.1, 0.01], [0.2, 0.02], [0.3, 0.03]]
-    return EgoPlans(
+    return SceneOutputs(
         [
-            EgoPlan.for_scene(
-                scene,
-                poses,
-                100_000_000,
-                np.array([0.75, 0.25]),
-                turn_indicator=3,
+            SceneOutput.for_scene(
+                scene, planning_output=PlanningOutput(100_000_000, poses, np.array([0.75, 0.25]), 3)
             ),
-            EgoPlan("another-scene", -5, 1, poses[:1, :1]),
-        ],
-        source=PlanSource("planner", "1.2"),
+            SceneOutput("another-scene", -5, planning_output=PlanningOutput(1, poses[:1, :1])),
+            SceneOutput("perception-only", 0, perception_output=[None]),
+        ]
     )
 
 
@@ -492,24 +487,27 @@ def test_plans_roundtrip_through_cpp(cpp_exchange, rich_scene, tmp_path):
     wire = _plans(rich_scene).to_proto()
     source, output = tmp_path / "plans.pb", tmp_path / "output.pb"
     source.write_bytes(wire.SerializeToString())
-    subprocess.run([cpp_exchange, "--plans", str(source), str(output)], check=True)
-    actual = planning_output_pb2.EgoPlans.FromString(output.read_bytes())
+    subprocess.run([cpp_exchange, "--outputs", str(source), str(output)], check=True)
+    actual = output_pb2.SceneOutputs.FromString(output.read_bytes())
     assert actual == wire
-    assert EgoPlans.from_proto(actual).find(rich_scene).scores.tolist() == [0.75, 0.25]
+    assert SceneOutputs.from_proto(actual).find(rich_scene).planning_output.scores.tolist() == [
+        0.75,
+        0.25,
+    ]
 
 
 def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_path):
     scene_file, plans_file = tmp_path / "native.pb", tmp_path / "plans.pb"
     subprocess.run([cpp_exchange, "--make", str(scene_file)], check=True)
-    subprocess.run([cpp_exchange, "--plans", "--make", str(plans_file)], check=True)
+    subprocess.run([cpp_exchange, "--outputs", "--make", str(plans_file)], check=True)
     scene = T4Scene.from_proto(pb.T4Scene.FromString(scene_file.read_bytes()))
-    plans = EgoPlans.from_proto(planning_output_pb2.EgoPlans.FromString(plans_file.read_bytes()))
+    plans = SceneOutputs.from_proto(output_pb2.SceneOutputs.FromString(plans_file.read_bytes()))
     plan = plans.find(scene)
-    assert plans.source == PlanSource("native-planner") and plan is not None
-    assert (plan.timestamp_ns, plan.interval_ns) == (200, 100)
-    assert plan.timestamps_ns.tolist() == [300, 400]
-    np.testing.assert_array_equal(plan.poses, [[[1, 0, 0], [2, 0.5, 0.1]]])
-    assert plan.scores is None
+    assert plan is not None
+    assert (plan.timestamp_ns, plan.planning_output.interval_ns) == (200, 100)
+    assert plan.planning_output.timestamps_ns(plan.timestamp_ns).tolist() == [300, 400]
+    np.testing.assert_array_equal(plan.planning_output.poses, [[[1, 0, 0], [2, 0.5, 0.1]]])
+    assert plan.planning_output.scores is None
 
 
 @pytest.mark.parametrize(
@@ -522,14 +520,16 @@ def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_pa
 def test_plan_times_cross_both_codecs_without_overflow(
     cpp_exchange, tmp_path, anchor, interval, times
 ):
-    plan = EgoPlan("drive/0001", anchor, interval, np.zeros((1, 2, 3)))
-    assert plan.timestamps_ns.tolist() == times
-    wire = EgoPlans([plan]).to_proto()
-    assert wire.plans[0].HasField("timestamp_ns")
+    plan = SceneOutput(
+        "drive/0001", anchor, planning_output=PlanningOutput(interval, np.zeros((1, 2, 3)))
+    )
+    assert plan.planning_output.timestamps_ns(plan.timestamp_ns).tolist() == times
+    wire = SceneOutputs([plan]).to_proto()
+    assert wire.outputs[0].HasField("timestamp_ns")
     source, output = tmp_path / "plans.pb", tmp_path / "output.pb"
     source.write_bytes(wire.SerializeToString())
-    subprocess.run([cpp_exchange, "--plans", str(source), str(output)], check=True)
-    assert planning_output_pb2.EgoPlans.FromString(output.read_bytes()) == wire
+    subprocess.run([cpp_exchange, "--outputs", str(source), str(output)], check=True)
+    assert output_pb2.SceneOutputs.FromString(output.read_bytes()) == wire
 
 
 @pytest.mark.parametrize(
@@ -549,7 +549,7 @@ def test_plan_times_cross_both_codecs_without_overflow(
 )
 def test_both_decoders_reject_invalid_plans(cpp_exchange, rich_scene, tmp_path, case):
     wire = _plans(rich_scene).to_proto()
-    plan = wire.plans[0]
+    plan = wire.outputs[0]
     if case == "interval":
         plan.planning_output.interval_ns = 0
     elif case == "scene_id":
@@ -571,13 +571,13 @@ def test_both_decoders_reject_invalid_plans(cpp_exchange, rich_scene, tmp_path, 
         plan.planning_output.scores.shape[:] = [1]
         plan.planning_output.scores.data = np.zeros(1).tobytes()
     else:
-        wire.plans[1].CopyFrom(plan)
+        wire.outputs[1].CopyFrom(plan)
     with pytest.raises(ValueError):
-        EgoPlans.from_proto(wire)
+        SceneOutputs.from_proto(wire)
     source = tmp_path / "invalid.pb"
     source.write_bytes(wire.SerializeToString())
     result = subprocess.run(
-        [cpp_exchange, "--plans", source, tmp_path / "out"], capture_output=True
+        [cpp_exchange, "--outputs", source, tmp_path / "out"], capture_output=True
     )
     assert result.returncode != 0 and result.stderr
 
@@ -645,8 +645,6 @@ def test_both_decoders_reject_invalid_tag_sets(cpp_exchange, tmp_path, case):
 def test_scene_output_is_the_same_message_attached_or_standalone(
     cpp_exchange, rich_scene, tmp_path, perception, planning
 ):
-    from t4scene import SceneOutput
-    from t4scene.protobuf import scene_output_pb2
 
     output = rich_scene.output
     if not perception:
@@ -658,7 +656,7 @@ def test_scene_output_is_the_same_message_attached_or_standalone(
     source, target = tmp_path / "output.pb", tmp_path / "restored.pb"
     source.write_bytes(embedded.SerializeToString())
     subprocess.run([cpp_exchange, "--output", source, target], check=True)
-    decoded = SceneOutput.from_proto(scene_output_pb2.SceneOutput.FromString(target.read_bytes()))
+    decoded = SceneOutput.from_proto(output_pb2.SceneOutput.FromString(target.read_bytes()))
     assert decoded.to_proto() == embedded
     rich_scene.output = None
     assert not rich_scene.to_proto().HasField("output")

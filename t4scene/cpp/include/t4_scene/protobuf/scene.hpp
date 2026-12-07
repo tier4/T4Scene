@@ -1098,6 +1098,20 @@ inline ::t4scene::SceneOutput from_proto(const wire::SceneOutput &message) {
   output.validate();
   return output;
 }
+inline wire::SceneOutputs to_proto(const ::t4scene::SceneOutputs &batch) {
+  batch.validate();
+  wire::SceneOutputs message;
+  for (const auto &output : batch.outputs)
+    record_io::write(output, *message.add_outputs());
+  return message;
+}
+inline ::t4scene::SceneOutputs from_proto(const wire::SceneOutputs &message) {
+  ::t4scene::SceneOutputs batch;
+  for (const auto &output : message.outputs())
+    batch.outputs.push_back(record_io::read(output));
+  batch.validate();
+  return batch;
+}
 inline wire::T4Scene to_proto(const ::t4scene::T4Scene &scene) {
   scene.validate();
   wire::T4Scene message;

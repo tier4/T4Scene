@@ -28,13 +28,13 @@ class PerceptionOutput:
                 raise ValueError("perception probabilities must be in [0, 1]")
 
     def to_proto(self, *, validate=True):
-        from t4scene.protobuf import perception_output_pb2
+        from t4scene.protobuf import output_pb2
         from t4scene.protobuf.blocks import write_block
 
         value = to_numpy(self, detach=True, copy_arrays=False) if contains_tensor(self) else self
         if validate:
             value.validate()
-        message = perception_output_pb2.PerceptionOutput()
+        message = output_pb2.PerceptionOutput()
         write_block(value, message)
         return message
 

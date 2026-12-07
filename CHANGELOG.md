@@ -13,9 +13,9 @@ compatibility.
   new name.
 - `SceneOutput` can be exchanged independently or attached at `scene.output`.
   Its optional perception and planning blocks share the input Scene ID and decision time.
-- `EgoPlan` exchanges candidate poses, sample times, optional scores and the
-  turn-indicator decision. `EgoPlans` groups one planner's outputs within one
-  source of Scenes. `PlanSource` identifies the method and optional revision.
+- `PlanningOutput` holds candidate poses, pose spacing, optional scores and the turn
+  decision. `SceneOutputs.outputs` exchanges a collection of perception or planning results
+  keyed by input Scene and decision time. Evaluation runs keep model names and revisions.
 - `SceneMetadata.label_taxonomy` declares one vocabulary for reference annotations
   and perception output. Omitting it selects the released object category IDs.
   The v1 vocabulary is shipped as YAML with both SDKs. Private vocabularies may
@@ -32,7 +32,7 @@ compatibility.
   use field 5. Upgrade readers before writing structured tags. For example,
   `weather:rain` becomes a sample tag with key `weather` and value `rain`.
 - The generated protobuf definitions are split across `common.proto`,
-  `objects.proto`, `annotations.proto`, `perception_output.proto`, `planning_output.proto`, `scene_output.proto`, and `t4_scene.proto`.
+  `objects.proto`, `annotations.proto`, `output.proto`, and `t4_scene.proto`.
   Compile the full set when generating your own bindings. In Python import
   shared arrays from `common_pb2` and object geometry from `objects_pb2`.
   C++ consumers use the corresponding generated headers in `t4_scene/protobuf/`.

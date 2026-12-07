@@ -572,6 +572,26 @@ inline SceneOutput SceneOutput::for_scene(const T4Scene &scene) {
   return {scene.scene_metadata.scene_id,
           scene.timestamps_ns.at(scene.current_index)};
 }
+inline bool SceneOutput::is_for(const T4Scene &scene) const {
+  return scene_id == scene.scene_metadata.scene_id &&
+         scene.current_index < scene.size() &&
+         timestamp_ns == scene.timestamps_ns.at(scene.current_index);
+}
+inline const SceneOutput *SceneOutputs::find(const T4Scene &scene) const {
+  for (const auto &output : outputs)
+    if (output.is_for(scene))
+      return &output;
+  return nullptr;
+}
+inline void SceneOutputs::validate() const {
+  std::set<std::pair<std::string, int64_t>> keys;
+  for (const auto &output : outputs) {
+    output.validate();
+    scene_detail::require(
+        keys.emplace(output.scene_id, output.timestamp_ns).second,
+        "one output per Scene anchor is allowed");
+  }
+}
 inline void SceneOutput::validate() const {
   scene_detail::require(!scene_id.empty(),
                         "output scene_id must be a nonempty string");

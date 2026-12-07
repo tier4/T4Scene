@@ -1,0 +1,54 @@
+syntax = "proto3";
+package t4scene.protobuf;
+
+import "common.proto";
+import "objects.proto";
+
+// Outputs for one input Scene, independently transferable or attached to it.
+message SceneOutput {
+  string scene_id = 1; // Input sample ID within its source.
+  optional int64 timestamp_ns = 2; // Input decision anchor, including zero.
+  PerceptionSequence perception_output = 3; // One row per input Scene timestamp.
+  PlanningOutput planning_output = 4; // One decision at timestamp_ns.
+}
+
+// Results from one source of Scenes; each (scene_id, timestamp_ns) occurs once.
+message SceneOutputs {
+  repeated SceneOutput outputs = 1;
+}
+
+// One perception observation in the owning Scene axes. objects.timestamp_ns is
+// the observation time on the recording clock. An empty objects batch is observed.
+message PerceptionOutput {
+  Objects objects = 1;
+  // Optional float64 [N], rows in box, cylinder, polygon order. Mask unknown
+  // probabilities. Each known probability is finite and lies in [0,1].
+  NumericArray label_probabilities = 2;
+  NumericArray existence_probabilities = 3;
+}
+message PerceptionRow {
+  PerceptionOutput value = 1; // Absent when this frame has no observation.
+}
+message PerceptionSequence {
+  repeated PerceptionRow rows = 1; // One per Scene grid time.
+}
+
+// Trajectories relative to the decision anchor in the enclosing SceneOutput.
+message PlanningOutput {
+  // Positive pose spacing in ns. Pose n is at timestamp_ns + (n + 1) * interval_ns,
+  // which must fit int64. The anchor pose itself is not stored.
+  int64 interval_ns = 1;
+  // float64 [K,N,3], K >= 1 candidates of N >= 1 poses, finite, no masked elements.
+  // Each pose is x, y in metres and yaw in radians, in the vehicle axes of the
+  // ego pose at timestamp_ns (x forward, y left). The values therefore do not
+  // change when the Scene is sliced or its axes are moved.
+  // Candidate 0 is the plan the planner selects.
+  NumericArray poses = 2;
+  // Optional float64 [K], finite, no masked elements. A higher score is
+  // preferred. The scale belongs to the producer.
+  NumericArray scores = 3;
+  // Optional turn-indicator decision for this plan, with the values of
+  // EgoSequence.turn_indicators: unknown=0, disabled=1, left=2, right=3, hazard=4.
+  // Absent means the planner made no decision, which differs from disabled.
+  optional int64 turn_indicator = 4;
+}

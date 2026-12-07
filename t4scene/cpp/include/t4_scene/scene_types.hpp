@@ -214,6 +214,12 @@ struct SceneOutput {
       perception_output{};
   std::optional<PlanningOutput> planning_output{};
   static SceneOutput for_scene(const T4Scene &);
+  bool is_for(const T4Scene &) const;
+  void validate() const;
+};
+struct SceneOutputs {
+  std::vector<SceneOutput> outputs{};
+  const SceneOutput *find(const T4Scene &) const;
   void validate() const;
 };
 

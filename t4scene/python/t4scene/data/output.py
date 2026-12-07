@@ -1,6 +1,6 @@
 """Outputs associated with one input Scene and decision anchor."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Sequence
 
 from .array_ops import contains_tensor, to_numpy
@@ -25,6 +25,11 @@ class SceneOutput:
             planning_output,
         )
 
+    def is_for(self, scene) -> bool:
+        return self.scene_id == scene.scene_metadata.scene_id and self.timestamp_ns == int(
+            scene.timestamps_ns[scene.current_index]
+        )
+
     def validate(self):
         if not isinstance(self.scene_id, str) or not self.scene_id:
             raise ValueError("output scene_id must be a nonempty string")
@@ -37,14 +42,14 @@ class SceneOutput:
                     row.validate()
 
     def to_proto(self, *, validate=True):
-        from t4scene.protobuf import scene_output_pb2
+        from t4scene.protobuf import output_pb2
         from t4scene.protobuf.blocks import write_block
         from t4scene.protobuf.plans import write_planning
 
         value = to_numpy(self, detach=True, copy_arrays=False) if contains_tensor(self) else self
         if validate:
             value.validate()
-        message = scene_output_pb2.SceneOutput(
+        message = output_pb2.SceneOutput(
             scene_id=value.scene_id,
             timestamp_ns=as_int64(value.timestamp_ns, "output timestamp_ns"),
         )
@@ -90,3 +95,48 @@ class SceneOutput:
         if validate:
             result.validate()
         return result
+
+
+@dataclass(slots=True)
+class SceneOutputs:
+    """A collection keyed by input Scene ID and anchor within one source of Scenes."""
+
+    outputs: Sequence[SceneOutput] = field(default_factory=list)
+
+    def __len__(self):
+        return len(self.outputs)
+
+    def find(self, scene) -> SceneOutput | None:
+        return next((output for output in self.outputs if output.is_for(scene)), None)
+
+    def _validate_keys(self):
+        keys = set()
+        for output in self.outputs:
+            if not isinstance(output, SceneOutput):
+                raise ValueError("outputs requires SceneOutput records")
+            key = (output.scene_id, as_int64(output.timestamp_ns, "output timestamp_ns"))
+            if key in keys:
+                raise ValueError("one output per Scene anchor is allowed")
+            keys.add(key)
+
+    def validate(self):
+        for output in self.outputs:
+            output.validate()
+        self._validate_keys()
+
+    def to_proto(self, *, validate=True):
+        from t4scene.protobuf import output_pb2
+
+        message = output_pb2.SceneOutputs()
+        for output in self.outputs:
+            message.outputs.add().CopyFrom(output.to_proto(validate=validate))
+        if validate:
+            self._validate_keys()
+        return message
+
+    @classmethod
+    def from_proto(cls, message, *, validate=True):
+        outputs = cls([SceneOutput.from_proto(row, validate=validate) for row in message.outputs])
+        if validate:
+            outputs._validate_keys()
+        return outputs

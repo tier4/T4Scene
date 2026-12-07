@@ -2,19 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Sequence
+from dataclasses import dataclass
 
 import numpy as np
 
 from .array_ops import Array, array_mask, validate_snapshot
 from .ego import TurnIndicator
 from .timestamps import as_int64
-
-if TYPE_CHECKING:
-    from t4scene.protobuf import planning_output_pb2
-
-    from .scene import T4Scene
 
 _INT64_MAX = (1 << 63) - 1
 
@@ -39,6 +33,7 @@ class PlanningOutput:
 
     @validate_snapshot
     def validate(self, timestamp_ns: int) -> None:
+        timestamp_ns = as_int64(timestamp_ns, "output timestamp_ns")
         if self.turn_indicator is not None and (
             isinstance(self.turn_indicator, (bool, np.bool_))
             or not isinstance(self.turn_indicator, (int, np.integer))
@@ -58,151 +53,8 @@ class PlanningOutput:
             if scores.shape != poses.shape[:1]:
                 raise ValueError("plan scores must have one value per candidate")
 
-
-@dataclass(slots=True)
-class EgoPlan:
-    """Candidate trajectories a planner made from one Scene, in its anchor's vehicle axes.
-
-    ``scene_id`` and ``timestamp_ns`` name the Scene the planner read and its
-    decision anchor (``timestamps_ns[current_index]``). Pose ``n`` of every
-    candidate is at ``timestamp_ns + (n + 1) * interval_ns``; the anchor pose is
-    not stored. The poses do not change when the Scene is sliced or reanchored.
-
-    ``scene_id`` identifies a sample within its source, so the key is unique only
-    within one source. ``is_for`` compares the key and nothing else; a caller that
-    holds Scenes of several sources scopes the lookup itself.
-    """
-
-    scene_id: str
-    timestamp_ns: int
-    interval_ns: int
-    # float [K,N,3]: x, y in metres and yaw in radians, in the vehicle axes of
-    # the ego pose at timestamp_ns. Candidate 0 is the plan the planner selects.
-    poses: Array
-    scores: Array | None = None  # float [K]; a higher score is preferred.
-    # The planner's turn decision; None means it made none, which differs from DISABLED.
-    turn_indicator: TurnIndicator | None = None
-
-    @classmethod
-    def for_scene(
-        cls,
-        scene: T4Scene,
-        poses: Array,
-        interval_ns: int,
-        scores: Array | None = None,
-        *,
-        turn_indicator: TurnIndicator | None = None,
-    ) -> EgoPlan:
-        """Key a planner's poses to a Scene decision anchor."""
-        anchor = int(scene.timestamps_ns[scene.current_index])
-        return cls(
-            scene.scene_metadata.scene_id,
-            anchor,
-            interval_ns,
-            poses,
-            scores,
-            turn_indicator,
-        )
-
-    def is_for(self, scene: T4Scene) -> bool:
-        """Whether this plan was made from ``scene`` at its decision anchor."""
-        return self.scene_id == scene.scene_metadata.scene_id and int(self.timestamp_ns) == int(
-            scene.timestamps_ns[scene.current_index]
-        )
-
-    @property
-    def timestamps_ns(self) -> np.ndarray:
-        """int64 [N]: the time of each pose on the Scene's clock."""
+    def timestamps_ns(self, anchor_ns: int) -> np.ndarray:
+        """Recording-clock times of poses, starting one interval after the anchor."""
+        self.validate(anchor_ns)
         steps = np.arange(1, self.poses.shape[1] + 1, dtype=np.int64)
-        # int64 wraparound is exact: a valid plan ends within int64.
-        return np.int64(self.timestamp_ns) + steps * np.int64(self.interval_ns)
-
-    @validate_snapshot
-    def validate(self) -> None:
-        if not isinstance(self.scene_id, str) or not self.scene_id:
-            raise ValueError("plan scene_id must be a nonempty string")
-        self.planning_output.validate(as_int64(self.timestamp_ns, "plan timestamp_ns"))
-
-    @property
-    def planning_output(self) -> PlanningOutput:
-        return PlanningOutput(self.interval_ns, self.poses, self.scores, self.turn_indicator)
-
-    def to_proto(self, *, validate: bool = True) -> planning_output_pb2.EgoPlan:
-        """Create a Protobuf snapshot; tensors are copied to CPU without gradients."""
-        from t4scene.protobuf.plans import plan_to_proto
-
-        return plan_to_proto(self, validate=validate)
-
-    @classmethod
-    def from_proto(cls, message: planning_output_pb2.EgoPlan, *, validate: bool = True) -> EgoPlan:
-        """Decode a Protobuf message into a NumPy-backed plan with read-only arrays."""
-        from t4scene.protobuf.plans import plan_from_proto
-
-        return plan_from_proto(message, validate=validate)
-
-
-@dataclass(slots=True)
-class PlanSource:
-    """What made a set of plans. Every field states one thing; none is free-form text."""
-
-    name: str  # Method name, the same across its revisions.
-    revision: str | None = None  # The model or code revision that made the plans.
-
-    def validate(self) -> None:
-        for name in ("name", "revision"):
-            value = getattr(self, name)
-            if (value is not None or name == "name") and (not isinstance(value, str) or not value):
-                raise ValueError(f"plan source {name} must be a nonempty string")
-
-
-@dataclass(slots=True)
-class EgoPlans:
-    """The plans of one planner over one source of Scenes, each for a different anchor.
-
-    ``(scene_id, timestamp_ns)`` is unique only within a source, so a collection
-    refuses two plans with the same key. Keep one collection per source.
-    """
-
-    plans: Sequence[EgoPlan] = field(default_factory=list)
-    source: PlanSource | None = None  # What made the plans.
-
-    def __len__(self) -> int:
-        return len(self.plans)
-
-    def find(self, scene: T4Scene) -> EgoPlan | None:
-        """The plan made from ``scene`` at its decision anchor, if there is one.
-
-        A linear scan. For many lookups, index the plans once by
-        ``(plan.scene_id, plan.timestamp_ns)``.
-        """
-        return next((plan for plan in self.plans if plan.is_for(scene)), None)
-
-    def validate(self) -> None:
-        if self.source is not None:
-            if not isinstance(self.source, PlanSource):
-                raise ValueError("plans source must be a PlanSource")
-            self.source.validate()
-        keys = set()
-        for plan in self.plans:
-            if not isinstance(plan, EgoPlan):
-                raise ValueError("plans requires EgoPlan objects")
-            plan.validate()
-            key = (plan.scene_id, int(plan.timestamp_ns))
-            if key in keys:
-                raise ValueError("plans must have one plan per Scene anchor")
-            keys.add(key)
-
-    def to_proto(self, *, validate: bool = True) -> planning_output_pb2.EgoPlans:
-        """Create a Protobuf snapshot of every plan."""
-        from t4scene.protobuf.plans import plans_to_proto
-
-        return plans_to_proto(self, validate=validate)
-
-    @classmethod
-    def from_proto(
-        cls, message: planning_output_pb2.EgoPlans, *, validate: bool = True
-    ) -> EgoPlans:
-        """Decode a Protobuf message into NumPy-backed plans."""
-        from t4scene.protobuf.plans import plans_from_proto
-
-        return plans_from_proto(message, validate=validate)
+        return np.int64(anchor_ns) + steps * np.int64(self.interval_ns)

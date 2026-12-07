@@ -3,7 +3,6 @@
 #include <functional>
 #include <iostream>
 #include <limits>
-#include <t4_scene/plan.hpp>
 #include <t4_scene/requirements.hpp>
 #include <t4_scene/scene.hpp>
 #include <t4_scene/tag_set.hpp>
@@ -431,15 +430,16 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
   scene.timestamps_ns = Array<int64_t>::from_values({1000, 1100, 1200}, {3});
   scene.current_index = 1;
   // Two candidates of two poses: x, y, yaw in the anchor's vehicle axes.
-  auto plan = EgoPlan::for_scene(
-      scene,
-      Array<double>::from_values({1, 0, 0, 2, 0, 0, 1, 0.5, 0.1, 2, 1, 0.2},
-                                 {2, 2, 3}),
-      100, Array<double>::from_values({0.9, 0.1}, {2}));
+  auto plan = SceneOutput::for_scene(scene);
+  plan.planning_output =
+      PlanningOutput{100,
+                     Array<double>::from_values(
+                         {1, 0, 0, 2, 0, 0, 1, 0.5, 0.1, 2, 1, 0.2}, {2, 2, 3}),
+                     Array<double>::from_values({0.9, 0.1}, {2})};
   plan.validate();
   check(plan.scene_id == "drive/0001" && plan.timestamp_ns == 1100,
         "plan is keyed to the Scene anchor");
-  const auto times = plan.timestamps_ns();
+  const auto times = plan.planning_output->timestamps_ns(plan.timestamp_ns);
   check(times.shape() == std::vector<uint64_t>{2} && times.at(0) == 1200 &&
             times.at(1) == 1300,
         "the first pose is one interval after the anchor");
@@ -451,11 +451,11 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
   check(!plan.is_for(moved) && !plan.is_for(other),
         "another anchor or Scene has no plan");
 
-  EgoPlans plans{{plan}, PlanSource{"planner", "1.2"}};
+  SceneOutputs plans{{plan}};
   plans.validate();
-  check(plans.find(scene) == &plans.plans[0] && plans.find(other) == nullptr,
+  check(plans.find(scene) == &plans.outputs[0] && plans.find(other) == nullptr,
         "plans are found by Scene anchor");
-  plans.plans.push_back(plan);
+  plans.outputs.push_back(plan);
   rejects<std::invalid_argument>([&] { plans.validate(); });
 
   const auto invalid = [&](auto edit) {
@@ -463,39 +463,38 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
     edit(changed);
     rejects<std::invalid_argument>([&] { changed.validate(); });
   };
-  invalid([](EgoPlan &p) { p.scene_id.clear(); });
-  invalid([](EgoPlan &p) { p.turn_indicator = 5; });
-  plan.turn_indicator = 2;
+  invalid([](SceneOutput &p) { p.scene_id.clear(); });
+  invalid([](SceneOutput &p) { p.planning_output->turn_indicator = 5; });
+  plan.planning_output->turn_indicator = 2;
   plan.validate();
-  invalid([](EgoPlan &p) { p.interval_ns = 0; });
-  invalid([](EgoPlan &p) {
+  invalid([](SceneOutput &p) { p.planning_output->interval_ns = 0; });
+  invalid([](SceneOutput &p) {
     p.timestamp_ns = std::numeric_limits<int64_t>::max() - 150;
   });
-  invalid([](EgoPlan &p) { p.poses = Array<double>({2, 2, 2}); });
-  invalid([](EgoPlan &p) { p.poses = Array<double>({0, 2, 3}); });
-  invalid([](EgoPlan &p) { p.poses = Array<double>({2, 0, 3}); });
-  invalid([](EgoPlan &p) {
-    p.poses = p.poses.clone();
-    p.poses.set(0, std::numeric_limits<double>::quiet_NaN());
+  invalid([](SceneOutput &p) {
+    p.planning_output->poses = Array<double>({2, 2, 2});
   });
-  invalid([](EgoPlan &p) {
-    p.poses = p.poses.clone();
-    p.poses.set_mask(std::vector<uint8_t>(12, 1));
+  invalid([](SceneOutput &p) {
+    p.planning_output->poses = Array<double>({0, 2, 3});
   });
-  invalid([](EgoPlan &p) { p.scores = Array<double>({3}); });
-  invalid([](EgoPlan &p) {
-    p.scores = Array<double>::from_values(
+  invalid([](SceneOutput &p) {
+    p.planning_output->poses = Array<double>({2, 0, 3});
+  });
+  invalid([](SceneOutput &p) {
+    p.planning_output->poses = p.planning_output->poses.clone();
+    p.planning_output->poses.set(0, std::numeric_limits<double>::quiet_NaN());
+  });
+  invalid([](SceneOutput &p) {
+    p.planning_output->poses = p.planning_output->poses.clone();
+    p.planning_output->poses.set_mask(std::vector<uint8_t>(12, 1));
+  });
+  invalid(
+      [](SceneOutput &p) { p.planning_output->scores = Array<double>({3}); });
+  invalid([](SceneOutput &p) {
+    p.planning_output->scores = Array<double>::from_values(
         {1, std::numeric_limits<double>::infinity()}, {2});
   });
   plan.validate();
-
-  const auto invalid_source = [&](auto edit) {
-    EgoPlans changed{{plan}, PlanSource{"planner"}};
-    edit(*changed.source);
-    rejects<std::invalid_argument>([&] { changed.validate(); });
-  };
-  invalid_source([](PlanSource &s) { s.name.clear(); });
-  invalid_source([](PlanSource &s) { s.revision = ""; });
 }
 
 void object_probabilities_are_ranged_and_sliced_with_their_objects() {

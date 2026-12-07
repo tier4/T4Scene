@@ -37,7 +37,7 @@ def convert_perception_output(msg, *, scene_from_message=None, box_expansion=Non
     import numpy as np
     from rclpy.serialization import serialize_message
     from t4scene.data.perception import PerceptionOutput
-    from t4scene.protobuf import perception_output_pb2
+    from t4scene.protobuf import output_pb2
 
     if not isinstance(msg, TrackedObjects):
         raise TypeError("expected TrackedObjects")
@@ -49,7 +49,7 @@ def convert_perception_output(msg, *, scene_from_message=None, box_expansion=Non
     payload = _native.convert_perception_output(
         serialize_message(msg), dict(box_expansion or {}), scene_from_message
     )
-    return PerceptionOutput.from_proto(perception_output_pb2.PerceptionOutput.FromString(payload))
+    return PerceptionOutput.from_proto(output_pb2.PerceptionOutput.FromString(payload))
 
 
 class SceneBuilder:

@@ -1,7 +1,6 @@
 #include "t4_scene/protobuf/arrays.hpp"
 #include "t4_scene/protobuf/messages.hpp"
 #include "t4_scene/protobuf/model_data.hpp"
-#include "t4_scene/protobuf/plans.hpp"
 #include "t4_scene/protobuf/routes.hpp"
 #include "t4_scene/protobuf/scene.hpp"
 #include <algorithm>
@@ -154,37 +153,32 @@ void check_reanchor_roundtrip() {
 }
 
 void check_plan_roundtrip() {
-  t4scene::EgoPlans plans;
-  plans.source = t4scene::PlanSource{"planner", "1.2"};
-  plans.plans.push_back(
-      {"drive/0001", 1100, 100,
-       t4scene::Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3}),
-       t4scene::Array<double>::from_values({0.9}, {1})});
-  plans.plans.push_back(
-      {"drive/0002", 5000, 250,
-       t4scene::Array<double>::from_values({1, 0, 0}, {1, 1, 3})});
-  plans.plans[0].turn_indicator = 3;
-  auto message = parse<wire::EgoPlans>(serialize(to_proto(plans)));
+  t4scene::SceneOutputs batch;
+  batch.outputs.push_back(
+      {"drive/0001", 1100, std::nullopt,
+       t4scene::PlanningOutput{100,
+                               t4scene::Array<double>::from_values(
+                                   {1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3}),
+                               t4scene::Array<double>::from_values({0.9}, {1}),
+                               3}});
+  batch.outputs.push_back(
+      {"drive/0002", 5000, std::nullopt,
+       t4scene::PlanningOutput{
+           250, t4scene::Array<double>::from_values({1, 0, 0}, {1, 1, 3})}});
+  auto message = parse<wire::SceneOutputs>(serialize(to_proto(batch)));
   const auto restored = from_proto(message);
-  message.Clear(); // Decoded arrays must not depend on the message lifetime.
-  require(restored.plans.size() == 2 && restored.source &&
-              restored.source->name == "planner" &&
-              restored.source->revision == "1.2",
-          "plans keep their source and count");
-  const auto &first = restored.plans[0];
+  message.Clear();
+  require(restored.outputs.size() == 2, "output count survives exchange");
+  const auto &first = restored.outputs[0];
+  const auto &plan = *first.planning_output;
   require(first.scene_id == "drive/0001" && first.timestamp_ns == 1100 &&
-              first.interval_ns == 100 && first.poses.at(4) == 0.5 &&
-              first.scores && first.scores->at(0) == 0.9,
+              plan.interval_ns == 100 && plan.poses.at(4) == 0.5 &&
+              plan.scores && plan.scores->at(0) == 0.9 &&
+              plan.turn_indicator == 3,
           "plan fields round-trip");
-  require(first.turn_indicator == 3, "the turn decision round-trips");
-  require(!restored.plans[1].scores && !restored.plans[1].turn_indicator,
-          "absent optional plan fields stay absent");
-  require(!from_proto(to_proto(t4scene::EgoPlans{})).source,
-          "an absent source stays absent");
-  const auto named = from_proto(
-      to_proto(t4scene::EgoPlans{{}, t4scene::PlanSource{"planner"}}));
-  require(named.source && !named.source->revision,
-          "a source states only what it was given");
+  const auto &second = *restored.outputs[1].planning_output;
+  require(!second.scores && !second.turn_indicator,
+          "optional plan fields stay absent");
 
   const auto rejected = [](const auto &wire_message) {
     try {
@@ -194,7 +188,7 @@ void check_plan_roundtrip() {
     }
     return false;
   };
-  const auto valid = to_proto(plans.plans[0]);
+  const auto valid = to_proto(batch.outputs[0]);
   auto missing = valid;
   missing.mutable_planning_output()->clear_poses();
   auto narrow = valid;
@@ -204,9 +198,9 @@ void check_plan_roundtrip() {
   unset.mutable_planning_output()->set_interval_ns(0);
   auto indicator = valid;
   indicator.mutable_planning_output()->set_turn_indicator(5);
-  wire::EgoPlans twice;
-  *twice.add_plans() = valid;
-  *twice.add_plans() = valid;
+  wire::SceneOutputs twice;
+  *twice.add_outputs() = valid;
+  *twice.add_outputs() = valid;
   require(rejected(missing) && rejected(narrow) && rejected(unset) &&
               rejected(indicator) && rejected(twice),
           "invalid plan wires are rejected");

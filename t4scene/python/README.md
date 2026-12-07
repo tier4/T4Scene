@@ -187,34 +187,29 @@ coexist with the reference objects in `scene.object_annotations`.
 
 ## Return a plan for a Scene
 
-A planner returns an `EgoPlan`: candidate trajectories keyed to the Scene it
-read. Continue with the Scene above, whose current row is at 1 s.
+Use `SceneOutput.for_scene` to associate one result with the input. Use a
+`SceneOutputs` collection to exchange several decisions from one source of Scenes.
 
 ```python
-import numpy as np
-from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
+from pathlib import Path
 
-# Two candidates of three poses: x, y in metres and yaw in radians, in the
-# vehicle axes of the current ego pose. Candidate 0 is the selected plan.
+import numpy as np
+from t4scene import PlanningOutput, SceneOutput, SceneOutputs
+from t4scene.protobuf import output_pb2
+
 poses = np.zeros((2, 3, 3))
 poses[..., 0] = [2.5, 5.0, 7.5]
-plan = EgoPlan.for_scene(scene, poses, interval_ns=500_000_000, scores=np.array([0.8, 0.2]))
-print(plan.timestamps_ns)  # [1500000000 2000000000 2500000000]
-
-plans = EgoPlans([plan], PlanSource("my-planner", revision="1.0"))
-Path("plans.pb").write_bytes(plans.to_proto().SerializeToString())
-restored = EgoPlans.from_proto(
-    planning_output_pb2.EgoPlans.FromString(Path("plans.pb").read_bytes())
-)
-assert restored.find(scene).is_for(scene)
+plan = PlanningOutput(interval_ns=500_000_000, poses=poses, scores=np.array([0.8, 0.2]))
+output = SceneOutput.for_scene(scene, planning_output=plan)
+print(plan.timestamps_ns(output.timestamp_ns))
+Path("outputs.pb").write_bytes(SceneOutputs([output]).to_proto().SerializeToString())
+batch = SceneOutputs.from_proto(output_pb2.SceneOutputs.FromString(Path("outputs.pb").read_bytes()))
+assert batch.find(scene).is_for(scene)
 ```
 
-The first pose is one interval after the Scene's anchor; the anchor pose is not
-stored. `find` returns the plan made from a Scene at its decision anchor, or
-`None`. It matches `(scene_id, timestamp_ns)` only, which is unique within one
-source of Scenes: keep one `EgoPlans` per source, or scope lookups by source. Poses can be NumPy arrays or Torch tensors; encoding takes a detached
-CPU copy. The [wire contract](../proto/README.md#ego-plans) defines the fields,
-and the [plan examples](tests/test_ego_plan.py) show the checks.
+The collection uses `(scene_id, timestamp_ns)` as its key. Keep separate collections for
+sources that can reuse a key. Tensor encoding takes a detached CPU snapshot.
+See the [wire contract](../proto/README.md#ego-plans) and [plan examples](tests/test_ego_plan.py).
 
 ## Choose an operation
 

@@ -23,6 +23,15 @@ struct PlanningOutput {
   Array<double> poses{};
   std::optional<Array<double>> scores{};
   std::optional<int64_t> turn_indicator{};
+  Array<int64_t> timestamps_ns(int64_t timestamp_ns) const {
+    validate(timestamp_ns);
+    Array<int64_t> times({poses.shape()[1]});
+    // Unsigned arithmetic: the offset can exceed int64 while the sum fits.
+    for (std::size_t n = 0; n < times.size(); ++n)
+      times.mutable_data()[n] = int64_t(
+          uint64_t(timestamp_ns) + uint64_t(n + 1) * uint64_t(interval_ns));
+    return times;
+  }
   void validate(int64_t timestamp_ns) const {
     using namespace plan_detail;
     require(interval_ns > 0, "plan interval_ns must be positive");

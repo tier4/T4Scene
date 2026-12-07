@@ -4,7 +4,6 @@
 #include <iostream>
 #include <iterator>
 #include <t4_scene/protobuf/messages.hpp>
-#include <t4_scene/protobuf/plans.hpp>
 #include <t4_scene/protobuf/scene.hpp>
 #include <t4_scene/protobuf/tag_sets.hpp>
 #include <t4_scene/requirements.hpp>
@@ -48,22 +47,24 @@ void write_file(const char *path, const std::string &bytes) {
 }
 
 // Decode the plans in INPUT.pb, or make one natively, and encode them again.
-void exchange_plans(const std::string &input, const char *output) {
-  EgoPlans plans;
+void exchange_outputs(const std::string &input, const char *output) {
+  SceneOutputs batch;
   if (input == "--make") {
     T4Scene scene = native_scene();
-    plans.source = PlanSource{"native-planner"};
-    plans.plans.push_back(EgoPlan::for_scene(
-        scene, Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3}),
-        100));
-    if (plans.find(scene)->timestamps_ns().at(1) != 400)
+    auto output = SceneOutput::for_scene(scene);
+    output.planning_output = PlanningOutput{
+        100, Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3})};
+    batch.outputs.push_back(output);
+    const auto *found = batch.find(scene);
+    if (!found ||
+        found->planning_output->timestamps_ns(found->timestamp_ns).at(1) != 400)
       throw std::runtime_error("plan pose times do not follow its anchor");
   } else {
-    auto message = codec::parse<wire::EgoPlans>(read_file(input.c_str()));
-    plans = codec::from_proto(message);
+    auto message = codec::parse<wire::SceneOutputs>(read_file(input.c_str()));
+    batch = codec::from_proto(message);
     message.Clear(); // Decoded arrays must not depend on the message lifetime.
   }
-  write_file(output, codec::serialize(codec::to_proto(plans)));
+  write_file(output, codec::serialize(codec::to_proto(batch)));
 }
 
 // --tags IN OUT: decode a tag set and encode it again.
@@ -106,8 +107,8 @@ int main(int argc, char **argv) {
       write_file(argv[3], codec::serialize(codec::to_proto(output)));
       return 0;
     }
-    if (argc == 4 && std::string(argv[1]) == "--plans") {
-      exchange_plans(argv[2], argv[3]);
+    if (argc == 4 && std::string(argv[1]) == "--outputs") {
+      exchange_outputs(argv[2], argv[3]);
       return 0;
     }
     if (argc >= 2 && (std::string(argv[1]) == "--tags" ||
@@ -123,7 +124,7 @@ int main(int argc, char **argv) {
       throw std::invalid_argument(
           "usage: scene_exchange INPUT.pb|--make "
           "OUTPUT.pb [START STOP | X Y YAW] or INPUT.pb --require [FIELD ...] "
-          "or --plans INPUT.pb|--make OUTPUT.pb");
+          "or --outputs INPUT.pb|--make OUTPUT.pb");
     T4Scene scene;
     if (std::string(argv[1]) == "--make") {
       scene = native_scene();

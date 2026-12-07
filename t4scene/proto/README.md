@@ -6,9 +6,8 @@ coordinates, timestamps, and missing values. All messages share the package
 [common.proto](common.proto) holds arrays and coordinates, and
 [objects.proto](objects.proto) holds grouped object geometry. [annotations.proto](annotations.proto)
 defines the reference object sequence carried by a Scene.
-[planning_output.proto](planning_output.proto) and [perception_output.proto](perception_output.proto)
-define the outputs of planners and perception systems. [scene_output.proto](scene_output.proto)
-groups these results for one decision anchor.
+[output.proto](output.proto) defines perception observations, planning decisions, and
+the `SceneOutput` message that carries them together or independently.
 
 The fully qualified Scene message name is `t4scene.protobuf.T4Scene`.
 
@@ -21,7 +20,7 @@ python -m pip install .
 ```
 
 Import the generated message modules with `from t4scene.protobuf import t4_scene_pb2`
-for the Scene, `planning_output_pb2` for plans and `common_pb2` for the shared messages,
+for the Scene, `output_pb2` for perception and planning outputs and `common_pb2` for the shared messages,
 for example `common_pb2.NumericArray`.
 Use serialized bytes when passing a snapshot between worker processes.
 
@@ -279,21 +278,11 @@ The two output fields are independently optional. `perception_output` spans the
 input window. `planning_output` holds candidate ego trajectories from the anchor.
 Slicing around that anchor keeps the decision and selects the perception rows in
 the window. Selecting a different anchor drops the original planning decision.
-`EgoPlan` and `EgoPlans` also exchange the same planning payload on its own or
-in a collection.
-
-A plan names the Scene it was made from with `scene_id` and `timestamp_ns`.
-`timestamp_ns` is that Scene's decision anchor, `timestamps_ns[current_index]`.
-`timestamp_ns` is required and has explicit presence: a message without it is
-refused, because zero is a valid anchor. The key holds no file path and no row
-index, so it stays valid when the Scene is stored elsewhere or sliced to another
-window around the same anchor.
-
-`scene_id` identifies a sample within its source, not across sources, so the key
-is unique only within one source. Two recordings can both have a sample with the
-same `scene_id` and anchor. An `EgoPlans` message therefore holds the plans of
-one source; a reader that holds Scenes of several sources keeps one `EgoPlans`
-per source.
+`SceneOutputs.outputs` collects these records for batch exchange. Each pair
+`(scene_id, timestamp_ns)` must be unique within the collection. The Scene ID
+is scoped to its data source. Keep results from recordings that reuse a key in
+separate collections. The anchor timestamp has explicit presence because zero
+is a valid decision time.
 
 `poses` is float64 `[K,N,3]`: `K` candidates of `N` poses, each `x`, `y` in
 metres and `yaw` in radians. The axes are the vehicle axes of the ego pose at
@@ -316,9 +305,7 @@ A plan holds no velocity or acceleration: a consumer derives them from the poses
 and `interval_ns`. It has no free-form fields either: model-private values stay
 with the model that produced them.
 
-`EgoPlans` holds the plans of one planner, for example over an evaluation run.
-Each `(scene_id, timestamp_ns)` pair appears once, so the plans come from one
-source of Scenes. Its optional `PlanSource` gives the method name and optional revision.
+Model names and revisions belong to the evaluation run metadata.
 
 Both SDKs validate these rules when encoding and decoding. See the
 [Python guide](../python/README.md#return-a-plan-for-a-scene) and
