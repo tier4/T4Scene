@@ -6,8 +6,6 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-import yaml
-
 from ament_index_python.packages import get_package_share_directory
 from autoware_vehicle_msgs.msg import SteeringReport, TurnIndicatorsReport
 from autoware_perception_msgs.msg import (
@@ -79,10 +77,7 @@ def test_monotonic_odometry_warns_after_pruning_the_buffer(capfd):
 
 def test_tracks_as_annotations_or_output_snapshots():
     for mode in ("window", "range"):
-        config = yaml.safe_load((CONFIGS / f"{mode}.yaml").read_text())
-        if mode == "window":
-            config["grid"].update(history_steps=1, future_steps=1)
-        builder = SceneBuilder(config)
+        builder = SceneBuilder(CONFIGS / f"{mode}.yaml")
         for i in range(3):
             assert builder.ingest(odometry(i), i * STEP)
         empty = TrackedObjects()
@@ -102,7 +97,12 @@ def test_tracks_as_annotations_or_output_snapshots():
             assert scene.to_proto() == paired.to_proto()
             assert "outputs" not in scene.to_proto().DESCRIPTOR.fields_by_name
             if include:
-                assert scene.object_annotations.available.tolist() == [False, True, True]
+                sample_rows = (scene.timestamps_ns >= 0) & (scene.timestamps_ns <= 2 * STEP)
+                assert scene.object_annotations.available[sample_rows].tolist() == [
+                    False,
+                    True,
+                    True,
+                ]
                 assert scene.scene_metadata.object_annotation_source == "online"
             else:
                 assert scene.object_annotations is None
@@ -110,7 +110,8 @@ def test_tracks_as_annotations_or_output_snapshots():
             assert [row.timestamp_ns for row in outputs.outputs] == (
                 [STEP] if mode == "window" else [0, STEP, 2 * STEP]
             )
-            assert len(outputs.find(scene, 1).perception_output.as_objects()) == 0
+            anchor_index = int(np.flatnonzero(scene.timestamps_ns == STEP).item())
+            assert len(outputs.find(scene, anchor_index).perception_output.as_objects()) == 0
             if mode == "range":
                 assert outputs.outputs[0].perception_output is None
                 assert outputs.outputs[2].perception_output.timestamp_ns == STEP
@@ -945,8 +946,7 @@ class InstalledGenerationTest(unittest.TestCase):
                 self.assertTrue(field.mask.all())
 
     def test_classification_uses_finite_scores_and_preserves_objects(self):
-        config = yaml.safe_load((CONFIGS / "online.yaml").read_text())
-        builder = SceneBuilder(config)
+        builder = SceneBuilder(CONFIGS / "online.yaml")
         car = ObjectClassification.CAR
         pedestrian = ObjectClassification.PEDESTRIAN
         scores = [
