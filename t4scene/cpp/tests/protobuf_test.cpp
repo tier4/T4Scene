@@ -164,15 +164,6 @@ void check_plan_roundtrip() {
       {5000, 250, t4scene::Array<double>::from_values({1, 0, 0}, {1, 1, 3})});
   auto message = parse<wire::PlanningOutputs>(serialize(to_proto(batch)));
   const auto restored = from_proto(message);
-  const std::string digest(64, 'a');
-  message.mutable_meta()->set_scene_sha256(digest);
-  require(from_proto(message, digest).meta.scene_sha256 == digest,
-          "matching Scene digest");
-  try {
-    (void)from_proto(message, std::string(64, 'b'));
-    throw std::runtime_error("a mismatched Scene digest was accepted");
-  } catch (const std::invalid_argument &) {
-  }
   message.Clear();
   require(restored.outputs.size() == 2, "output count survives exchange");
   const auto &plan = restored.outputs[0];

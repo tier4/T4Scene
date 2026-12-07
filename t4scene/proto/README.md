@@ -64,6 +64,22 @@ the SDK record `t4scene::T4Scene` and the generated message
 | Map/routes/signals | Map-resource reference metadata, indexed route observations and packed raw signals. |
 | Model data | Optional opaque dictionary of strings and numeric arrays. |
 
+`SceneMetadata.scene_id` is the nonempty, unique ID of an immutable input Scene.
+When assigning a new ID, we recommend the lowercase hexadecimal SHA-256 of a
+stable description that uniquely determines that input. For example, a window
+producer can hash a consistently encoded manifest containing the immutable source
+revision, window bounds, and the generator version and settings that determine
+the published content. Exclude `scene_id` itself from the hash input. Assign the
+ID once and carry it through reads and re-encodings. Publish changed inputs with
+new IDs. Consumers treat IDs as opaque strings, so existing IDs remain valid.
+
+The SDK helper `generate_scene_id` accepts named UTF-8 strings. It starts with
+the ASCII bytes of `t4scene.scene-id.v1` and one zero byte. In ascending UTF-8
+byte order of the keys, it appends each key and its value. Each string is encoded
+as its decimal byte length, an ASCII colon, and its UTF-8 bytes. The returned ID
+is the lowercase hexadecimal SHA-256 of that sequence. This gives Python and C++
+the same ID regardless of insertion order or delimiters within values.
+
 `model_data` preserves absence versus an empty dictionary. Key meanings and
 array semantics belong to the consumer. Unsupported Python or wire values are
 rejected, including with `validate=False`.
@@ -262,16 +278,10 @@ ownership while providing equivalent lookup.
 
 `PlanningOutputs` and `PerceptionOutputs` each describe one module's results
 for one Scene. Join either batch to the Scene by its required `meta.scene_id`.
-When publishing a changed input, assign a new Scene ID. A producer may keep
-the ID when serializing the same logical Scene again.
 Each batch contains `outputs` with distinct module timestamps on the recording
 clock. Records can fall between Scene grid timestamps. A perception record uses
 measurement time and a planning record uses trajectory origin.
 
-When exact input bytes matter, producers can include their SHA-256 digest in
-`meta.scene_sha256` as 64 lowercase hexadecimal characters. Use the original
-serialized bytes because re-encoding a message may change its byte representation.
-Consumers can supply the expected digest to either SDK's batch decoder.
 `meta.producer` can identify the producing module by name, with an optional
 revision and training dataset reference.
 

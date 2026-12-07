@@ -939,8 +939,6 @@ inline ::t4scene::PlanningOutput read(const wire::PlanningOutput &in) {
 inline void write(const ::t4scene::OutputMetadata &in,
                   wire::OutputMetadata &out) {
   out.set_scene_id(in.scene_id);
-  if (in.scene_sha256)
-    out.set_scene_sha256(*in.scene_sha256);
   if (in.producer) {
     auto *producer = out.mutable_producer();
     producer->set_name(in.producer->name);
@@ -952,8 +950,6 @@ inline void write(const ::t4scene::OutputMetadata &in,
 }
 inline ::t4scene::OutputMetadata read(const wire::OutputMetadata &in) {
   ::t4scene::OutputMetadata result{in.scene_id()};
-  if (in.has_scene_sha256())
-    result.scene_sha256 = in.scene_sha256();
   if (in.has_producer()) {
     auto &producer = result.producer.emplace();
     producer.name = in.producer().name();
@@ -1138,13 +1134,10 @@ to_proto(const ::t4scene::PerceptionOutputs &batch) {
   record_io::write(batch, message);
   return message;
 }
-inline ::t4scene::PerceptionOutputs from_proto(
-    const wire::PerceptionOutputs &message,
-    const std::optional<std::string> &expected_scene_sha256 = std::nullopt) {
+inline ::t4scene::PerceptionOutputs
+from_proto(const wire::PerceptionOutputs &message) {
   auto batch = record_io::read(message);
   batch.validate();
-  if (expected_scene_sha256)
-    scene_detail::check_output_metadata(batch.meta, expected_scene_sha256);
   return batch;
 }
 inline wire::PlanningOutputs to_proto(const ::t4scene::PlanningOutputs &batch) {
@@ -1153,13 +1146,10 @@ inline wire::PlanningOutputs to_proto(const ::t4scene::PlanningOutputs &batch) {
   record_io::write(batch, message);
   return message;
 }
-inline ::t4scene::PlanningOutputs from_proto(
-    const wire::PlanningOutputs &message,
-    const std::optional<std::string> &expected_scene_sha256 = std::nullopt) {
+inline ::t4scene::PlanningOutputs
+from_proto(const wire::PlanningOutputs &message) {
   auto batch = record_io::read(message);
   batch.validate();
-  if (expected_scene_sha256)
-    scene_detail::check_output_metadata(batch.meta, expected_scene_sha256);
   return batch;
 }
 inline wire::T4Scene to_proto(const ::t4scene::T4Scene &scene) {

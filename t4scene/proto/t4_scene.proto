@@ -17,6 +17,8 @@ message SceneMetadata {
     SIMULATOR = 4; // Ground truth exported from simulator world state.
   }
   // Unique, nonempty ID of this immutable input Scene. Module outputs use this ID.
+  // Producers should use the lowercase hexadecimal SHA-256 of a stable input
+  // description that excludes scene_id. Consumers treat the ID as opaque.
   string scene_id = 1;
   optional string recording_id = 2;
   repeated string tags = 3; // Whole-Scene key:value labels.

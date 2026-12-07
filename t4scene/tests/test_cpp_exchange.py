@@ -446,9 +446,7 @@ def _plans(scene):
     poses[..., 0] = [1.0, 2.0, 3.0]
     poses[1, :, 1:] = [[0.1, 0.01], [0.2, 0.02], [0.3, 0.03]]
     return PlanningOutputs(
-        OutputMetadata(
-            scene.scene_metadata.scene_id, "b" * 64, OutputProducer("planner", "r1", "dataset-A")
-        ),
+        OutputMetadata(scene.scene_metadata.scene_id, OutputProducer("planner", "r1", "dataset-A")),
         outputs=[
             PlanningOutput(
                 scene.timestamps_ns[scene.current_index],
@@ -519,7 +517,6 @@ def test_plan_times_cross_both_codecs_without_overflow(
         "poses_missing",
         "timestamp_missing",
         "no_meta",
-        "bad_digest",
         "no_producer_name",
         "shape",
         "dtype",
@@ -538,8 +535,6 @@ def test_both_decoders_reject_invalid_module_outputs(cpp_exchange, rich_scene, t
         wire.meta.scene_id = ""
     elif case == "no_meta":
         wire.ClearField("meta")
-    elif case == "bad_digest":
-        wire.meta.scene_sha256 = "invalid"
     elif case == "no_producer_name":
         wire.meta.producer.name = ""
     elif case == "poses_missing":
@@ -625,3 +620,25 @@ def test_v010_object_annotation_binary_roundtrip(cpp_exchange, tmp_path):
     source.write_bytes(released)
     subprocess.run([cpp_exchange, source, target], check=True)
     assert target.read_bytes() == released
+
+
+def test_scene_id_matches_installed_cpp_sdk(cpp_exchange):
+    from t4scene import generate_scene_id
+
+    identity = {"起点": "0", "source_rev": "run:1", "end": "20"}
+    expected = "f8a2ffdc52548ff803ffda7f1221d29746881ee3cd680f58cd2143299d56897c"
+    assert generate_scene_id(identity) == expected
+    args = [part for field in identity.items() for part in field]
+    assert subprocess.check_output([cpp_exchange, "--scene-id", *args], text=True) == expected
+    assert generate_scene_id({**identity, "end": "21"}) != expected
+    assert generate_scene_id({"a": "bc"}) != generate_scene_id({"ab": "c"})
+
+
+@pytest.mark.parametrize("identity", [{}, {"scene_id": "recursive"}, {"": "value"}])
+def test_scene_id_rejects_incomplete_or_recursive_identity(cpp_exchange, identity):
+    from t4scene import generate_scene_id
+
+    with pytest.raises(ValueError):
+        generate_scene_id(identity)
+    args = [part for field in identity.items() for part in field]
+    assert subprocess.run([cpp_exchange, "--scene-id", *args], capture_output=True).returncode != 0

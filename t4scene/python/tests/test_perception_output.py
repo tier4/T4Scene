@@ -49,21 +49,15 @@ def test_labels_are_public_in_scenes_and_standalone_outputs():
 
 
 @pytest.mark.parametrize("kind", ["perception", "planning"])
-def test_output_metadata_identity_and_digest(kind):
+@pytest.mark.parametrize("scene_id", ["scene-1", "ab" * 32])
+def test_output_metadata_identity(kind, scene_id):
     from t4scene import PlanningOutputs
 
     cls = PerceptionOutputs if kind == "perception" else PlanningOutputs
-    meta = OutputMetadata("scene-1")
+    meta = OutputMetadata(scene_id)
     wire = cls(meta).to_proto()
     assert cls.from_proto(wire).meta == meta
-    assert not wire.meta.HasField("scene_sha256") and not wire.meta.HasField("producer")
-    digest = "ab" * 32
-    with pytest.raises(ValueError, match="digest"):
-        cls.from_proto(wire, expected_scene_sha256=digest)
-    wire.meta.scene_sha256 = digest
-    assert cls.from_proto(wire, expected_scene_sha256=digest).meta.scene_id == "scene-1"
-    with pytest.raises(ValueError, match="digest"):
-        cls.from_proto(wire, expected_scene_sha256="c" * 64)
+    assert not wire.meta.HasField("producer")
     wire.ClearField("meta")
     with pytest.raises(ValueError, match="meta"):
         cls.from_proto(wire)

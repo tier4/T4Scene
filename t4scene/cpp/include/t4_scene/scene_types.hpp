@@ -213,7 +213,6 @@ struct OutputProducer {
 };
 struct OutputMetadata {
   std::string scene_id{};
-  std::optional<std::string> scene_sha256{};
   std::optional<OutputProducer> producer{};
 };
 struct PerceptionOutputs {

@@ -161,7 +161,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y cmake g++ python3-yaml protobuf-compiler libprotobuf-dev libxtensor-dev
+      - run: sudo apt-get update && sudo apt-get install -y cmake g++ python3-yaml protobuf-compiler libprotobuf-dev libxtensor-dev libssl-dev
       - name: Build and unpack the standalone C++ SDK
         env:
           BUILD_OS: ${{ matrix.os }}

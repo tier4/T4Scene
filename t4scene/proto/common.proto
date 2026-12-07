@@ -19,8 +19,7 @@ message TimeInterval {
 // Identity of the input Scene, with optional provenance for one module's results.
 message OutputMetadata {
   string scene_id = 1; // Required. Matches T4Scene.scene_metadata.scene_id.
-  optional string scene_sha256 = 2; // 64 lowercase hex digits, computed over the original stored Scene bytes.
-  OutputProducer producer = 3;
+  OutputProducer producer = 2;
 }
 message OutputProducer {
   string name = 1; // Nonempty method or module name.

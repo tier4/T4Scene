@@ -6,6 +6,7 @@
 #include <t4_scene/protobuf/messages.hpp>
 #include <t4_scene/protobuf/scene.hpp>
 #include <t4_scene/requirements.hpp>
+#include <t4_scene/scene_id.hpp>
 
 namespace codec = t4scene::protobuf;
 namespace wire = ::t4scene::protobuf;
@@ -67,6 +68,15 @@ void exchange_outputs(const std::string &input, const char *output) {
 
 int main(int argc, char **argv) {
   try {
+    if (argc >= 2 && std::string(argv[1]) == "--scene-id") {
+      if ((argc - 2) % 2 != 0)
+        throw std::invalid_argument("expected name/value pairs");
+      std::map<std::string, std::string> identity;
+      for (int i = 2; i < argc; i += 2)
+        identity.emplace(argv[i], argv[i + 1]);
+      std::cout << generate_scene_id(identity);
+      return 0;
+    }
     if (argc == 4 && std::string(argv[1]) == "--perception") {
       auto batch = codec::from_proto(
           codec::parse<wire::PerceptionOutputs>(read_file(argv[2])));

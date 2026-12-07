@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Sequence
 
-from .output import OutputMetadata, check_scene_digest, validate_output_keys
+from .output import OutputMetadata, validate_output_keys
 
 import numpy as np
 
@@ -110,11 +110,10 @@ class PerceptionOutputs:
         )
 
     @classmethod
-    def from_proto(cls, message, *, validate=True, expected_scene_sha256=None):
+    def from_proto(cls, message, *, validate=True):
         if not message.HasField("meta"):
             raise ValueError("output meta is required")
         meta = OutputMetadata.from_proto(message.meta)
-        check_scene_digest(meta, expected_scene_sha256)
         if validate:
             meta.validate()
         batch = cls(

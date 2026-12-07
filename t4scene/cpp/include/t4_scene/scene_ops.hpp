@@ -544,18 +544,8 @@ inline void PerceptionOutput::validate() const {
   scores(polygons);
 }
 namespace scene_detail {
-inline void check_output_metadata(
-    const OutputMetadata &meta,
-    const std::optional<std::string> &expected = std::nullopt) {
-  if (expected)
-    require(meta.scene_sha256 && *meta.scene_sha256 == *expected,
-            "output Scene digest missing or mismatched");
+inline void check_output_metadata(const OutputMetadata &meta) {
   require(!meta.scene_id.empty(), "output scene_id must be a nonempty string");
-  if (const auto &digest = meta.scene_sha256)
-    require(digest->size() == 64 &&
-                digest->find_first_not_of("0123456789abcdef") ==
-                    std::string::npos,
-            "scene_sha256 requires 64 lowercase hex digits");
   if (const auto &producer = meta.producer)
     require(!producer->name.empty() &&
                 (!producer->revision || !producer->revision->empty()) &&

@@ -15,8 +15,10 @@ compatibility.
   field number 6 are preserved. Update Scene field access and JSON keys to the
   new name.
 - Perception and planning exchange separate batches. Each batch requires
-  `meta.scene_id` and can carry a digest of the original input bytes and producer
-  information. Perception uses measurement time and planning uses trajectory origin.
+  `meta.scene_id` and can carry producer information. Producers should use a
+  SHA-256 hex string when assigning new Scene IDs. Both SDKs provide
+  `generate_scene_id` for this. Perception uses measurement time and planning
+  uses trajectory origin.
 - The public object label catalog is append-only. A geometry group can also
   carry the source's finer class per row in `source_label`. Scene metadata
   can identify the source vocabulary once in `source_label_taxonomy`.

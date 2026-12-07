@@ -108,8 +108,21 @@ configuration.
 Create a `t4scene::PlanningOutputs batch{{scene.scene_metadata.scene_id}}`
 and append decisions to `batch.outputs`. Use `t4scene::PerceptionOutputs`
 for observations. Each record carries its own timestamp. Encode a batch with
-`t4scene::protobuf::to_proto(batch)`. To check the original input bytes when
-decoding, pass their SHA-256 hex digest as the second argument to `from_proto`.
+`t4scene::protobuf::to_proto(batch)`.
+
+## Assign a Scene ID
+
+Include `<t4_scene/scene_id.hpp>` and link your producer with `t4scene::data`
+and `OpenSSL::Crypto` (from `find_package(OpenSSL REQUIRED COMPONENTS Crypto)`).
+Pass the same named UTF-8 strings as the [Python producer example](../python/README.md#assign-a-scene-id).
+
+```cpp
+scene.scene_metadata.scene_id = t4scene::generate_scene_id({
+    {"recording_revision", "drive-42@3"}, {"start_ns", "1000000000"},
+    {"end_ns", "6000000000"}, {"anchor_ns", "4000000000"},
+    {"recipe_revision", "tracked-objects@2"},
+});
+```
 
 ## Choose an operation
 

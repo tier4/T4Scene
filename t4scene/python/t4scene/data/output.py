@@ -1,7 +1,6 @@
 """Validation shared by independently exchanged module results."""
 
 from dataclasses import dataclass
-import re
 
 from .timestamps import as_int64
 
@@ -16,13 +15,12 @@ class OutputProducer:
 @dataclass(slots=True)
 class OutputMetadata:
     scene_id: str
-    scene_sha256: str | None = None
     producer: OutputProducer | None = None
 
     def to_proto(self):
         from t4scene.protobuf import common_pb2
 
-        msg = common_pb2.OutputMetadata(scene_id=self.scene_id, scene_sha256=self.scene_sha256)
+        msg = common_pb2.OutputMetadata(scene_id=self.scene_id)
         if self.producer is not None:
             p = self.producer
             msg.producer.CopyFrom(
@@ -42,17 +40,11 @@ class OutputMetadata:
                 p.revision if p.HasField("revision") else None,
                 p.training_data if p.HasField("training_data") else None,
             )
-        return cls(
-            msg.scene_id, msg.scene_sha256 if msg.HasField("scene_sha256") else None, producer
-        )
+        return cls(msg.scene_id, producer)
 
     def validate(self):
         if not isinstance(self.scene_id, str) or not self.scene_id:
             raise ValueError("output scene_id must be a nonempty string")
-        if self.scene_sha256 is not None and not (
-            isinstance(self.scene_sha256, str) and re.fullmatch("[0-9a-f]{64}", self.scene_sha256)
-        ):
-            raise ValueError("scene_sha256 requires 64 lowercase hex digits")
         if self.producer is not None:
             p = self.producer
             if (
@@ -65,15 +57,6 @@ class OutputMetadata:
                 )
             ):
                 raise ValueError("output producer fields must be nonempty")
-
-
-def check_scene_digest(meta, expected):
-    if expected is not None and (
-        meta.scene_sha256 != expected
-        or not isinstance(expected, str)
-        or not re.fullmatch("[0-9a-f]{64}", expected)
-    ):
-        raise ValueError("output Scene digest missing or mismatched")
 
 
 def validate_output_keys(records, record_type):
