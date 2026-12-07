@@ -194,7 +194,7 @@ void group(
     offsets.push_back(0);
   }
 
-  std::vector<uint8_t> unknown_heading, unknown_orientation, unknown_width;
+  std::vector<uint8_t> unknown_heading, unknown_orientation, unknown_dimensions;
   std::vector<uint8_t> unknown_velocity, unknown_acceleration;
   auto mark_missing = [](std::vector<uint8_t> &mask, size_t size, size_t first,
                          size_t count) {
@@ -282,9 +282,12 @@ void group(
       shape_values[3 * i + 1] = dim.x + added_front;
       shape_values[3 * i + 2] = dim.z;
       if constexpr (std::is_same_v<G, CylinderAnnotations>) {
-        if (!std::isfinite(dim.y)) {
-          shape_values[3 * i] = 0.0;
-          mark_missing(unknown_width, 3 * n, 3 * i, 1);
+        for (size_t axis = 0; axis < 3; ++axis) {
+          const size_t index = 3 * i + axis;
+          if (!std::isfinite(shape_values[index])) {
+            shape_values[index] = 0.0;
+            mark_missing(unknown_dimensions, 3 * n, index, 1);
+          }
         }
       }
     }
@@ -299,7 +302,7 @@ void group(
   apply_mask(g->velocities, unknown_velocity);
   apply_mask(g->accelerations, unknown_acceleration);
   if constexpr (std::is_same_v<G, CylinderAnnotations>)
-    apply_mask(g->dimensions, unknown_width);
+    apply_mask(g->dimensions, unknown_dimensions);
   if constexpr (std::is_same_v<G, PolygonAnnotations>) {
     const auto vertex_count = vertices.size() / 2;
     g->vertices =
@@ -324,9 +327,10 @@ void check_observation(
       throw std::invalid_argument("duplicate tracked object ID");
     const auto &dimensions = shape.dimensions;
     const bool finite_dimensions =
-        std::isfinite(dimensions.z) &&
-        (shape.type == shape.POLYGON || std::isfinite(dimensions.x)) &&
-        (shape.type != shape.BOUNDING_BOX || std::isfinite(dimensions.y));
+        shape.type == shape.CYLINDER ||
+        (std::isfinite(dimensions.z) &&
+         (shape.type == shape.POLYGON ||
+          (std::isfinite(dimensions.x) && std::isfinite(dimensions.y))));
     if (!finite_xyz(pose.position) || !finite_dimensions)
       throw std::invalid_argument(
           "nonfinite tracked object position or dimensions");
