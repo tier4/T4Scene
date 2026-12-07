@@ -168,30 +168,6 @@ Serialization takes a CPU snapshot of tensor data. If your Scene has loaded
 map geometry, export the map once and use the resource store when encoding
 each Scene. See [working with maps](maps.md#exchange-a-map-once).
 
-## Assign a Scene ID
-
-Use `generate_scene_id` when publishing a new Scene. For a window built from a
-versioned recording, include the source revision, bounds, anchor, generator
-version and settings. A bug fix that can change the Scene needs a new generator
-version even when run with the same settings. Include any other input that can change
-the published content, such as a separately versioned annotation set.
-
-```python
-from t4scene import SceneMetadata, generate_scene_id
-
-identity = {
-    "recording_revision": "drive-42@3",
-    "start_ns": "1000000000",
-    "end_ns": "6000000000",
-    "anchor_ns": "4000000000",
-    "generator_version": "window-builder@1.4.1",
-    "settings_revision": "tracked-objects@2",
-}
-metadata = SceneMetadata(scene_id=generate_scene_id(identity))
-```
-
-Copy `metadata.scene_id` into the output batch for this input.
-
 ## Return a plan for a Scene
 
 Collect planning decisions in a batch for the input Scene. Each plan sets the

@@ -636,25 +636,3 @@ def test_v010_object_annotation_binary_roundtrip(cpp_exchange, tmp_path):
     source.write_bytes(released)
     subprocess.run([cpp_exchange, source, target], check=True)
     assert target.read_bytes() == released
-
-
-def test_scene_id_matches_installed_cpp_sdk(cpp_exchange):
-    from t4scene import generate_scene_id
-
-    identity = {"起点": "0", "source_rev": "run:1", "end": "20"}
-    expected = "f8a2ffdc52548ff803ffda7f1221d29746881ee3cd680f58cd2143299d56897c"
-    assert generate_scene_id(identity) == expected
-    args = [part for field in identity.items() for part in field]
-    assert subprocess.check_output([cpp_exchange, "--scene-id", *args], text=True) == expected
-    assert generate_scene_id({**identity, "end": "21"}) != expected
-    assert generate_scene_id({"a": "bc"}) != generate_scene_id({"ab": "c"})
-
-
-@pytest.mark.parametrize("identity", [{}, {"scene_id": "recursive"}, {"": "value"}])
-def test_scene_id_rejects_incomplete_or_recursive_identity(cpp_exchange, identity):
-    from t4scene import generate_scene_id
-
-    with pytest.raises(ValueError):
-        generate_scene_id(identity)
-    args = [part for field in identity.items() for part in field]
-    assert subprocess.run([cpp_exchange, "--scene-id", *args], capture_output=True).returncode != 0

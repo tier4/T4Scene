@@ -65,20 +65,9 @@ the SDK record `t4scene::T4Scene` and the generated message
 | Model data | Optional opaque dictionary of strings and numeric arrays. |
 
 `SceneMetadata.scene_id` is the nonempty, unique ID of an immutable input Scene.
-When assigning a new ID, we recommend the lowercase hexadecimal SHA-256 of a
-stable description that uniquely determines that input. For example, a window
-producer can hash a consistently encoded manifest containing the immutable source
-revision, window bounds, and the generator version and settings that determine
-the published content. Exclude `scene_id` itself from the hash input. Assign the
-ID once and carry it through reads and re-encodings. Publish changed inputs with
-new IDs. Consumers treat IDs as opaque strings, so existing IDs remain valid.
-
-The SDK helper `generate_scene_id` accepts named UTF-8 strings. It starts with
-the ASCII bytes of `t4scene.scene-id.v1` and one zero byte. In ascending UTF-8
-byte order of the keys, it appends each key and its value. Each string is encoded
-as its decimal byte length, an ASCII colon, and its UTF-8 bytes. The returned ID
-is the lowercase hexadecimal SHA-256 of that sequence. This gives Python and C++
-the same ID regardless of insertion order or delimiters within values.
+The producer assigns it when publishing the Scene. Consumers carry the same
+opaque string through reads, partial loads, re-encodings and module outputs.
+Publishing a changed input requires a new ID.
 
 `model_data` preserves absence versus an empty dictionary. Key meanings and
 array semantics belong to the consumer. Unsupported Python or wire values are
