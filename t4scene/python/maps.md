@@ -134,9 +134,11 @@ C++, use the default `lanelet2_osm` encoding. For Python workers using
 compatible `simple-lanelet2` versions, select
 `MapResourceStore(map_encoding="simple_lanelet2_snapshot")` on the sender.
 
-Reading OSM with the ROS2 Humble Lanelet2 bindings requires the matching
-`autoware_lanelet2_extension_python` from the sourced workspace.
-`simple-lanelet2` bundles the extension for its own bindings.
+A map of standard Lanelet2 primitives reads with Lanelet2 alone. A map using
+Autoware-specific rules (such as `detection_area`) needs them registered first with
+`t4scene.autoware.register_regulatory_elements()`; with the ROS2 Humble Lanelet2
+bindings that requires the matching `autoware_lanelet2_extension_python` from the
+sourced workspace, and `simple-lanelet2` bundles the extension for its own bindings.
 
 If a new worker already has the loaded geometry **and** the resource previously
 exported from that geometry, call `store.adopt(scene.map, saved_resource)`.

@@ -76,12 +76,10 @@ def load_autoware_map(osm, projector_info=None) -> MapData:
         origin = info.get("map_origin") or {}
         if "latitude" not in origin or "longitude" not in origin:
             raise ValueError(f"projector_type {kind} requires map_origin latitude and longitude")
+        # As Autoware's YAML loader: the origin is its latitude and longitude at altitude 0;
+        # a map_origin altitude is not used.
         projector = factories[kind](
-            lanelet2.io.Origin(
-                float(origin["latitude"]),
-                float(origin["longitude"]),
-                float(origin.get("altitude", 0)),
-            )
+            lanelet2.io.Origin(float(origin["latitude"]), float(origin["longitude"]), 0.0)
         )
         if kind == "TransverseMercator":
             factor = float(info.get("scale_factor", _BINDING_SCALE_FACTOR))

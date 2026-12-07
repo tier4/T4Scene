@@ -14,6 +14,8 @@ from t4scene.protobuf import MapResourceStore  # noqa: E402
 LAT, LON = 35.6491, 139.753
 # id -> (x east, y north) of a short two-way lane, in metres from (LAT, LON)
 NODES = {1: (0, 1), 2: (10, 1), 3: (0, -1), 4: (10, -1), 5: (0, 0.1), 6: (5, 0.2), 7: (10, 0.1)}
+# the detection area's polygon, beside the lane
+AREA = {40: (2, 3), 41: (4, 3), 42: (3, 4)}
 
 
 def _gps(x, y):
@@ -25,7 +27,7 @@ def _gps(x, y):
 def _osm(local=None, elevation=True, centerline=True, regulatory=False):
     """An Autoware-style OSM. ``local`` adds local_x/local_y tags (x + 1000, y + 2000)."""
     lines = ['<?xml version="1.0"?>', '<osm version="0.6" generator="test">']
-    for id, (x, y) in NODES.items():
+    for id, (x, y) in {**NODES, **(AREA if regulatory else {})}.items():
         gps = _gps(x, y)
         tags = ""
         if local and (local is True or id in local):
@@ -37,6 +39,11 @@ def _osm(local=None, elevation=True, centerline=True, regulatory=False):
     for id, refs in ways.items():
         refs = "".join(f'<nd ref="{r}"/>' for r in refs)
         lines.append(f'<way id="{id}">{refs}<tag k="type" v="line_thin"/></way>')
+    if regulatory:
+        refs = "".join(f'<nd ref="{r}"/>' for r in (*AREA, next(iter(AREA))))
+        lines.append(
+            f'<way id="13">{refs}<tag k="type" v="detection_area"/><tag k="area" v="yes"/></way>'
+        )
     members = '<member type="way" ref="10" role="left"/><member type="way" ref="11" role="right"/>'
     if centerline:
         members += '<member type="way" ref="12" role="centerline"/>'
@@ -183,6 +190,13 @@ def test_local_cartesian_keeps_the_projected_height_like_lanelet2():
     assert point[2] == pytest.approx(45.32, abs=0.01)
 
 
+def test_the_yaml_origin_is_at_altitude_zero_as_in_autoware():
+    osm = _one_node(35.0, 139.0, ele=55)
+    origin = {"latitude": 35, "longitude": 139, "altitude": 40}
+    info = {"projector_type": "LocalCartesian", "map_origin": origin}
+    assert _points(load_autoware_map(osm, info))[1][2] == pytest.approx(55.0, abs=1e-6)
+
+
 def test_utm_projectors_are_selected_by_autoware_names():
     origin = {"latitude": LAT, "longitude": LON}
     cartesian = _points(
@@ -230,6 +244,7 @@ def test_path_and_bytes_give_the_same_resource(tmp_path):
     native = receiver._get(first.sha256)[0]
     assert [p.id for p in native.laneletLayer[20].centerline] == [5, 6, 7]
     assert (native.pointLayer[2].x, native.pointLayer[2].z) == (1010.0, 5.0)
-    assert [reg.attributes["subtype"] for reg in native.laneletLayer[20].regulatoryElements] == [
-        "detection_area"
-    ]
+    (rule,) = native.laneletLayer[20].regulatoryElements
+    assert (rule.id, rule.attributes["subtype"]) == (30, "detection_area")
+    members = {entry.key(): [p.id for p in entry.data()] for entry in rule.parameters}
+    assert members == {"refers": [13], "ref_line": [12]}  # the area's geometry survives
