@@ -32,7 +32,7 @@ compatibility.
   use field 5. Upgrade readers before writing structured tags. For example,
   `weather:rain` becomes a sample tag with key `weather` and value `rain`.
 - The generated protobuf definitions are split across `common.proto`,
-  `objects.proto`, `annotations.proto`, `output.proto`, and `t4_scene.proto`.
+  `objects.proto`, `output.proto`, and `t4_scene.proto`.
   Compile the full set when generating your own bindings. In Python import
   shared arrays from `common_pb2` and object geometry from `objects_pb2`.
   C++ consumers use the corresponding generated headers in `t4_scene/protobuf/`.

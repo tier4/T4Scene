@@ -1,7 +1,6 @@
 """Protobuf Scene exchange using the shared T4Scene data definitions."""
 
 from ._generated import (
-    annotations_pb2,
     common_pb2,
     objects_pb2,
     output_pb2,
@@ -12,7 +11,6 @@ from .scene import from_proto, to_proto
 
 __all__ = [
     "MapResourceStore",
-    "annotations_pb2",
     "common_pb2",
     "objects_pb2",
     "output_pb2",

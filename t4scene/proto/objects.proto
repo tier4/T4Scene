@@ -45,3 +45,22 @@ message Objects {
   PolygonObjects polygons = 3;
   optional int64 timestamp_ns = 4; // Batch reference ns; unset for packed values.
 }
+
+// Reference object geometry, frame availability, observation times and source.
+message ObjectAnnotationSequence {
+  Objects values = 1; // Each geometry group has its own packed object rows.
+  NumericArray available = 2; // bool [T]; false=missing batch, true may be empty.
+  NumericArray box_offsets = 3; // int64 [T+1], required exactly when values.boxes exists.
+  NumericArray cylinder_offsets = 4; // int64 [T+1].
+  NumericArray polygon_offsets = 5; // int64 [T+1], time-to-object boundaries, not vertex boundaries.
+  NumericArray timestamps_ns = 6; // int64 [T], batch times; mask unknown times.
+  // Who made the annotations. They differ in what they may use: online output is
+  // causal, made without later observations; an auto-labeler sees the whole recording.
+  enum Source {
+    SOURCE_UNSPECIFIED = 0; // Not stated.
+    HUMAN = 1; // Annotated by people.
+    ONLINE = 2; // The vehicle's own perception output, recorded while driving.
+    AUTO_LABEL = 3; // An offline auto-labeling model's output.
+  }
+  Source source = 7;
+}

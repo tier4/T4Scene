@@ -4,8 +4,8 @@ The schema defines how Python and C++ exchange Scenes, including units,
 coordinates, timestamps, and missing values. All messages share the package
 `t4scene.protobuf`. The Scene is defined in [t4_scene.proto](t4_scene.proto).
 [common.proto](common.proto) holds arrays and coordinates, and
-[objects.proto](objects.proto) holds grouped object geometry. [annotations.proto](annotations.proto)
-defines the reference object sequence carried by a Scene.
+[objects.proto](objects.proto) defines grouped object geometry and the reference object
+sequence carried by a Scene.
 [output.proto](output.proto) defines perception observations, planning decisions, and
 the `SceneOutput` message that carries them together or independently.
 
