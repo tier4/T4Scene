@@ -65,13 +65,17 @@ and select the observations separately for each frame.
 
 ## Load an Autoware Lanelet2 map
 
-`load_autoware_map` turns an original Autoware map (`lanelet2_map.osm` with its
-`map_projector_info.yaml`) into `MapData`. Pass the file's path or bytes and the
+The generic map and Protobuf modules need Lanelet2 alone: a caller with a native
+`LaneletMap` passes it to `MapResourceStore.export_map` and registers the resource
+without Autoware. The optional `t4scene.autoware` module adds what an original
+Autoware map needs. `load_autoware_map` turns `lanelet2_map.osm` with its
+`map_projector_info.yaml` into `MapData`. Pass the file's path or bytes and the
 projector information as a mapping.
 
 ```python
 import yaml
-from t4scene.protobuf import MapResourceStore, load_autoware_map
+from t4scene.autoware import load_autoware_map
+from t4scene.protobuf import MapResourceStore
 
 with open("map_projector_info.yaml") as file:
     info = yaml.safe_load(file)
@@ -80,16 +84,29 @@ data.map_id = "my-map"  # the loader sets no registration
 resource = MapResourceStore().export_map(data)
 ```
 
-The loader follows Autoware's map loader. With the `Local` projector, or without
-`projector_info`, a node's `local_x` and `local_y` tags are its position and every
-node needs them. With `MGRS`, `TransverseMercator`, `UTM` or `LocalCartesian` the
-node is projected from `lat` and `lon` and the local tags are ignored (the last
-three need `map_origin`). MGRS gives the easting and northing within the 100 km
-grid cell. `ele` is the height. Autoware's regulatory elements
-are registered and a custom `centerline` is kept as written. `has_elevation`
-is true only when every node has `ele`. The result is `scope="full"` with no
-origin: set `map_id`, `global_origin` or `global_origin_3d` to place it in your
-world frame. The loader needs the `maps` extra. For a complete example, see [the loader tests](tests/test_autoware_map.py).
+The loader follows Autoware's map loader, with the YAML's own names for
+`projector_type`. With `Local` a node's `local_x` and `local_y` tags are its
+position and every node needs them. With `MGRS`, `TransverseMercator`,
+`LocalCartesianUTM` or `LocalCartesian` the node is projected from `lat` and `lon`
+and the local tags are ignored (the last three need `map_origin`). MGRS gives the
+easting and northing within the 100 km grid cell. `TransverseMercator` honours
+`scale_factor`, default 0.9996. The projected height is the Z coordinate, so a
+`LocalCartesian` map's Z is its height in the local tangent frame, not the `ele`
+tag. A custom `centerline` is kept as written. `has_elevation` is true only when
+every node has `ele`. The result is `scope="full"` with no origin: set `map_id`,
+`global_origin` or `global_origin_3d` to place it in your world frame.
+
+Omitting `projector_info` means `Local`. T4Scene does not infer MGRS from a
+georeferenced map as Autoware's loader does when no YAML exists, so a map without
+local tags raises an error asking for `projector_info`. Pass it for georeferenced
+maps.
+
+Autoware's regulatory elements (such as `detection_area`) are registered with
+Lanelet2 by `load_autoware_map`. A process that only receives a resource using such
+rules calls `t4scene.autoware.register_regulatory_elements()` before
+`MapResourceStore.register`; without it, stock Lanelet2 rejects the rule names. Both
+functions need the `maps` extra. For a complete example, see
+[the loader tests](tests/test_autoware_map.py).
 
 ## Exchange a map once
 

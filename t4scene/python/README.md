@@ -172,7 +172,7 @@ each Scene. See [working with maps](maps.md#exchange-a-map-once).
 | I want to… | Use |
 | --- | --- |
 | Express a Scene in local axes | `scene.reanchor((x, y, yaw))`, with metres and radians in the original Scene. Omit the origin to use the current ego pose when available. The time grid and current index stay the same. |
-| Load an Autoware map | `load_autoware_map(osm, projector_info)`. See [Autoware maps](maps.md#load-an-autoware-lanelet2-map). |
+| Load an Autoware map | `t4scene.autoware.load_autoware_map(osm, projector_info)`. See [Autoware maps](maps.md#load-an-autoware-lanelet2-map). |
 | Align a map or look up a signal | `map_to_scene(scene)` and `traffic_light_group_ids(map_data, lane_id)`. See [coordinates, routes and lights](maps.md). |
 | Validate Scene data | `scene.validate()` checks the data structure. An adapter can then check the fields and time coverage its model needs. |
 | Use tensors for model inputs | `to_torch` and `to_numpy` in `t4scene.data.array_ops` convert numeric fields explicitly. See [Torch examples](tests/test_torch_scene.py). |
