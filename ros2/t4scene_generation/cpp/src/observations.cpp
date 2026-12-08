@@ -566,11 +566,10 @@ perception_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
         tracks.try_emplace(object.object_id.uuid, Track{selected.size()});
     if (inserted) {
       selected.push_back(&object);
-    } else {
+    } else if (!same_track_entry(object, *selected[it->second.index])) {
       if (!previous_position)
         throw std::invalid_argument("duplicate tracked object ID");
-      if (!same_track_entry(object, *selected[it->second.index]))
-        it->second.conflicts.push_back(&object);
+      it->second.conflicts.push_back(&object);
     }
   }
   for (const auto &[id, track] : tracks) {

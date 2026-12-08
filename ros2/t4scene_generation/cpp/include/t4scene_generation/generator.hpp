@@ -24,6 +24,8 @@ namespace t4scene::ros2::generation {
 // ROS ObjectClassification label -> (total width added, front extension), in
 // metres.
 using BoxExpansion = std::map<uint8_t, std::pair<double, double>>;
+// Single-message conversions collapse exact copies of a track. Conflicting
+// entries for one ID throw std::invalid_argument.
 PerceptionOutput convert_perception_output(
     const autoware_perception_msgs::msg::TrackedObjects &msg,
     const BoxExpansion &box_expansion = {},

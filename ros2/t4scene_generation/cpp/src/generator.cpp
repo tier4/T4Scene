@@ -124,7 +124,7 @@ View<T> eligible(const Samples<T> &rows, bool monotonic, Visibility visibility,
       if (visible(*it))
         selected.push_back(&*it);
   };
-  // Search from the grid outwards. For each stamp, test its winning receipt.
+  // Search outward from the requested span, testing the latest visible receipt at each stamp.
   // A skipped interval contains no usable endpoints, including its bounds.
   for (auto i = first; i != rows.begin();) {
     if (!visible(*--i))
@@ -544,8 +544,8 @@ struct SceneBuilder::Impl {
       if (it->received > received || selected_stamp == it->measured)
         continue;
       selected_stamp = it->measured;
-      // The first visible receipt at a stamp is the winning snapshot. An ID
-      // removed by that snapshot cannot come from a superseded version.
+      // In reverse receipt order, the first visible row is the latest correction.
+      // Search older stamps if that correction omits the ID.
       if (auto position = it->value->raw_position(id))
         return position;
     }
@@ -973,8 +973,8 @@ T4Scene SceneBuilder::convert_impl(
 bool SceneBuilder::ingest(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &msg,
     int64_t received) {
-  // Several recognizers can publish this topic, so stamps interleave. Keep
-  // every message in every timestamp order and sort at selection.
+  // Several recognizers can publish interleaved updates for different groups.
+  // Keep every message, including updates with the same measurement stamp.
   return impl_->admit(
       impl_->traffic_lights, topic("traffic_lights"), received,
       [&] {

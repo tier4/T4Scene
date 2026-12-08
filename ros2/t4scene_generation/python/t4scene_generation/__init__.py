@@ -83,7 +83,11 @@ class SceneBuilder:
         return getattr(self._builder, "ingest_" + component)(payload, received_ns)
 
     def convert(self, msg, scene_id=None, *, include_annotations=True):
-        """Convert one observation at its measurement time."""
+        """Convert one observation at its measurement time.
+
+        Identical tracked-object entries collapse. Conflicting entries for one ID
+        raise ValueError even if the builder has buffered an earlier observation.
+        """
         component, payload = _serialize(msg)
         if component == "annotations":
             return _scene(self._builder.convert_annotations(payload, scene_id, include_annotations))

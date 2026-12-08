@@ -112,6 +112,14 @@ callback. Supply the callback receipt time in nanoseconds. Use
 to look up topic names. An unconfigured input has an empty topic name and
 `ingest()` returns `False` for its messages. An unknown key raises `ValueError`.
 
+When a tracked-object message repeats an ID, `ingest()` and `open_bag()`
+collapse exact copies. If the entries differ, they keep the one nearest in
+raw XY to the last eligible observation of that ID, before box expansion.
+The reference must have an earlier measurement time, have arrived by this
+message's receipt time, and be within the configured annotation age limit.
+If the nearest entries tie or there is no reference, the builder omits that
+ID and keeps the other tracks and the timestamp.
+
 Initialize the builder with `online.yaml` or pass a complete profile dictionary
 to `SceneBuilder`. Record the latest odometry stamp
 only when its `ingest()` returns `True`. At each decision, use that stamp as
@@ -146,7 +154,9 @@ clock.
 
 If you only need to convert an observation while keeping your own history,
 `builder.convert(tracked_objects_msg)` returns a one-row Scene at the message's
-measurement time and leaves the buffer untouched.
+measurement time. Single-message conversions collapse exact copies and raise
+`ValueError` when entries with the same tracked-object ID differ. Use
+`ingest()` when you need the builder's history to resolve a conflict.
 
 The Scene-only builders and their `_with_outputs` counterparts both write
 per-frame tracked-object annotations with source `ONLINE` by default. For a
