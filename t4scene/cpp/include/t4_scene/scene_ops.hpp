@@ -560,8 +560,7 @@ inline void check_output_metadata(const OutputMetadata &meta) {
   require(!meta.scene_id.empty(), "output scene_id must be a nonempty string");
   if (const auto &producer = meta.producer)
     require(!producer->name.empty() &&
-                (!producer->revision || !producer->revision->empty()) &&
-                (!producer->training_data || !producer->training_data->empty()),
+                (!producer->revision || !producer->revision->empty()),
             "output producer fields must be nonempty");
 }
 template <typename Output>

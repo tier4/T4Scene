@@ -211,7 +211,7 @@ struct PerceptionOutput {
 
 struct OutputProducer {
   std::string name{};
-  std::optional<std::string> revision{}, training_data{};
+  std::optional<std::string> revision{};
 };
 struct OutputMetadata {
   std::string scene_id{};

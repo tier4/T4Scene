@@ -275,8 +275,7 @@ Each batch contains `outputs` with distinct module timestamps on the recording
 clock. Records can fall between Scene grid timestamps. A perception record uses
 measurement time and a planning record uses trajectory origin.
 
-`meta.producer` can identify the producing module by name, with an optional
-revision and training dataset reference.
+`meta.producer` can identify the producing module by name and optional revision.
 
 `poses` is float64 `[K,N,3]`: `K` candidates of `N` poses, each `x`, `y` in
 metres and `yaw` in radians. The axes are the vehicle axes at the

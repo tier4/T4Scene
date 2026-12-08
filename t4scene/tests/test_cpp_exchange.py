@@ -457,7 +457,7 @@ def _plans(scene):
     poses[..., 0] = [1.0, 2.0, 3.0]
     poses[1, :, 1:] = [[0.1, 0.01], [0.2, 0.02], [0.3, 0.03]]
     return PlanningOutputs(
-        OutputMetadata(scene.scene_metadata.scene_id, OutputProducer("planner", "r1", "dataset-A")),
+        OutputMetadata(scene.scene_metadata.scene_id, OutputProducer("planner", "r1")),
         outputs=[
             PlanningOutput(
                 scene.timestamps_ns[scene.current_index],

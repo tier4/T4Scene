@@ -956,8 +956,6 @@ inline void write(const ::t4scene::OutputMetadata &in,
     producer->set_name(in.producer->name);
     if (in.producer->revision)
       producer->set_revision(*in.producer->revision);
-    if (in.producer->training_data)
-      producer->set_training_data(*in.producer->training_data);
   }
 }
 inline ::t4scene::OutputMetadata read(const wire::OutputMetadata &in) {
@@ -967,8 +965,6 @@ inline ::t4scene::OutputMetadata read(const wire::OutputMetadata &in) {
     producer.name = in.producer().name();
     if (in.producer().has_revision())
       producer.revision = in.producer().revision();
-    if (in.producer().has_training_data())
-      producer.training_data = in.producer().training_data();
   }
   return result;
 }

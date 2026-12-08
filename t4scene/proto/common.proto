@@ -24,7 +24,6 @@ message OutputMetadata {
 message OutputProducer {
   string name = 1; // Nonempty method or module name.
   optional string revision = 2; // Model or code revision, when known.
-  optional string training_data = 3; // Training dataset or list reference, when known.
 }
 
 // Dense C-order, little-endian numeric data. Missing message = absent array.

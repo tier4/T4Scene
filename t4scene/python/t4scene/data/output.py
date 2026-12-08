@@ -9,7 +9,6 @@ from .timestamps import as_int64
 class OutputProducer:
     name: str
     revision: str | None = None
-    training_data: str | None = None
 
 
 @dataclass(slots=True)
@@ -23,11 +22,7 @@ class OutputMetadata:
         msg = common_pb2.OutputMetadata(scene_id=self.scene_id)
         if self.producer is not None:
             p = self.producer
-            msg.producer.CopyFrom(
-                common_pb2.OutputProducer(
-                    name=p.name, revision=p.revision, training_data=p.training_data
-                )
-            )
+            msg.producer.CopyFrom(common_pb2.OutputProducer(name=p.name, revision=p.revision))
         return msg
 
     @classmethod
@@ -35,11 +30,7 @@ class OutputMetadata:
         producer = None
         if msg.HasField("producer"):
             p = msg.producer
-            producer = OutputProducer(
-                p.name,
-                p.revision if p.HasField("revision") else None,
-                p.training_data if p.HasField("training_data") else None,
-            )
+            producer = OutputProducer(p.name, p.revision if p.HasField("revision") else None)
         return cls(msg.scene_id, producer)
 
     def validate(self):
@@ -51,10 +42,7 @@ class OutputMetadata:
                 not isinstance(p, OutputProducer)
                 or not isinstance(p.name, str)
                 or not p.name
-                or any(
-                    x is not None and not (isinstance(x, str) and x)
-                    for x in (p.revision, p.training_data)
-                )
+                or (p.revision is not None and (not isinstance(p.revision, str) or not p.revision))
             ):
                 raise ValueError("output producer fields must be nonempty")
 
