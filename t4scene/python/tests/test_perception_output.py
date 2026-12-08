@@ -101,3 +101,20 @@ def test_output_metadata_identity(kind, scene_id):
     wire.ClearField("meta")
     with pytest.raises(ValueError, match="meta"):
         cls.from_proto(wire)
+
+
+@pytest.mark.parametrize("dtype", [np.uint32, np.uint64])
+def test_perception_accepts_representable_numpy_timestamp(dtype):
+    row = PerceptionOutput(dtype(7))
+    row.as_objects().validate()
+    batch = PerceptionOutputs(PerceptionOutputMetadata("scene"), [row])
+    assert PerceptionOutputs.from_proto(batch.to_proto()).outputs[0].timestamp_ns == 7
+
+
+@pytest.mark.parametrize(
+    "ids", [np.array([0]), np.array([2**63], dtype=np.uint64), np.array([1.5])]
+)
+def test_perception_rejects_invalid_unmasked_source_ids(ids):
+    row = PerceptionOutput(7, boxes=Detections(BoxObjects(np.zeros((1, 3)), source_label=ids)))
+    with pytest.raises(ValueError, match="source_label"):
+        row.to_proto()

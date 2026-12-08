@@ -648,7 +648,9 @@ class InstalledGenerationTest(unittest.TestCase):
                 self.assertTrue(builder.ingest(msg, received_ns))
                 row = builder.convert(msg)
                 if msg is objects:
-                    self.assertEqual(row.current_frame.annotations.boxes.labels.tolist(), [0, 0])
+                    self.assertEqual(
+                        row.current_frame.annotations.boxes.labels.tolist(), [None, None]
+                    )
                 stamp = msg.header.stamp if hasattr(msg, "header") else msg.stamp
                 self.assertEqual(row.timestamps_ns.tolist(), [stamp.sec * 10**9 + stamp.nanosec])
             del writer
@@ -676,7 +678,7 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertEqual(len(scene.frame_at(1).annotations), 0)
         empty = builder.build_range("sample", start_ns=STEP).current_frame.annotations
         self.assertEqual(len(empty), 0)
-        self.assertEqual(scene.current_frame.annotations.boxes.labels.tolist(), [0, 0])
+        self.assertEqual(scene.current_frame.annotations.boxes.labels.tolist(), [None, None])
         self.assertEqual(
             scene.current_frame.annotations.boxes.dimensions.tolist(),
             [[2.0, 4.0, 1.0], [0.0, 0.0, 0.0]],
@@ -1006,6 +1008,8 @@ class InstalledGenerationTest(unittest.TestCase):
             [(car, float("inf")), (pedestrian, 0.0)],
             [(255, 0.8), (car, 0.4)],
             [(255, 0.0), (car, 0.4)],
+            [],
+            [(ObjectClassification.UNKNOWN, 1.0)],
         ]
         objects = []
         for index, classifications in enumerate(scores):
@@ -1031,7 +1035,9 @@ class InstalledGenerationTest(unittest.TestCase):
             self.assertIsNone(scene.object_annotations)
             self.assertEqual(len(outputs.outputs), 1)
             self.assertIsNone(frame.annotations)
-            self.assertEqual(outputs.outputs[0].boxes.objects.labels.tolist(), [2, 7, 0, 2])
+            self.assertEqual(
+                outputs.outputs[0].boxes.objects.labels.tolist(), [2, 7, 0, 2, None, 0]
+            )
             self.assertAlmostEqual(outputs.outputs[0].boxes.label_probabilities[0], 0.8)
             self.assertTrue(np.ma.is_masked(outputs.outputs[0].boxes.label_probabilities[2]))
 

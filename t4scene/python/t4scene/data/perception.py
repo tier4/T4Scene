@@ -55,7 +55,7 @@ class PerceptionOutput:
             boxes=self.boxes.objects if self.boxes else None,
             cylinders=self.cylinders.objects if self.cylinders else None,
             polygons=self.polygons.objects if self.polygons else None,
-            timestamp_ns=self.timestamp_ns,
+            timestamp_ns=as_int64(self.timestamp_ns, "perception timestamp_ns"),
             source_label_names=dict(source_label_names) if source_label_names is not None else {},
         )
 
@@ -65,7 +65,6 @@ class PerceptionOutput:
 
     @validate_snapshot
     def _validate(self, source_label_names):
-        as_int64(self.timestamp_ns, "perception timestamp_ns")
         self.as_objects()._validate_groups(source_label_names)
         for group in (self.boxes, self.cylinders, self.polygons):
             if group is not None:

@@ -28,19 +28,15 @@ from .array_ops import (
     validate_snapshot,
 )
 from .array_ops import validate_offsets
-from .timestamps import validate_timestamp
+from .timestamps import as_int64, validate_timestamp
 
 
 def validate_source_label_names(names):
     if not isinstance(names, Mapping):
-        raise ValueError("source_label_names must map int16 IDs to names")
+        raise ValueError("source_label_names must map nonzero integer IDs to names")
     for key, name in names.items():
-        if (
-            isinstance(key, (bool, np.timedelta64))
-            or not isinstance(key, (int, np.integer))
-            or not -32768 <= int(key) <= 32767
-        ):
-            raise ValueError("source_label_names keys must be int16 IDs")
+        if as_int64(key, "source_label_names key") == 0:
+            raise ValueError("source_label_names keys must be nonzero")
         if not isinstance(name, str) or not name:
             raise ValueError("source_label_names requires nonempty names")
 
@@ -55,7 +51,8 @@ class ObjectAttributes:
     """One row per observed object; None fields are absent.
 
     Numeric components may be masked independently, including z/height and vx/vy.
-    Orientations instead mask the entire quaternion. Unmasked zeros are valid values.
+    Orientations mask the entire quaternion. A public label of zero means UNKNOWN.
+    Known source labels use nonzero IDs.
     """
 
     positions: Array  # [N,3]: x/y/z, m in owning Frame/Scene coordinates.
@@ -95,8 +92,13 @@ class ObjectAttributes:
                 np.linalg.norm(known, axis=1), 1.0, atol=1e-6
             ):
                 raise ValueError("orientations must contain normalized finite quaternions")
-        if self.source_label is not None and np.asarray(self.source_label).dtype != np.int16:
-            raise ValueError("source_label must contain int16 category indices")
+        if self.source_label is not None:
+            ids = np.ma.asarray(self.source_label)
+            if ids.dtype.kind not in "iu":
+                raise ValueError("source_label must contain integer IDs")
+            known = ids.compressed()
+            if (known == 0).any() or (known.size and int(known.max()) > np.iinfo(np.int64).max):
+                raise ValueError("source_label IDs must be nonzero and fit in int64")
         if self.track_ids is not None and len(self.track_ids) != count:
             raise ValueError("track_ids must align with positions")
         if self.labels is not None:
@@ -174,9 +176,15 @@ class ObjectAttributes:
                     )
                 )
             else:
-                values[name] = concatenate_optional(
-                    [getattr(group, name) for group in groups], [len(group) for group in groups]
-                )
+                columns = [getattr(group, name) for group in groups]
+                if name == "source_label":
+                    # NumPy promotes mixed int64 and uint64 columns to float64.
+                    for i, ids in enumerate(columns):
+                        if is_tensor(ids):
+                            columns[i] = ids.to(dtype=torch.int64)
+                        elif ids is not None:
+                            columns[i] = np.asanyarray(ids).astype(np.int64, copy=False)
+                values[name] = concatenate_optional(columns, [len(group) for group in groups])
         if issubclass(cls, PolygonObjects) and any(g.vertices is not None for g in groups):
             counts, vertices, available = [], [], []
             for group in groups:
@@ -320,11 +328,11 @@ class Objects:
 
     @validate_snapshot
     def validate(self, *, unique_ids=True):
+        validate_timestamp(self.timestamp_ns, (), "object batch timestamp_ns")
         validate_source_label_names(self.source_label_names)
         self._validate_groups(self.source_label_names, unique_ids=unique_ids)
 
     def _validate_groups(self, source_label_names, *, unique_ids=True):
-        validate_timestamp(self.timestamp_ns, (), "object batch timestamp_ns")
         ids = []
         for name, group in self.iter_groups():
             if type(group) is not _GROUP_TYPES[name]:

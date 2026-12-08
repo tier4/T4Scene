@@ -195,7 +195,8 @@ assert batch.outputs[0].timestamp_ns == plan.timestamp_ns
 ```
 
 Use `PerceptionOutputs` for detections. Each record carries its measurement time.
-Set `PerceptionOutputMetadata.source_label_names` to an ID-to-name mapping such as
+Source IDs are nonzero integers in the signed 64-bit range. Set
+`PerceptionOutputMetadata.source_label_names` to an ID-to-name mapping such as
 `{7: "car", 42: "pedestrian.child"}` once per batch. To extract a standalone object batch with those names, call
 `row.as_objects(source_label_names=batch.meta.source_label_names)`.
 Tensor encoding takes a detached CPU snapshot. See the [wire contract](../proto/README.md#object-labels-and-perception-output).

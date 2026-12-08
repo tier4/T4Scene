@@ -201,7 +201,7 @@ void group(
   }
 
   std::vector<uint8_t> unknown_heading, unknown_orientation, unknown_dimensions;
-  std::vector<uint8_t> unknown_velocity, unknown_acceleration;
+  std::vector<uint8_t> unknown_velocity, unknown_acceleration, missing_label;
   auto mark_missing = [](std::vector<uint8_t> &mask, size_t size, size_t first,
                          size_t count) {
     if (mask.empty())
@@ -276,6 +276,8 @@ void group(
                  unknown_velocity);
     write_motion(k.acceleration_with_covariance.accel.linear, accelerations,
                  unknown_acceleration);
+    if (!std::isfinite(best))
+      mark_missing(missing_label, n, i, 1);
     labels[i] = public_label(label);
     // A score for an unmapped source class does not quantify the fallback ID.
     label_scores.push_back(
@@ -305,11 +307,11 @@ void group(
       }
     }
   }
-  auto apply_mask = [](std::optional<Array<double>> &field,
-                       std::vector<uint8_t> &mask) {
+  auto apply_mask = [](auto &field, std::vector<uint8_t> &mask) {
     if (!mask.empty())
       field->set_mask(std::move(mask));
   };
+  apply_mask(g->labels, missing_label);
   apply_mask(g->headings, unknown_heading);
   apply_mask(g->orientations, unknown_orientation);
   apply_mask(g->velocities, unknown_velocity);

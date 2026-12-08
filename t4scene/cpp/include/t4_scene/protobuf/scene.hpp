@@ -402,7 +402,7 @@ inline ::t4scene::BoxObjects read(const wire::BoxObjects &in) {
     out.labels = read_array<int64_t>(in.labels());
   }
   if (in.has_source_label())
-    out.source_label = read_array<int16_t>(in.source_label());
+    out.source_label = read_array<int64_t>(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -462,7 +462,7 @@ inline ::t4scene::CylinderObjects read(const wire::CylinderObjects &in) {
     out.labels = read_array<int64_t>(in.labels());
   }
   if (in.has_source_label())
-    out.source_label = read_array<int16_t>(in.source_label());
+    out.source_label = read_array<int64_t>(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -531,7 +531,7 @@ inline ::t4scene::PolygonObjects read(const wire::PolygonObjects &in) {
     out.labels = read_array<int64_t>(in.labels());
   }
   if (in.has_source_label())
-    out.source_label = read_array<int16_t>(in.source_label());
+    out.source_label = read_array<int64_t>(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -560,12 +560,8 @@ inline void write_source_vocabulary(const Record &in, Wire &out) {
 }
 template <class Wire, class Record>
 inline void read_source_vocabulary(const Wire &in, Record &out) {
-  for (const auto &[id, name] : in.source_label_names()) {
-    require(id >= std::numeric_limits<int16_t>::min() &&
-                id <= std::numeric_limits<int16_t>::max(),
-            "source_label_names keys must be int16 IDs");
-    out.source_label_names.emplace(static_cast<int16_t>(id), name);
-  }
+  for (const auto &[id, name] : in.source_label_names())
+    out.source_label_names.emplace(id, name);
 }
 inline void write(const ::t4scene::Objects &in, wire::Objects &out) {
   out.Clear();

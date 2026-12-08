@@ -64,7 +64,7 @@ _ANNOTATIONS = {
     "velocities": _spec(_F64, (None, 2)),
     "accelerations": _spec(_F64, (None, 2)),
     "labels": _spec(_I64, (None,)),
-    "source_label": _spec("<i2", (None,)),
+    "source_label": _spec(_I64, (None,)),
     "orientations": _spec(_F64, (None, 4)),
 }
 # The wire contract of every NumericArray and ArrayRows field, keyed by the

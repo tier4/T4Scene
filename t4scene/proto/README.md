@@ -134,13 +134,14 @@ A mask denotes an unknown probability.
 
 All object labels use the [public catalog](../taxonomy/perception-labels-v1.yaml).
 Its IDs and meanings are append-only. Producers map source classes to these IDs.
+A missing public class has a masked label. An explicit `unknown` class has the
+unmasked label 0.
 For example, an adult pedestrian can carry the public label `pedestrian` and
 a source label for `pedestrian.adult`. Each geometry group's optional
-`source_label` is an int16 array with one ID per object and a mask for
-unknown values. The IDs come from the producer and may be sparse or negative.
+`source_label` is an int64 array with one ID per object and a mask for
+unknown values. The IDs come from the producer and are nonzero and may be sparse or negative.
 For example, `{7: "car", 42: "pedestrian.child"}` gives ID 42 the same meaning
-regardless of entry order. On the wire, `source_label_names` is an int32-to-string
-map with keys restricted to the signed int16 range and nonempty names.
+regardless of entry order. On the wire, `source_label_names` maps nonzero int64 keys to nonempty names.
 
 Reference objects use `ObjectSequence.source_label_names` across all times and
 geometry groups. Packing frames merges their maps and preserves their IDs.

@@ -43,6 +43,8 @@ def generate_protos() -> None:
 
 class BuildPyWithProtos(build_py):
     def run(self) -> None:
+        # Restored source files can be older than generated package data or build_lib.
+        self.force = True
         generate_protos()
         # setuptools reuses build_lib across branch switches, including deleted SDK modules.
         build_lib = Path(self.build_lib)

@@ -112,7 +112,8 @@ configuration.
 Create a `t4scene::PlanningOutputs batch{{scene.scene_metadata.scene_id}}`
 and append decisions to `batch.outputs`. For observations, use
 `t4scene::PerceptionOutputs` and populate `batch.meta.source_label_names`
-once when the detections carry source-specific IDs. Each record carries its
+once when the detections carry source-specific IDs. Each known ID is a nonzero
+`int64_t`. Mask a row when its source ID is missing. Each record carries its
 own timestamp. Encode a batch with
 `t4scene::protobuf::to_proto(batch)`.
 

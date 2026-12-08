@@ -587,7 +587,12 @@ def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
         n = len(geometry)
         return Detections(geometry, np.ma.array(np.full(n, 0.75), mask=np.arange(n) == 1))
 
-    objects.boxes.source_label = np.full(len(objects.boxes), -42, dtype=np.int16)
+    source_id = -(2**40)
+    objects.source_label_names = {source_id: "pedestrian.child"}
+    objects.boxes.source_label = np.full(len(objects.boxes), source_id, dtype=">i8")
+    objects.boxes.labels = np.ma.array(
+        np.zeros(len(objects.boxes), dtype=np.int64), mask=np.arange(len(objects.boxes)) == 0
+    )
     detection = PerceptionOutput(
         7,
         boxes=group(objects.boxes),
@@ -608,8 +613,9 @@ def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
         perception_output_pb2.PerceptionOutputs.FromString(target.read_bytes())
     )
     assert decoded.to_proto() == batch.to_proto()
-    assert decoded.meta.source_label_names == {-42: "pedestrian.child"}
+    assert decoded.meta.source_label_names == {source_id: "pedestrian.child"}
     for row in decoded.outputs:
+        assert row.boxes.objects.labels.tolist()[:2] == [None, 0]
         assert (
             decoded.meta.source_label_names[row.boxes.objects.source_label[0]] == "pedestrian.child"
         )
@@ -618,7 +624,7 @@ def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
 
 @pytest.mark.parametrize(
     "names,ids",
-    [({0: ""}, []), ({}, [0]), ({0: "a"}, [0, 1]), ({32768: "bad"}, []), ({-32769: "bad"}, [])],
+    [({5: ""}, []), ({}, [0]), ({0: "a"}, []), ({1: "car"}, [0]), ({7: "car"}, [8])],
 )
 def test_invalid_perception_vocabulary(cpp_exchange, tmp_path, names, ids):
     from t4scene.data.objects import BoxObjects
