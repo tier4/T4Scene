@@ -27,9 +27,8 @@ to migrate them.
 CI checks every pull request against the latest release with buf's `FILE`
 rules ([buf.yaml](buf.yaml)). CI compares both the PR and its base with that
 release so that only newly introduced incompatibilities require a label and
-changelog entry. The check flags when a released field, message or
-enum value changes number, name or type, or is removed, even when its number
-and name are reserved: generated Python and C++ code loses the field. A pull
+changelog entry. For example, removing a released field breaks its generated Python
+and C++ accessors even when the field number and name are reserved. A pull
 request that intends such a change carries the `breaking-change` label and
 records the change and its migration in the [changelog](CHANGELOG.md); the
 check then passes with a warning. The label never excuses a comparison that
