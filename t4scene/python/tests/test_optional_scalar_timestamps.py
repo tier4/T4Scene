@@ -6,17 +6,17 @@ import pytest
 from t4scene import SceneMetadata, T4Frame, T4Scene
 from t4scene.data.camera import Camera, Cameras
 from t4scene.data.lidar import Lidar
-from t4scene.data.objects import Annotations
+from t4scene.data.objects import Objects
 from t4scene.data.route import RouteData, RouteSequence
 from t4scene.data.traffic_light import TrafficLights, TrafficLightSequence
 
 
 def scene_with_scalar_timestamps(timestamp_ns):
-    annotations = Annotations(timestamp_ns=timestamp_ns)
+    annotations = Objects(timestamp_ns=timestamp_ns)
     camera = Camera(
         "front",
         timestamp_ns=timestamp_ns,
-        annotations=Annotations(timestamp_ns=timestamp_ns),
+        annotations=Objects(timestamp_ns=timestamp_ns),
     )
     frame = T4Frame(
         0,

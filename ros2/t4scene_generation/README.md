@@ -22,7 +22,7 @@ From the repository root on Ubuntu 22.04, source Humble and install its
 `rosbag2_compression` and `ament_cmake_python` packages. Install the storage
 plugin for your recording format and the zstd plugin for compressed recordings.
 Install the [C++ SDK prerequisites](../../t4scene/cpp/README.md#install-the-sdk), yaml-cpp,
-Eigen3, pybind11 and Python development headers. Build with the same
+Eigen3, pkg-config, libuuid development headers (Ubuntu `uuid-dev`), pybind11 and Python development headers. Build with the same
 Python interpreter used by ROS.
 
 Choose an install prefix outside any colcon workspace.
@@ -43,6 +43,15 @@ For a source checkout inside an Autoware workspace, see
 [building with colcon](cpp/README.md#build-in-an-autoware-workspace).
 For Python, also [install the standalone SDK](python/README.md#install-the-python-interface)
 into the environment where you will run the generator.
+
+## Scene identity
+
+Pass a scene ID or `SceneMetadata` to the builder when another run must reproduce
+the same ID. For example, `builder.convert(msg, scene_id="drive-42/frame-17")`
+in Python preserves that ID. Omitting the ID or passing an empty string assigns a
+fresh random UUIDv4 on every successful build, including repeat builds of the
+same input. The generator allocates it independently of Scene size and writes
+the same ID to the Scene and any paired perception outputs.
 
 ## ROS2 inputs
 

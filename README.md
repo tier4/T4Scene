@@ -48,6 +48,10 @@ print(restored.current_frame.ego_status.ego_velocity_3d.tolist())
 # [5.0, 0.0, 0.0] in Scene coordinates, m/s
 ```
 
+A `T4Scene` describes one input and carries whole-Scene tags in its metadata.
+Perception and planning results travel independently as `PerceptionOutputs` and
+`PlanningOutputs`. Each batch identifies its input by `meta.scene_id`.
+
 ## Use T4Scene in your project
 
 | Task | Guide |

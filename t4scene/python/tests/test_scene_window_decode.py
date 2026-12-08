@@ -150,7 +150,11 @@ def set_offsets(array, values):
         (lambda m: m.annotations.box_offsets, [0, 1, 3, 3, 7, 12], [0, 1, 3, 3, 13, 12]),
         (lambda m: m.annotations.box_offsets, [0, 1, 3, 3, 7, 12], [0, 1, 3, 8, 7, 12]),
         (lambda m: m.annotations.polygon_offsets, [0, 1, 2, 2, 3, 4], [0, 1, 2, -2, -1, 4]),
-        (lambda m: m.annotations.values.polygons.offsets, [0, 3, 6, 9, 12], [0, 3, -6, -3, 12]),
+        (
+            lambda m: m.annotations.values.polygons.offsets,
+            [0, 3, 6, 9, 12],
+            [0, 3, -6, -3, 12],
+        ),
         (lambda m: m.traffic_lights.group_offsets, [0, 1, 2, 2, 3, 4], [0, 1, 2, -2, -1, 4]),
         (lambda m: m.traffic_lights.values.element_offsets, [0, 2, 4, 6, 8], [0, 2, -4, -2, 8]),
         (lambda m: m.traffic_lights.values.element_offsets, [0, 2, 4, 6, 8], [0, 2, 4, 9, 8]),

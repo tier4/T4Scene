@@ -4,9 +4,9 @@
 namespace t4scene::ros2::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &);
 void validate_box_expansion(const BoxExpansion &);
-Annotations
-read_annotations(const autoware_perception_msgs::msg::TrackedObjects &,
-                 const BoxExpansion &);
+PerceptionOutput
+read_perception(const autoware_perception_msgs::msg::TrackedObjects &,
+                const BoxExpansion &);
 void check_observation(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &);
 
@@ -22,8 +22,8 @@ void pack(
     T4Scene &,
     const std::vector<const autoware_vehicle_msgs::msg::TurnIndicatorsReport *>
         &);
-void pack(T4Scene &, const std::vector<const Annotations *> &);
-void pack(T4Scene &, Annotations);
+void pack_tracks(T4Scene &, const std::vector<const PerceptionOutput *> &,
+                 bool as_output, bool current_only, PerceptionOutputs *outputs);
 void pack(T4Scene &,
           const std::vector<
               const autoware_perception_msgs::msg::TrafficLightGroupArray *> &);

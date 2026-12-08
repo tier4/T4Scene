@@ -225,6 +225,19 @@ def array_mask(value):
     return np.ma.getmaskarray(value)
 
 
+def validate_source_ids(column):
+    if is_tensor(column):
+        column = to_numpy(column, detach=True, copy_arrays=False)
+    ids = np.ma.asarray(column)
+    if ids.dtype.kind not in "iu":
+        raise ValueError("source_label must contain integer IDs")
+    if np.can_cast(ids.dtype, np.uint32, casting="safe"):
+        return
+    known = ids.compressed() if np.ma.isMaskedArray(column) else np.asarray(column)
+    if known.size and (int(known.min()) < 0 or int(known.max()) > np.iinfo(np.uint32).max):
+        raise ValueError("source_label IDs must fit in uint32")
+
+
 def concatenate_optional(rows, lengths):
     """Pack columns; tensor columns need explicit values for every nonempty row."""
     known = [row for row in rows if row is not None]
@@ -276,14 +289,16 @@ def validate_snapshot(method):
     return checked
 
 
-def _map(value, convert):
+def _map(value, convert, field_name=None):
     if isinstance(value, np.ndarray) or is_tensor(value):
-        return convert(value)
+        return convert(value, field_name)
     if is_dataclass(value) and not isinstance(value, type):
         # Copy the wrapper without running constructors or coercing its arrays.
         result = copy(value)
         for field in fields(value):
-            object.__setattr__(result, field.name, _map(getattr(value, field.name), convert))
+            object.__setattr__(
+                result, field.name, _map(getattr(value, field.name), convert, field.name)
+            )
         return result
     if isinstance(value, dict):
         return {key: _map(item, convert) for key, item in value.items()}
@@ -309,13 +324,20 @@ def to_torch(value, *, device=None, dtype=None, masked="preserve"):
     if dtype is not None and not dtype.is_floating_point:
         raise ValueError("dtype must be a floating Torch dtype")
 
-    def convert(array):
+    def convert(array, field_name):
         if np.ma.isMaskedArray(array):
             if np.ma.getmaskarray(array).any():
                 if masked == "reject":
                     raise ValueError("masked NumPy entries require an explicit availability policy")
                 return array
             array = array.data
+        if field_name == "source_label":
+            if is_tensor(array):
+                if array.dtype != torch.int64:
+                    validate_source_ids(array)
+                return array.to(device=device, dtype=torch.int64)
+            validate_source_ids(array)
+            array = array.astype(np.int64, copy=False)
         if isinstance(array, np.ndarray):
             if array.dtype.kind not in "biufc":
                 return array
@@ -338,7 +360,7 @@ def to_numpy(value, *, detach=False, copy_arrays=True):
     matching dtype. This conversion does not mutate the live graph or record.
     """
 
-    def convert(array):
+    def convert(array, _field_name):
         if is_tensor(array):
             if array.requires_grad and not detach:
                 raise ValueError("exporting a differentiable tensor requires detach=True")
@@ -353,7 +375,7 @@ def to_numpy(value, *, detach=False, copy_arrays=True):
 
 def detach(value):
     """Return new wrappers with detached tensors; storage is still shared."""
-    return _map(value, lambda array: array.detach() if is_tensor(array) else array)
+    return _map(value, lambda array, _field_name: array.detach() if is_tensor(array) else array)
 
 
 def contains_tensor(value):

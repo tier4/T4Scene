@@ -5,17 +5,17 @@ import pytest
 
 from t4scene.data.frame import T4Frame
 from t4scene.data.objects import (
-    Annotations,
-    AnnotationSequence,
-    BoxAnnotations,
-    CylinderAnnotations,
-    PolygonAnnotations,
+    Objects,
+    ObjectSequence,
+    BoxObjects,
+    CylinderObjects,
+    PolygonObjects,
 )
 from t4scene.data.scene import SceneMetadata, T4Scene
 
 
 def polygon(track_id="poly"):
-    return PolygonAnnotations(
+    return PolygonObjects(
         positions=np.array([[10.0, 20.0, 3.0]]),
         track_ids=[track_id],
         vertices=np.array([[10.0, 20.0], [14.0, 20.0], [10.0, 22.0]]),
@@ -27,11 +27,11 @@ def polygon(track_id="poly"):
 
 
 def mixed():
-    return Annotations(
-        boxes=BoxAnnotations(
+    return Objects(
+        boxes=BoxObjects(
             np.array([[1.0, 2.0, 0.0]]), dimensions=np.array([[2.0, 4.0, 1.0]]), track_ids=["box"]
         ),
-        cylinders=CylinderAnnotations(
+        cylinders=CylinderObjects(
             np.array([[3.0, 4.0, 0.0]]),
             dimensions=np.array([[0.9, 0.6, 1.8]]),
             track_ids=["cylinder"],
@@ -44,11 +44,11 @@ def mixed():
 def test_mixed_groups_pack_independently_and_identity_can_change_shape():
     first = mixed()
     # The same identity may change geometry between observations.
-    last = Annotations(
-        cylinders=CylinderAnnotations(np.array([[12.0, 24.0, 3.0]]), track_ids=["poly"]),
+    last = Objects(
+        cylinders=CylinderObjects(np.array([[12.0, 24.0, 3.0]]), track_ids=["poly"]),
         timestamp_ns=130,
     )
-    sequence = AnnotationSequence.from_frames([first, None, Annotations(), last])
+    sequence = ObjectSequence.from_frames([first, None, Objects(), last])
     sequence.validate(4)
     np.testing.assert_array_equal(sequence.box_offsets, [0, 1, 1, 1, 1])
     np.testing.assert_array_equal(sequence.cylinder_offsets, [0, 1, 1, 1, 2])
@@ -71,9 +71,7 @@ def test_mixed_scene_and_camera_protobuf_roundtrip():
     batch = mixed()
     frames = [
         T4Frame(i, 100 + i * 10, annotations=value)
-        for i, value in enumerate(
-            [batch, None, Annotations(), Annotations(polygons=polygon("next"))]
-        )
+        for i, value in enumerate([batch, None, Objects(), Objects(polygons=polygon("next"))])
     ]
     frames[0].cameras = Cameras({"front": Camera("front", annotations=batch)})
     scene = T4Scene.from_frames(SceneMetadata("mixed"), frames)
@@ -91,12 +89,8 @@ def test_mixed_scene_and_camera_protobuf_roundtrip():
 
 
 def test_missing_polygon_geometry_keeps_identity_and_partial_height():
-    missing = PolygonAnnotations(
-        np.zeros((1, 3)), track_ids=["missing"], heights=np.ma.masked_all(1)
-    )
-    sequence = AnnotationSequence.from_frames(
-        [Annotations(polygons=missing), Annotations(polygons=polygon())]
-    )
+    missing = PolygonObjects(np.zeros((1, 3)), track_ids=["missing"], heights=np.ma.masked_all(1))
+    sequence = ObjectSequence.from_frames([Objects(polygons=missing), Objects(polygons=polygon())])
     sequence.validate(2)
     first = sequence.at(0).polygons
     assert first.track_ids == ("missing",)
@@ -111,22 +105,22 @@ def test_missing_polygon_geometry_keeps_identity_and_partial_height():
 
 @pytest.mark.parametrize("where", ["within", "across"])
 def test_duplicate_known_ids_rejected_within_batch_but_not_across_time(where):
-    boxes = BoxAnnotations(
+    boxes = BoxObjects(
         np.zeros((2 if where == "within" else 1, 3)),
         track_ids=["same"] * (2 if where == "within" else 1),
     )
-    batch = Annotations(boxes=boxes, polygons=polygon("same") if where == "across" else None)
+    batch = Objects(boxes=boxes, polygons=polygon("same") if where == "across" else None)
     with pytest.raises(ValueError, match="unique"):
         batch.validate()
     with pytest.raises(ValueError, match="unique"):
-        AnnotationSequence.from_frames([batch])
-    good = Annotations(polygons=polygon())
-    AnnotationSequence.from_frames([good, good]).validate(2)
+        ObjectSequence.from_frames([batch])
+    good = Objects(polygons=polygon())
+    ObjectSequence.from_frames([good, good]).validate(2)
 
 
 def test_trusted_packing_does_not_disable_explicit_sequence_validation():
-    batch = Annotations(boxes=BoxAnnotations(np.zeros((2, 3)), track_ids=["same", "same"]))
-    sequence = AnnotationSequence.from_frames([batch], validate=False)
+    batch = Objects(boxes=BoxObjects(np.zeros((2, 3)), track_ids=["same", "same"]))
+    sequence = ObjectSequence.from_frames([batch], validate=False)
     with pytest.raises(ValueError, match="unique"):
         sequence.validate(1)
 
@@ -179,7 +173,7 @@ def test_empty_batch_protobuf_roundtrip():
     from t4scene.protobuf.scene import from_proto, to_proto
 
     scene = T4Scene.from_frames(
-        SceneMetadata("empty"), [T4Frame(0, 100, annotations=Annotations(timestamp_ns=99))]
+        SceneMetadata("empty"), [T4Frame(0, 100, annotations=Objects(timestamp_ns=99))]
     )
     restored = from_proto(to_proto(scene)).current_frame.annotations
     assert restored is not None and len(restored) == 0

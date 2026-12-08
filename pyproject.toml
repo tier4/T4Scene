@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77", "wheel", "grpcio-tools==1.78.0"]
+requires = ["setuptools>=77", "wheel", "grpcio-tools==1.78.0", "PyYAML>=6"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -31,6 +31,7 @@ include = ["t4scene*"]
 
 [tool.setuptools.package-data]
 "t4scene" = ["py.typed"]
+"t4scene.taxonomy" = ["*.yaml"]
 "t4scene.protobuf" = ["py.typed"]
 "t4scene.protobuf._generated" = ["*.pyi"]
 

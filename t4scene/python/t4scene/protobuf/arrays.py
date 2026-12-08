@@ -64,9 +64,8 @@ _ANNOTATIONS = {
     "velocities": _spec(_F64, (None, 2)),
     "accelerations": _spec(_F64, (None, 2)),
     "labels": _spec(_I64, (None,)),
+    "source_label": _spec("<u4", (None,)),
     "orientations": _spec(_F64, (None, 4)),
-    "label_probabilities": _spec(_F64, (None,)),
-    "existence_probabilities": _spec(_F64, (None,)),
 }
 # The wire contract of every NumericArray and ArrayRows field, keyed by the
 # enclosing message. It mirrors the field comments in proto/t4_scene.proto;
@@ -99,16 +98,16 @@ SPECS = {
             )
         },
     },
-    "BoxAnnotations": {**_ANNOTATIONS, "dimensions": _spec(_F64, (None, 3))},
-    "CylinderAnnotations": {**_ANNOTATIONS, "dimensions": _spec(_F64, (None, 3))},
-    "PolygonAnnotations": {
+    "BoxObjects": {**_ANNOTATIONS, "dimensions": _spec(_F64, (None, 3))},
+    "CylinderObjects": {**_ANNOTATIONS, "dimensions": _spec(_F64, (None, 3))},
+    "PolygonObjects": {
         **_ANNOTATIONS,
         "vertices": _spec(_F64, (None, 2), allow_mask=False),
         "offsets": _spec(_I64, (None,), allow_mask=False),
         "footprint_available": _spec("?", (None,), allow_mask=False),
         "heights": _spec(_F64, (None,)),
     },
-    "AnnotationSequence": {
+    "ObjectSequence": {
         "timestamps_ns": _spec(_I64, (None,)),
         **{
             name + "_offsets": _spec(_I64, (None,), allow_mask=False)
@@ -143,7 +142,14 @@ SPECS = {
         "distortion": _spec(_F64, (None,)),
     },
     "Lidar": {"lidar_pc": _spec("<f4", (None, 5))},
-    "EgoPlan": {
+    **{
+        kind: {
+            "label_probabilities": _spec(_F64, (None,)),
+            "existence_probabilities": _spec(_F64, (None,)),
+        }
+        for kind in ("BoxDetections", "CylinderDetections", "PolygonDetections")
+    },
+    "PlanningOutput": {
         "poses": _spec(_F64, (None, None, 3), allow_mask=False),
         "scores": _spec(_F64, (None,), allow_mask=False),
     },

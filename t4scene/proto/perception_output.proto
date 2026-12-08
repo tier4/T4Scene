@@ -1,0 +1,43 @@
+syntax = "proto3";
+package t4scene.protobuf;
+
+import "common.proto";
+import "objects.proto";
+
+message PerceptionOutputMetadata {
+  string scene_id = 1; // Required. Matches T4Scene.scene_metadata.scene_id.
+  OutputProducer producer = 2;
+  map<uint32, string> source_label_names = 3; // Source IDs mapped to nonempty names across all times and groups.
+}
+
+// Perception results for one Scene. Module timestamps are unique within this batch.
+message PerceptionOutputs {
+  PerceptionOutputMetadata meta = 1; // Required for every batch, including an empty one.
+  repeated PerceptionOutput outputs = 2;
+}
+
+// One observed batch, including an empty observation. Geometry uses the owning Scene axes.
+message PerceptionOutput {
+  optional int64 timestamp_ns = 1; // Required measurement time on the recording clock. Zero is valid.
+  BoxDetections boxes = 2;
+  CylinderDetections cylinders = 3;
+  PolygonDetections polygons = 4;
+}
+
+// Scores in each group are optional float64 [N], aligned with its object rows.
+// Mask unknown probabilities. Known values are finite and in [0,1].
+message BoxDetections {
+  BoxObjects objects = 1;
+  NumericArray label_probabilities = 2;
+  NumericArray existence_probabilities = 3;
+}
+message CylinderDetections {
+  CylinderObjects objects = 1;
+  NumericArray label_probabilities = 2;
+  NumericArray existence_probabilities = 3;
+}
+message PolygonDetections {
+  PolygonObjects objects = 1;
+  NumericArray label_probabilities = 2;
+  NumericArray existence_probabilities = 3;
+}

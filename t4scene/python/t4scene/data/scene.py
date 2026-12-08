@@ -32,9 +32,9 @@ from .frame import T4Frame
 from .lidar import Lidar
 from .map import MapData, MapReference
 from .model_data import ModelData, validate_model_data
-from .objects import AnnotationSequence
-from .route import RouteData, RouteSequence
+from .objects import ObjectSequence
 from .tags import normalize_tags
+from .route import RouteData, RouteSequence
 from .timestamps import as_int64, scene_interval_ns, validate_current_index
 from .traffic_light import TrafficLightSequence
 
@@ -44,16 +44,34 @@ if TYPE_CHECKING:
 
 @dataclass(slots=True)
 class SceneMetadata:
-    """Sample identity and descriptive tags, independent of storage format."""
+    """Scene identity and recording provenance."""
 
-    scene_id: str  # Sample identity within the source.
+    scene_id: str  # Unique identity of this version of the input Scene.
     recording_id: str | None = None  # Recording boundary identity; never joins separate recordings.
-    tags: tuple[str, ...] = ()  # Sample-level key:value labels; same key may have multiple values.
+    tags: tuple[str, ...] = ()
     # The vehicle that recorded the Scene, as its source names it.
     vehicle_id: str | None = field(default=None, kw_only=True)
 
+    object_annotation_source: str | None = field(default=None, kw_only=True)
+
+    def validate(self):
+        if not isinstance(self.scene_id, str) or not self.scene_id:
+            raise ValueError("scene_id must be a nonempty string")
+        normalize_tags(self.tags)
+        if self.object_annotation_source not in (
+            None,
+            "human",
+            "online",
+            "auto_label",
+            "simulator",
+        ):
+            raise ValueError(
+                "object_annotation_source must be human, online, auto_label, or simulator"
+            )
+
     def __post_init__(self):
         self.tags = normalize_tags(self.tags)
+        self.validate()
         if self.vehicle_id is not None and (
             not isinstance(self.vehicle_id, str) or not self.vehicle_id
         ):
@@ -69,16 +87,14 @@ class T4Scene:
     the component observations associated with it.
     """
 
-    scene_metadata: SceneMetadata  # Sample identity and sample-level tags.
+    scene_metadata: SceneMetadata  # Scene identity and provenance.
     timestamps_ns: (
         Array  # [T] equally spaced, increasing integer nanoseconds on the recording clock.
     )
     current_index: int  # Index in [0,T); range reads use the first row.
     frame_indices: Array | None = None  # [T] original source row indices; None when unavailable.
     ego: EgoSequence | None = None  # Ego rows may have independent reference times.
-    annotations: AnnotationSequence | None = (
-        None  # Packed object columns and per-time row boundaries.
-    )
+    annotations: ObjectSequence | None = None  # Packed object columns and per-time row boundaries.
     map: MapData | MapReference | None = None  # Shared static map for the entire interval.
     routes: RouteSequence | None = None  # Shared observations; routes[i] selects one Scene frame.
     traffic_lights: TrafficLightSequence | None = (
@@ -232,6 +248,7 @@ class T4Scene:
             annotations = replace(
                 annotations,
                 values=replace(annotations.values, **groups),
+                source_label_names=dict(annotations.source_label_names),
                 available=cut(annotations.available),
                 timestamps_ns=cut(annotations.timestamps_ns),
                 **offsets,
@@ -269,6 +286,7 @@ class T4Scene:
             routes = None
         return replace(
             self,
+            scene_metadata=replace(self.scene_metadata),
             timestamps_ns=cut(self.timestamps_ns),
             current_index=integer_index(self.current_index) - start,
             model_data=model_data,
@@ -389,7 +407,7 @@ class T4Scene:
             ego=EgoSequence.from_statuses(statuses)
             if any(s is not None for s in statuses)
             else None,
-            annotations=AnnotationSequence.from_frames(annotations)
+            annotations=ObjectSequence.from_frames(annotations)
             if any(a is not None for a in annotations)
             else None,
             map=current.map,
@@ -410,7 +428,7 @@ class T4Scene:
         if self.model_data is not None:
             validate_model_data(self.model_data)
         validate_current_index(self.current_index, len(self.timestamps_ns))
-        normalize_tags(self.scene_metadata.tags)
+        self.scene_metadata.validate()
         count = len(self.timestamps_ns)
         scene_interval_ns(self.timestamps_ns)
         validate_shape(self.frame_indices, (count,), "frame_indices")

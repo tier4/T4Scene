@@ -2,11 +2,15 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <t4_scene/array.hpp>
+#include <t4_scene/planning_output.hpp>
 #include <unordered_map>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace lanelet {
@@ -22,9 +26,14 @@ using Matrix3x3 = std::array<double, 9>;
 using Pose2D = std::array<double, 3>; // x and y in metres, yaw in radians.
 using Transform3D = std::array<double, 16>;
 enum class MapScope { Unspecified, Full, Local };
-// Who made a Scene's annotations: people; the vehicle's own perception output,
-// recorded while driving (causal); or an offline auto-labeling model.
-enum class AnnotationSource { Unspecified, Human, Online, AutoLabel };
+// Origin of the reference objects stored in T4Scene.annotations.
+enum class ObjectAnnotationSource {
+  Unspecified,
+  Human,
+  Online,
+  AutoLabel,
+  Simulator
+};
 using ModelDataValue = std::variant<NumericArray, std::string>;
 using ModelData = std::unordered_map<std::string, ModelDataValue>;
 using SliceModelData = std::function<std::optional<ModelData>(
@@ -37,6 +46,7 @@ struct T4Frame;
 // clone an individual array before editing a shared payload. Optional fields
 // distinguish absence from a present empty collection or a known zero.
 
+struct T4Scene;
 struct SceneMetadata {
   std::string scene_id{};
   std::optional<std::string> recording_id{};
@@ -44,6 +54,8 @@ struct SceneMetadata {
   // Nonempty when set: the vehicle that recorded the Scene, as its source names
   // it.
   std::optional<std::string> vehicle_id{};
+  ObjectAnnotationSource object_annotation_source =
+      ObjectAnnotationSource::Unspecified;
 };
 
 struct EgoShape {
@@ -88,7 +100,7 @@ struct EgoSequence {
   std::optional<Array<double>> position_covariances_3d{};
 };
 
-struct BoxAnnotations {
+struct BoxObjects {
   // float64 [N,3], metres, Frame/Scene axes.
   std::optional<Array<double>> positions{};
   // float64 [N], yaw in Frame/Scene axes, radians.
@@ -97,7 +109,7 @@ struct BoxAnnotations {
   std::optional<Array<double>> velocities{};
   // float64 [N,2], m/s^2, Frame/Scene axes.
   std::optional<Array<double>> accelerations{};
-  // int64 [N], public ObjectCategory values.
+  // int64 [N], public PerceptionLabelV1 values.
   std::optional<Array<int64_t>> labels{};
   // [N], known IDs unique across groups within a batch.
   std::optional<std::vector<std::optional<std::string>>> track_ids{};
@@ -105,18 +117,10 @@ struct BoxAnnotations {
   std::optional<Array<double>> orientations{};
   // float64 [N,3], width/length/height in object axes, metres.
   std::optional<Array<double>> dimensions{};
-  // float64 [N] in [0,1]; masked: unknown. The producer's probability that
-  // labels[i] is the object's class; absent: the producer stated none.
-  std::optional<Array<double>> label_probabilities{};
-  // float64 [N] in [0,1]; masked: unknown. The producer's probability that the
-  // object exists; absent: the producer stated none.
-  std::optional<Array<double>> existence_probabilities{};
-  // [N]: the source's own class name for each object, verbatim; nullopt row:
-  // unknown.
-  std::optional<std::vector<std::optional<std::string>>> class_names{};
+  std::optional<Array<uint32_t>> source_label{};
 };
 
-struct CylinderAnnotations {
+struct CylinderObjects {
   // float64 [N,3], metres, Frame/Scene axes.
   std::optional<Array<double>> positions{};
   // float64 [N], yaw in Frame/Scene axes, radians.
@@ -125,7 +129,7 @@ struct CylinderAnnotations {
   std::optional<Array<double>> velocities{};
   // float64 [N,2], m/s^2, Frame/Scene axes.
   std::optional<Array<double>> accelerations{};
-  // int64 [N], public ObjectCategory values.
+  // int64 [N], public PerceptionLabelV1 values.
   std::optional<Array<int64_t>> labels{};
   // [N], known IDs unique across groups within a batch.
   std::optional<std::vector<std::optional<std::string>>> track_ids{};
@@ -133,18 +137,10 @@ struct CylinderAnnotations {
   std::optional<Array<double>> orientations{};
   // float64 [N,3], width/length/height in object axes, metres.
   std::optional<Array<double>> dimensions{};
-  // float64 [N] in [0,1]; masked: unknown. The producer's probability that
-  // labels[i] is the object's class; absent: the producer stated none.
-  std::optional<Array<double>> label_probabilities{};
-  // float64 [N] in [0,1]; masked: unknown. The producer's probability that the
-  // object exists; absent: the producer stated none.
-  std::optional<Array<double>> existence_probabilities{};
-  // [N]: the source's own class name for each object, verbatim; nullopt row:
-  // unknown.
-  std::optional<std::vector<std::optional<std::string>>> class_names{};
+  std::optional<Array<uint32_t>> source_label{};
 };
 
-struct PolygonAnnotations {
+struct PolygonObjects {
   // float64 [N,3], metres, Frame/Scene axes.
   std::optional<Array<double>> positions{};
   // float64 [N], yaw in Frame/Scene axes, radians.
@@ -153,7 +149,7 @@ struct PolygonAnnotations {
   std::optional<Array<double>> velocities{};
   // float64 [N,2], m/s^2, Frame/Scene axes.
   std::optional<Array<double>> accelerations{};
-  // int64 [N], public ObjectCategory values.
+  // int64 [N], public PerceptionLabelV1 values.
   std::optional<Array<int64_t>> labels{};
   // [N], known IDs unique across groups within a batch.
   std::optional<std::vector<std::optional<std::string>>> track_ids{};
@@ -168,28 +164,77 @@ struct PolygonAnnotations {
   std::optional<Array<bool>> footprint_available{};
   // float64 [N], object-axis height, metres; not a 3D mesh.
   std::optional<Array<double>> heights{};
-  // float64 [N] in [0,1]; masked: unknown. The producer's probability that
-  // labels[i] is the object's class; absent: the producer stated none.
-  std::optional<Array<double>> label_probabilities{};
-  // float64 [N] in [0,1]; masked: unknown. The producer's probability that the
-  // object exists; absent: the producer stated none.
-  std::optional<Array<double>> existence_probabilities{};
-  // [N]: the source's own class name for each object, verbatim; nullopt row:
-  // unknown.
-  std::optional<std::vector<std::optional<std::string>>> class_names{};
+  std::optional<Array<uint32_t>> source_label{};
 };
 
-struct Annotations {
-  std::optional<BoxAnnotations> boxes{};
-  std::optional<CylinderAnnotations> cylinders{};
-  std::optional<PolygonAnnotations> polygons{};
+using SourceLabelNames = std::map<uint32_t, std::string>;
+
+struct Objects {
+  std::optional<BoxObjects> boxes{};
+  std::optional<CylinderObjects> cylinders{};
+  std::optional<PolygonObjects> polygons{};
   // Batch reference ns; unset for packed values.
   std::optional<int64_t> timestamp_ns{};
+  SourceLabelNames source_label_names{};
 };
 
-struct AnnotationSequence {
+// SDK names used by v0.1.0 callers.
+using Annotations = Objects;
+using BoxAnnotations = BoxObjects;
+using CylinderAnnotations = CylinderObjects;
+using PolygonAnnotations = PolygonObjects;
+
+template <class G> struct Detections {
+  G objects{};
+  std::optional<Array<double>> label_probabilities{}, existence_probabilities{};
+};
+struct PerceptionOutput {
+  int64_t timestamp_ns{};
+  std::optional<Detections<BoxObjects>> boxes{};
+  std::optional<Detections<CylinderObjects>> cylinders{};
+  std::optional<Detections<PolygonObjects>> polygons{};
+  Objects as_objects(SourceLabelNames source_label_names) const {
+    Objects out;
+    out.timestamp_ns = timestamp_ns;
+    out.source_label_names = std::move(source_label_names);
+    if (boxes)
+      out.boxes = boxes->objects;
+    if (cylinders)
+      out.cylinders = cylinders->objects;
+    if (polygons)
+      out.polygons = polygons->objects;
+    return out;
+  }
+  void validate(const SourceLabelNames *source_label_names = nullptr) const;
+};
+
+struct OutputProducer {
+  std::string name{};
+  std::optional<std::string> revision{};
+};
+struct PlanningOutputMetadata {
+  std::string scene_id{};
+  std::optional<OutputProducer> producer{};
+};
+struct PerceptionOutputMetadata {
+  std::string scene_id{};
+  std::optional<OutputProducer> producer{};
+  SourceLabelNames source_label_names{};
+};
+struct PerceptionOutputs {
+  PerceptionOutputMetadata meta{};
+  std::vector<PerceptionOutput> outputs{};
+  void validate() const;
+};
+struct PlanningOutputs {
+  PlanningOutputMetadata meta{};
+  std::vector<PlanningOutput> outputs{};
+  void validate() const;
+};
+
+struct ObjectSequence {
   // Each geometry group has its own packed object rows.
-  Annotations values{};
+  Objects values{};
   // bool [T]; false=missing batch, true may be empty.
   Array<bool> available{};
   // int64 [T+1], required exactly when values.boxes exists.
@@ -198,10 +243,9 @@ struct AnnotationSequence {
   std::optional<Array<int64_t>> cylinder_offsets{};
   // int64 [T+1], time-to-object boundaries, not vertex boundaries.
   std::optional<Array<int64_t>> polygon_offsets{};
-  // Who made the annotations; Unspecified: not stated.
-  AnnotationSource source = AnnotationSource::Unspecified;
   // int64 [T], batch times; mask unknown times.
   std::optional<Array<int64_t>> timestamps_ns{};
+  SourceLabelNames source_label_names{};
 };
 
 struct MapData {
@@ -282,7 +326,7 @@ struct Camera {
   std::optional<Array<double>> distortion{};
   // Image reference time; may differ from Scene anchor.
   std::optional<int64_t> timestamp_ns{};
-  std::optional<Annotations> annotations{};
+  std::optional<Objects> annotations{};
 };
 
 struct Cameras {
@@ -304,7 +348,7 @@ struct T4Scene {
   // int64 [T], original source indices; no masked elements.
   std::optional<Array<int64_t>> frame_indices{};
   std::optional<EgoSequence> ego{};
-  std::optional<AnnotationSequence> annotations{};
+  std::optional<ObjectSequence> annotations{};
   // Scene-to-world.
   std::optional<Transform3D> global_origin_3d{};
   // float64 [T,4,4] goal-to-Scene transforms.
@@ -354,7 +398,7 @@ struct T4Frame {
   int64_t timestamp_ns = 0;
   int64_t frame_index = 0;
   std::optional<EgoStatus> ego_status;
-  std::optional<Annotations> annotations;
+  std::optional<Objects> annotations;
   std::optional<TrafficLights> traffic_lights;
   std::optional<RouteData> route;
   std::optional<MapData> map;

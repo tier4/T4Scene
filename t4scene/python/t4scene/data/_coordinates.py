@@ -287,15 +287,23 @@ def reanchor(scene, origin, reanchor_model_data):
             angular_velocities_3d=change.xy(ego.angular_velocities_3d),
             position_covariances_3d=change.covariances(ego.position_covariances_3d),
         )
+
+    def transform_objects(objects):
+        return replace(objects, **{k: change.objects(v) for k, v in objects.iter_groups()})
+
     annotations = scene.annotations
     if annotations is not None:
-        groups = {name: change.objects(group) for name, group in annotations.values.iter_groups()}
-        annotations = replace(annotations, values=replace(annotations.values, **groups))
+        annotations = replace(
+            annotations,
+            values=transform_objects(annotations.values),
+            source_label_names=dict(annotations.source_label_names),
+        )
     registration = change.registration(scene.global_origin_3d)
     if model_data:
         model_data = reanchor_model_data(model_data, change.to_new())
     return replace(
         scene,
+        scene_metadata=replace(scene.scene_metadata),
         ego=ego,
         annotations=annotations,
         goal_poses_3d=change.poses(scene.goal_poses_3d),

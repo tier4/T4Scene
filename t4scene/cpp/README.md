@@ -16,6 +16,10 @@ that prefix in `CMAKE_PREFIX_PATH` when configuring a consumer.
 
 The archives provide the Scene and Protobuf targets. For native map exchange,
 build from source with maps enabled and provide Lanelet2 IO and OpenSSL.
+Source builds also require Python 3 with PyYAML to generate the public label
+header. On Ubuntu, install `python3-yaml` for the system interpreter. If
+CMake uses a virtual environment, install `PyYAML` in that environment or
+select the system interpreter with `-DPython3_EXECUTABLE=/usr/bin/python3`.
 From the **repository root**, build and install to a prefix your downstream
 application can access:
 
@@ -105,6 +109,18 @@ On ROS2 Humble, when combining xtensor with the maps-enabled SDK, call
 `find_package(t4scene CONFIG REQUIRED)` so xtensor can find the system oneTBB
 configuration.
 
+Include `<t4_scene/perception_labels_v1.hpp>` to use the public category enum,
+for example `t4scene::PerceptionLabelV1::CAR`. The header is available through
+the `t4scene::data` target.
+
+Create a `t4scene::PlanningOutputs batch{{scene.scene_metadata.scene_id}}`
+and append decisions to `batch.outputs`. For observations, use
+`t4scene::PerceptionOutputs` and populate `batch.meta.source_label_names`
+once when the detections carry source-specific IDs. A source ID can be any `uint32_t`, including 0. Mask a row when its source ID is missing. Use
+`row.as_objects(batch.meta.source_label_names)` to extract standalone objects. Each record carries its
+own timestamp. Encode a batch with
+`t4scene::protobuf::to_proto(batch)`.
+
 ## Choose an operation
 
 | I want to… | Use |
@@ -113,7 +129,7 @@ configuration.
 | Work in ego or local coordinates | `scene.reanchor()` uses the current ego pose when available. Supply `scene.reanchor(t4scene::Pose2D{x, y, yaw})` for an explicit origin in metres and radians. The result retains the same timestamps and current row. |
 | Align map geometry, find a lane's lights, or send maps between workers | Follow the [C++ map guide](maps.md) for the headers, encoding choice and resource lifetime. |
 | Validate Scene data | Call `scene.validate()` for structural checks. Use [consumer requirements](#declare-the-scene-inputs-a-consumer-needs) for required blocks and frame counts. |
-| Return or read a planner's trajectories | Include `<t4_scene/plan.hpp>`. `EgoPlan::for_scene(scene, poses, interval_ns)` keys `[K,N,3]` poses to the Scene's decision anchor, and `EgoPlans::find(scene)` returns the plan made from a Scene. Encode with `to_proto` in `<t4_scene/protobuf/plans.hpp>`. See the [plan contract](../proto/README.md#ego-plans) and the [plan example](tests/records_test.cpp). |
+| Return or read a planner's trajectories | Append a `PlanningOutput` with a trajectory origin to `batch.outputs`. Include `<t4_scene/protobuf/scene.hpp>` for the codecs. See the [plan contract](../proto/README.md#planning-trajectories). |
 | Work with xtensor | Include `<t4_scene/xtensor.hpp>` in a consumer with xtensor installed. See [borrowing, copying and adapting arrays](tests/xtensor_test.cpp). |
 | Generate a Scene from ROS2 | Use the [ROS2 Scene generator](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/cpp/README.md) for bags and live message buffers. |
 

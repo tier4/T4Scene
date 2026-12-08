@@ -4,14 +4,15 @@ from dataclasses import fields
 
 import numpy as np
 
+from t4scene.data.perception import Detections
 from t4scene.data.camera import Camera, Cameras
 from t4scene.data.ego import EgoShape
 from t4scene.data.lidar import Lidar
 from t4scene.data.objects import (
-    Annotations,
-    BoxAnnotations,
-    CylinderAnnotations,
-    PolygonAnnotations,
+    Objects,
+    BoxObjects,
+    CylinderObjects,
+    PolygonObjects,
 )
 from t4scene.data.traffic_light import TrafficLights, TrafficLightSequence
 from t4scene.data.timestamps import optional_timestamp
@@ -30,13 +31,18 @@ _BLOCK_TYPES = {
     cls.__name__: cls
     for cls in (
         EgoShape,
-        Annotations,
+        Objects,
         TrafficLights,
-        BoxAnnotations,
-        CylinderAnnotations,
-        PolygonAnnotations,
+        BoxObjects,
+        CylinderObjects,
+        PolygonObjects,
     )
 }
+
+
+_BLOCK_TYPES.update(
+    {name: Detections for name in ("BoxDetections", "CylinderDetections", "PolygonDetections")}
+)
 
 
 def _write_strings(values, target):
@@ -91,6 +97,8 @@ def write_block(source, target, *, exclude=()):
             continue
         value = getattr(source, field.name)
         if value is None:
+            if isinstance(source, Detections) and field.name == "objects":
+                raise ValueError("detection group requires objects")
             continue
         descriptor = target.DESCRIPTOR.fields_by_name.get(field.name)
         if descriptor is None:
@@ -105,6 +113,12 @@ def write_block(source, target, *, exclude=()):
             if entry is None or entry.number == 0:
                 raise ValueError(f"unsupported {target.DESCRIPTOR.name}.{field.name}: {value!r}")
             setattr(target, field.name, entry.number)
+            continue
+        if field.name == "source_label_names":
+            target.source_label_names.update(value)
+            continue
+        if descriptor.is_repeated:
+            getattr(target, field.name).extend(value)
             continue
         if descriptor.message_type is None:
             setattr(target, field.name, value)
@@ -137,8 +151,11 @@ def read_fields(message, *, exclude=(), lazy_strings=False):
                 raise ValueError(f"unknown {message.DESCRIPTOR.name}.{field.name} value {value}")
             values[field.name] = entry.name.lower()
             continue
+        if field.name == "source_label_names":
+            values[field.name] = dict(value)
+            continue
         if field.message_type is None:
-            values[field.name] = value
+            values[field.name] = tuple(value) if field.is_repeated else value
             continue
         kind = field.message_type.name
         if kind in NUMERIC_KINDS:
@@ -147,11 +164,13 @@ def read_fields(message, *, exclude=(), lazy_strings=False):
             decoded = _StringRows(value) if lazy_strings else _read_strings(value)
         elif kind in _BLOCK_TYPES:
             if kind in (
-                "BoxAnnotations",
-                "CylinderAnnotations",
-                "PolygonAnnotations",
+                "BoxObjects",
+                "CylinderObjects",
+                "PolygonObjects",
             ) and not value.HasField("positions"):
                 raise ValueError("annotations require positions")
+            if _BLOCK_TYPES[kind] is Detections and not value.HasField("objects"):
+                raise ValueError("detection group requires objects")
             decoded = read_block(value, _BLOCK_TYPES[kind], lazy_strings=lazy_strings)
         else:
             raise ValueError(f"unsupported block: {kind}")

@@ -5,6 +5,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from uuid import UUID
 
 from ament_index_python.packages import get_package_share_directory
 from autoware_vehicle_msgs.msg import SteeringReport, TurnIndicatorsReport
@@ -73,6 +74,101 @@ def test_monotonic_odometry_warns_after_pruning_the_buffer(capfd):
     assert "precedes discard cutoff" in capfd.readouterr().err
     builder.reset()
     assert builder.ingest(odometry(1), 103 * STEP)
+
+
+def test_tracks_as_annotations_or_output_snapshots():
+    for mode in ("window", "range"):
+        builder = SceneBuilder(CONFIGS / f"{mode}.yaml")
+        for i in range(3):
+            assert builder.ingest(odometry(i), i * STEP)
+        empty = TrackedObjects()
+        empty.header.frame_id = "map"
+        empty.header.stamp.nanosec = STEP
+        assert builder.ingest(empty, STEP)
+        later = STEP + STEP // 2
+        empty.header.stamp.nanosec = later
+        assert builder.ingest(empty, later)
+        args = (STEP, "drive") if mode == "window" else ("drive",)
+        default_scene = getattr(builder, f"build_{mode}")(*args)
+        default_pair, _ = getattr(builder, f"build_{mode}_with_outputs")(*args)
+        assert default_pair.annotations is not None
+        assert default_pair.to_proto() == default_scene.to_proto()
+        for include in (True, False):
+            scene = getattr(builder, f"build_{mode}")(*args, include_annotations=include)
+            paired, outputs = getattr(builder, f"build_{mode}_with_outputs")(
+                *args, include_annotations=include
+            )
+            assert scene.to_proto() == paired.to_proto()
+            assert "outputs" not in scene.to_proto().DESCRIPTOR.fields_by_name
+            if include:
+                sample_rows = (scene.timestamps_ns >= 0) & (scene.timestamps_ns <= 2 * STEP)
+                assert scene.annotations.available[sample_rows].tolist() == [
+                    False,
+                    True,
+                    True,
+                ]
+                assert scene.scene_metadata.object_annotation_source == "online"
+            else:
+                assert scene.annotations is None
+            assert outputs.meta.scene_id == "drive"
+            assert [row.timestamp_ns for row in outputs.outputs] == (
+                [STEP] if mode == "window" else [STEP, later]
+            )
+            objects = outputs.outputs[0].as_objects(
+                source_label_names=outputs.meta.source_label_names
+            )
+            assert len(objects) == 0
+
+
+def test_generated_scene_ids():
+    from t4scene import SceneMetadata
+
+    tracks = TrackedObjects()
+    tracks.header.frame_id = "map"
+    builder = SceneBuilder(CONFIGS / "window.yaml")
+    assert builder.ingest(odometry(0), 0)
+
+    ids = []
+    for scene in (
+        builder.convert(tracks),
+        builder.convert(tracks, ""),
+        builder.convert(odometry(0)),
+    ):
+        ids.append(scene.scene_metadata.scene_id)
+    for scene, outputs in (
+        builder.convert_with_outputs(tracks),
+        builder.build_window_with_outputs(0, ""),
+        builder.build_latest_window_with_outputs(),
+        builder.build_recorded_window_with_outputs(0),
+    ):
+        ids.append(scene.scene_metadata.scene_id)
+        assert outputs.meta.scene_id == ids[-1]
+
+    range_builder = SceneBuilder(CONFIGS / "range.yaml")
+    assert range_builder.ingest(odometry(0), 0)
+    scene, outputs = range_builder.build_range_with_outputs()
+    ids.append(scene.scene_metadata.scene_id)
+    assert outputs.meta.scene_id == ids[-1]
+    assert all(UUID(value).version == 4 and str(UUID(value)) == value for value in ids)
+    assert len(set(ids)) == len(ids)
+
+    meta = SceneMetadata("drive/window", recording_id="drive", object_annotation_source="simulator")
+    assert builder.convert(tracks, meta).scene_metadata == meta
+    assert builder.convert(odometry(0), "my-id").scene_metadata.scene_id == "my-id"
+
+
+def test_simulator_ground_truth_preserves_explicit_source():
+    from t4scene import SceneMetadata
+
+    builder = SceneBuilder(CONFIGS / "range.yaml")
+    assert builder.ingest(odometry(0), 0)
+    truth = TrackedObjects()
+    truth.header.frame_id = "map"
+    assert builder.ingest(truth, 0)
+    meta = SceneMetadata("sim-scene", object_annotation_source="simulator")
+    scene = builder.build_range(meta)
+    assert scene.scene_metadata.object_annotation_source == "simulator"
+    assert scene.annotations.available.tolist() == [True]
 
 
 class InstalledGenerationTest(unittest.TestCase):
@@ -394,7 +490,8 @@ class InstalledGenerationTest(unittest.TestCase):
         np.testing.assert_allclose(boxes.velocities[0], [0.0, 0.0], atol=1e-14)
         builder = SceneBuilder(CONFIGS / "online.yaml", box_expansion=LEGACY_VEHICLE_BOX_EXPANSION)
         np.testing.assert_allclose(
-            builder.convert(msg).current_frame.annotations.boxes.positions[0], [-0.19, 0.0, 0.0]
+            builder.convert(msg).current_frame.annotations.boxes.positions[0],
+            [-0.19, 0.0, 0.0],
         )
         self.assertTrue(builder.ingest(odometry(0), 0))
         self.assertTrue(builder.ingest(msg, 0))
@@ -554,19 +651,43 @@ class InstalledGenerationTest(unittest.TestCase):
                 self.assertTrue(builder.ingest(msg, received_ns))
                 row = builder.convert(msg)
                 if msg is objects:
-                    self.assertEqual(row.current_frame.annotations.boxes.labels.tolist(), [0, 0])
+                    self.assertEqual(
+                        row.current_frame.annotations.boxes.labels.tolist(), [None, None]
+                    )
                 stamp = msg.header.stamp if hasattr(msg, "header") else msg.stamp
                 self.assertEqual(row.timestamps_ns.tolist(), [stamp.sec * 10**9 + stamp.nanosec])
             del writer
             scene = builder.build_range("sample")
+            output_scene, outputs = SceneBuilder.open_bag(
+                path, CONFIGS / "range.yaml"
+            ).build_range_with_outputs("sample", include_annotations=False)
+            self.assertIsNone(output_scene.annotations)
+            by_time = {
+                row.timestamp_ns: row.as_objects(source_label_names=outputs.meta.source_label_names)
+                for row in outputs.outputs
+            }
+            selected_times = np.ma.asarray(scene.annotations.timestamps_ns).compressed()
+            self.assertEqual(set(by_time), set(selected_times.tolist()))
+            for i in range(len(scene.timestamps_ns)):
+                annotated = scene.frame_at(i).annotations
+                if annotated is None:
+                    continue
+                observed = by_time[annotated.timestamp_ns]
+                self.assertEqual(observed.timestamp_ns, annotated.timestamp_ns)
+                self.assertEqual(len(observed), len(annotated))
+                if observed.boxes is not None:
+                    np.testing.assert_array_equal(observed.boxes.labels, annotated.boxes.labels)
             replay = SceneBuilder.open_bag(path, CONFIGS / "range.yaml")
             self.assertEqual(scene.to_proto(), replay.build_range("sample").to_proto())
-        # The empty batch from row 1 remains fresh through row 4.
-        self.assertEqual(scene.annotations.available.tolist(), [True] * 5)
-        self.assertEqual(scene.annotations.box_offsets.tolist(), [0, 2, 2, 2, 2, 2])
-        self.assertEqual(scene.annotations.values.boxes.labels.tolist(), [0, 0])
+        self.assertFalse(hasattr(scene, "outputs"))
+        self.assertEqual(scene.scene_metadata.object_annotation_source, "online")
+        self.assertEqual(len(scene.frame_at(1).annotations), 0)
+        empty = builder.build_range("sample", start_ns=STEP).current_frame.annotations
+        self.assertEqual(len(empty), 0)
+        self.assertEqual(scene.current_frame.annotations.boxes.labels.tolist(), [None, None])
         self.assertEqual(
-            scene.annotations.values.boxes.dimensions.tolist(), [[2.0, 4.0, 1.0], [0.0, 0.0, 0.0]]
+            scene.current_frame.annotations.boxes.dimensions.tolist(),
+            [[2.0, 4.0, 1.0], [0.0, 0.0, 0.0]],
         )
         self.assertEqual(scene.traffic_lights.values.group_ids.tolist(), [17, 17, 17])
         self.assertEqual(scene.traffic_lights.values.element_colors.tolist(), [3, 3, 3])
@@ -740,13 +861,13 @@ class InstalledGenerationTest(unittest.TestCase):
                 for i in (10, 11):
                     self.assertTrue(builder.ingest(odometry(i), i * STEP))
                 if preset == "range.yaml":
-                    scene = builder.build_range("tracking-age")
-                    self.assertEqual(scene.annotations.available.tolist(), [True] * 11 + [False])
+                    fresh = builder.build_range("fresh", start_ns=10 * STEP).current_frame
+                    expired = builder.build_range("expired", start_ns=11 * STEP).current_frame
                 else:
                     fresh = builder.build_window(10 * STEP, "fresh").current_frame
                     expired = builder.build_window(11 * STEP, "expired").current_frame
-                    self.assertIsNotNone(fresh.annotations)
-                    self.assertIsNone(expired.annotations)
+                self.assertIsNotNone(fresh.annotations)
+                self.assertIsNone(expired.annotations)
 
     def test_training_window_centers(self):
         builder = SceneBuilder(CONFIGS / "window.yaml")
@@ -755,7 +876,11 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertEqual(builder.window_anchors(2 * STEP), [0, STEP, 4 * STEP])
         from t4scene import SceneMetadata
 
-        meta = SceneMetadata("train", recording_id="bag-1", tags=("weather:rain",))
+        meta = SceneMetadata(
+            "train",
+            recording_id="bag-1",
+            object_annotation_source="auto_label",
+        )
         scene = builder.build_window(STEP, meta)
         self.assertEqual(scene.scene_metadata, meta)
         self.assertEqual((len(scene.timestamps_ns), scene.current_index), (117, 36))
@@ -889,6 +1014,8 @@ class InstalledGenerationTest(unittest.TestCase):
             [(car, float("inf")), (pedestrian, 0.0)],
             [(255, 0.8), (car, 0.4)],
             [(255, 0.0), (car, 0.4)],
+            [],
+            [(ObjectClassification.UNKNOWN, 1.0)],
         ]
         objects = []
         for index, classifications in enumerate(scores):
@@ -904,8 +1031,19 @@ class InstalledGenerationTest(unittest.TestCase):
         msg.header.frame_id = "map"
         self.assertTrue(builder.ingest(odometry(0), 0))
         self.assertTrue(builder.ingest(msg, 0))
-        for scene in (builder.convert(msg), builder.build_latest_window("categories")):
-            self.assertEqual(scene.current_frame.annotations.boxes.labels.tolist(), [2, 7, 0, 2])
+        for scene, outputs in (
+            builder.convert_with_outputs(msg, "categories", include_annotations=False),
+            builder.build_latest_window_with_outputs("categories", include_annotations=False),
+        ):
+            frame = scene.current_frame
+            self.assertIsNone(scene.annotations)
+            self.assertEqual(len(outputs.outputs), 1)
+            self.assertIsNone(frame.annotations)
+            self.assertEqual(
+                outputs.outputs[0].boxes.objects.labels.tolist(), [2, 7, 0, 2, None, 0]
+            )
+            self.assertAlmostEqual(outputs.outputs[0].boxes.label_probabilities[0], 0.8)
+            self.assertTrue(np.ma.is_masked(outputs.outputs[0].boxes.label_probabilities[2]))
 
     def test_nonfinite_motion_masks_only_the_affected_object_field(self):
         builder = SceneBuilder(CONFIGS / "online.yaml")

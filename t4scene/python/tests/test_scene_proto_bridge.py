@@ -6,7 +6,7 @@ import pytest
 from t4scene import T4Scene
 from t4scene.data.array_ops import to_numpy
 from t4scene.data.ego import EgoSequence
-from t4scene.data.objects import Annotations, AnnotationSequence, BoxAnnotations
+from t4scene.data.objects import Objects, ObjectSequence, BoxObjects
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.scene import SceneMetadata
 
@@ -14,16 +14,16 @@ BASE = 1_700_000_000_000_000_123
 
 
 def sample():
-    first = Annotations(
-        boxes=BoxAnnotations(
+    first = Objects(
+        boxes=BoxObjects(
             positions=np.ma.array([[1.0, 2.0, 0.0]], mask=[[False, False, True]]),
             dimensions=np.ma.array([[2.0, 4.0, 0.0]], mask=[[False, False, True]]),
             track_ids=["object-a"],
         ),
         timestamp_ns=BASE - 5,
     )
-    last = Annotations(
-        boxes=BoxAnnotations(positions=np.array([[4.0, 5.0, 6.0]]), track_ids=["object-a"]),
+    last = Objects(
+        boxes=BoxObjects(positions=np.array([[4.0, 5.0, 6.0]]), track_ids=["object-a"]),
         timestamp_ns=BASE + 195,
     )
     route = RouteData(
@@ -31,10 +31,10 @@ def sample():
         timestamp_ns=BASE - 20,
     )
     return T4Scene(
-        SceneMetadata("independent-python", "recording", ("source:synthetic",)),
+        SceneMetadata("independent-python", "recording"),
         BASE + np.array([0, 100, 200], dtype=np.int64),
         1,
-        annotations=AnnotationSequence.from_frames([first, None, last]),
+        annotations=ObjectSequence.from_frames([first, None, last]),
         routes=RouteSequence.from_samples([route, None, route]),
     )
 
@@ -219,3 +219,15 @@ def test_complex_rotation_is_rejected_before_computation():
     scene = T4Scene(SceneMetadata("pose"), np.array([0]), 0, global_origin_3d=pose)
     with pytest.raises(ValueError, match="real numeric"):
         scene.validate()
+
+
+def test_numeric_writer_keeps_camera_image_dtype_checks():
+    from t4scene.protobuf import t4_scene_pb2
+    from t4scene.protobuf.arrays import write_numeric
+
+    wire = t4_scene_pb2.Camera()
+    image = np.array([[[17, 0, 255]]], dtype=np.int32)
+    with pytest.raises(ValueError, match="Camera.image.*uint8"):
+        write_numeric(wire, "image", image)
+    write_numeric(wire, "image", image.astype(np.uint8))
+    assert wire.image.dtype == wire.image.UINT8

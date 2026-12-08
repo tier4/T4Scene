@@ -5,8 +5,19 @@ import pytest
 
 from t4scene.data.ego import EgoSequence
 from t4scene.data.frame import T4Frame
-from t4scene.data.objects import Annotations, PolygonAnnotations
+from t4scene.data.objects import Objects, PolygonObjects
 from t4scene.data.scene import SceneMetadata, T4Scene
+
+
+def test_derived_scene_can_be_published_with_its_own_id():
+    scene = T4Scene(SceneMetadata("original"), np.array([0, 1]), 0)
+    sliced = scene.slice_time(0, 1)
+    local = scene.reanchor((1.0, 2.0, 0.0))
+    assert sliced.scene_metadata.scene_id == local.scene_metadata.scene_id == "original"
+    sliced.scene_metadata.scene_id = "window"
+    local.scene_metadata.scene_id = "local"
+    assert scene.to_proto().scene_metadata.scene_id == "original"
+    assert sliced.to_proto().scene_metadata.scene_id == "window"
 
 
 def test_slice_rebases_both_packing_levels_and_preserves_views(monkeypatch, packed_scene):
@@ -43,7 +54,8 @@ def test_slice_rebases_both_packing_levels_and_preserves_views(monkeypatch, pack
             )
     assert np.shares_memory(sliced.ego.poses_3d, original.ego.poses_3d)
     assert np.shares_memory(
-        sliced.annotations.values.polygons.vertices, original.annotations.values.polygons.vertices
+        sliced.annotations.values.polygons.vertices,
+        original.annotations.values.polygons.vertices,
     )
     np.testing.assert_array_equal(original.annotations.values.polygons.offsets, [0, 3, 6, 9, 12])
 
@@ -137,16 +149,14 @@ def test_empty_payload_needs_no_callback(payload, packed_scene):
 
 
 def test_packing_unavailable_polygon_footprints_retains_empty_geometry():
-    polygon = PolygonAnnotations(
+    polygon = PolygonObjects(
         positions=np.zeros((1, 3)),
         track_ids=("object",),
         vertices=np.empty((0, 2)),
         offsets=np.array([0, 0]),
         footprint_available=np.array([False]),
     )
-    frames = [
-        T4Frame(i, i * 100_000_000, annotations=Annotations(polygons=polygon)) for i in range(2)
-    ]
+    frames = [T4Frame(i, i * 100_000_000, annotations=Objects(polygons=polygon)) for i in range(2)]
     scene = T4Scene.from_frames(SceneMetadata("empty-footprints"), frames)
     scene.validate()
     packed = scene.annotations.values.polygons

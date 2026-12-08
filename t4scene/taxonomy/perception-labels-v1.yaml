@@ -1,0 +1,15 @@
+# Public, append-only catalog. Retain existing IDs, names and meanings when adding labels.
+labels:
+  0: {name: unknown, description: "Explicitly reported unknown class. A missing label is masked."}
+  1: {name: vehicle, description: "Motor vehicle of unspecified subtype."}
+  2: {name: car, description: "Passenger car."}
+  3: {name: truck, description: "Truck."}
+  4: {name: bus, description: "Bus."}
+  5: {name: motorcycle, description: "Motorcycle."}
+  6: {name: bicycle, description: "Bicycle, optionally including its rider."}
+  7: {name: pedestrian, description: "Pedestrian."}
+  8: {name: trailer, description: "Trailer."}
+  9: {name: animal, description: "Animal."}
+  10: {name: hazard, description: "Source-classified driving hazard."}
+  11: {name: over_drivable, description: "Object considered safe to drive over."}
+  12: {name: under_drivable, description: "Object considered safe to drive under."}

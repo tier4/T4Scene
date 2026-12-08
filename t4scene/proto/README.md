@@ -1,13 +1,14 @@
 # T4Scene wire contract
 
 The schema defines how Python and C++ exchange Scenes, including units,
-coordinates, timestamps, and missing values. It is in three files of one
-package, `t4scene.protobuf`: [`common.proto`](common.proto) holds the shared data
-and geometry messages (`NumericArray`, `OptionalString`, `StringColumn`,
-`Vector3`, `Matrix3x3`, `Pose2D`, `RigidTransform3D`),
-[`t4_scene.proto`](t4_scene.proto) the Scene, and
-[`ego_plan.proto`](ego_plan.proto) `EgoPlan`, `EgoPlans` and `PlanSource`. The
-schema identity is recorded in [LICENSE](../../LICENSE).
+coordinates, timestamps, and missing values. All messages share the package
+`t4scene.protobuf`. The Scene is defined in [t4_scene.proto](t4_scene.proto).
+[common.proto](common.proto) holds arrays, coordinates and producer information, and
+[objects.proto](objects.proto) defines grouped object geometry and the reference object
+sequence carried by a Scene.
+[perception_output.proto](perception_output.proto) defines perception observations
+and [planning_output.proto](planning_output.proto) defines planning decisions.
+Each module exchanges its own batch.
 
 The fully qualified Scene message name is `t4scene.protobuf.T4Scene`.
 
@@ -20,8 +21,9 @@ python -m pip install .
 ```
 
 Import the generated message modules with `from t4scene.protobuf import t4_scene_pb2`
-for the Scene, `ego_plan_pb2` for plans and `common_pb2` for the shared messages,
-for example `common_pb2.NumericArray`.
+for the Scene. Use `perception_output_pb2` or `planning_output_pb2` for the
+corresponding results and `common_pb2` for shared fields such as `NumericArray`.
+
 Use serialized bytes when passing a snapshot between worker processes.
 
 ```python
@@ -55,12 +57,29 @@ the SDK record `t4scene::T4Scene` and the generated message
 |---|---|
 | Identity/time | Scene and recording IDs, tags, uniform int64-nanosecond grid, current index and optional source indices. |
 | Ego | Canonical 3D pose/motion columns and shared vehicle dimensions. |
-| Annotations | Packed box/cylinder/polygon columns, temporal offsets/availability and nullable IDs. |
+| Object annotations | Packed box/cylinder/polygon columns, temporal offsets/availability and nullable IDs. |
 | Coordinates/goals | One optional Scene-to-world transform and per-time 4×4 goal-to-Scene transforms. |
 | Cameras | Per-time named cameras with loaded RGB pixels, calibration and reference times. |
 | LiDAR | Loaded point arrays with column meanings and reference times. |
 | Map/routes/signals | Map-resource reference metadata, indexed route observations and packed raw signals. |
 | Model data | Optional opaque dictionary of strings and numeric arrays. |
+
+`SceneMetadata.scene_id` is the nonempty, unique ID of an immutable input Scene.
+The producer assigns it when publishing the Scene. Consumers carry the same
+opaque string through reads, partial loads, re-encodings and module outputs.
+Publishing a changed input requires a new ID.
+
+A v0.1.0 Scene could have an empty ID. To migrate one, parse the wire message
+first and assign an ID that uniquely identifies this stored Scene. Persist the
+updated message so subsequent reads and outputs use the same ID:
+
+```python
+wire = t4_scene_pb2.T4Scene.FromString(payload)
+if not wire.scene_metadata.scene_id:
+    wire.scene_metadata.scene_id = stable_scene_id  # Assigned by the producer for this Scene.
+scene = T4Scene.from_proto(wire)
+payload = wire.SerializeToString()
+```
 
 `model_data` preserves absence versus an empty dictionary. Key meanings and
 array semantics belong to the consumer. Unsupported Python or wire values are
@@ -87,37 +106,48 @@ Both groups use a float64 `dimensions[N,3]` column for width, length and
 height in object axes, in metres. Cylinders preserve both reported horizontal
 extents, which can differ.
 
-## Object confidence
+## Object labels and perception output
 
-Annotations are often a tracker's or an auto-labeler's output rather than human
-labels. Every group can carry how sure its producer is of each object, as two
-optional float64 `[N]` columns in [0, 1]:
+`ObjectSequence` stores a time sequence of object batches. The field
+`T4Scene.annotations` uses it for reference annotations. Its `values` store
+grouped geometry and integer labels. It stores the group offsets, frame availability
+and observation times. `SceneMetadata.object_annotation_source` describes the
+origin of the reference objects when known. Use `SIMULATOR` for ground truth
+exported from simulator world state, `ONLINE` for runtime perception used as
+reference objects (including during simulation), `HUMAN` for manual labels,
+and `AUTO_LABEL` for offline auto-labeling. A missing object sequence
+means the Scene has no object annotations. In a present sequence,
+`available[i] = false` means frame i has no object annotation. A known frame
+can contain zero objects.
 
-- `label_probabilities`: the probability that `labels[i]` is the object's class
-  (a tracker's classification probability, an auto-labeler's score);
-- `existence_probabilities`: the probability that the object exists.
+As in v0.1.0, the protobuf field and ProtoJSON key are both `annotations`,
+and the field number is 6. Use `scene.annotations` for the full sequence and
+`scene.frame_at(i).annotations` for the objects at one frame.
 
-A masked value is unknown. An absent column means the producer stated none, as
-for human labels. Both columns follow selection and slicing with their objects.
+A present `PerceptionOutput` represents an observation, including an observed
+empty batch. A missing observation produces no record. Its required
+`timestamp_ns` is the original measurement time. Each geometry group carries
+its object rows and optional float64 label and existence probabilities, aligned
+one-to-one with those rows. Known probabilities are finite and in [0,1].
+A mask denotes an unknown probability.
 
-## Annotation source and classes
+All object labels use the [public catalog](../taxonomy/perception-labels-v1.yaml).
+Its IDs and meanings are append-only. Producers map source classes to these IDs.
+A missing public class has a masked label. An explicit `unknown` class has the
+unmasked label 0.
+For example, an adult pedestrian can carry the public label `pedestrian` and
+a source label for `pedestrian.adult`. Each geometry group's optional
+`source_label` is a uint32 array with one ID per object and a mask for
+unknown values. The IDs come from the producer and may be sparse. Producers whose classes start
+at 0 can store those IDs directly. An unmasked 0 identifies the class mapped to 0.
+For example, `{7: "car", 42: "pedestrian.child"}` gives ID 42 the same meaning
+regardless of entry order. On the wire, `source_label_names` maps uint32 keys to nonempty names.
 
-`AnnotationSequence.source` states who made a Scene's annotations:
-
-- `HUMAN`: people annotated them;
-- `ONLINE`: the vehicle's own perception output, recorded while driving;
-- `AUTO_LABEL`: an offline auto-labeling model's output.
-
-The kinds differ in what they may use. Online output is causal, made without
-later observations, while an auto-labeler sees the whole recording.
-`SOURCE_UNSPECIFIED` means the source is not stated.
-
-`labels` holds a public `ObjectCategory`. A source's own class is often finer,
-for example `construction_vehicle`, so each group can also carry `class_names`:
-the source's class name for each object, verbatim. A missing row is unknown.
-
-`SceneMetadata.vehicle_id` optionally names the vehicle that recorded the Scene,
-as its source names it.
+Reference objects use `ObjectSequence.source_label_names` across all times and
+geometry groups. Packing frames merges their maps and preserves their IDs.
+If two frames give one ID different names, packing fails. Standalone `Objects`
+carry their own map. Perception observations share
+`PerceptionOutputs.meta.source_label_names` for the whole batch.
 
 ## Canonical ego motion
 
@@ -255,32 +285,24 @@ C++ `route_at(scene, row_index)` in
 pointer, or null for an unavailable observation. Public frame views retain
 ownership while providing equivalent lookup.
 
-## Ego plans
+## Planning and perception outputs
 
-An `EgoPlan` is what a planner returns for one decision: one or more candidate
-trajectories of the ego vehicle. It is a message of its own, never part of a
-Scene. A planner, a simulator and a scorer can therefore exchange plans without
-agreeing on anything but this contract.
+`PlanningOutputs` and `PerceptionOutputs` each describe one module's results
+for one Scene. Join either batch to the Scene by its required `meta.scene_id`.
+Each batch contains `outputs` with distinct module timestamps on the recording
+clock. Records can fall between Scene grid timestamps. A perception record uses
+measurement time and a planning record uses trajectory origin.
 
-A plan names the Scene it was made from with `scene_id` and `timestamp_ns`.
-`timestamp_ns` is that Scene's decision anchor, `timestamps_ns[current_index]`.
-`timestamp_ns` is required and has explicit presence: a message without it is
-refused, because zero is a valid anchor. The key holds no file path and no row
-index, so it stays valid when the Scene is stored elsewhere or sliced to another
-window around the same anchor.
+`meta.producer` can identify the producing module by name and optional revision.
 
-`scene_id` identifies a sample within its source, not across sources, so the key
-is unique only within one source. Two recordings can both have a sample with the
-same `scene_id` and anchor. An `EgoPlans` message therefore holds the plans of
-one source; a reader that holds Scenes of several sources keeps one `EgoPlans`
-per source, or scopes its lookups itself, for example by `scene_sha256`.
+### Planning trajectories
 
 `poses` is float64 `[K,N,3]`: `K` candidates of `N` poses, each `x`, `y` in
-metres and `yaw` in radians. The axes are the vehicle axes of the ego pose at
-`timestamp_ns`, with x forward and y left. Reanchoring the Scene does not change
-them. Pose `n` (from zero) of every candidate is at
-`timestamp_ns + (n + 1) * interval_ns`: the anchor pose is not stored, and the
-first pose is one interval after it. `interval_ns` is positive and need not
+metres and `yaw` in radians. The axes are the vehicle axes at the
+trajectory origin, with x forward and y left. The origin is
+the required `PlanningOutput.timestamp_ns`. Reanchoring the Scene preserves those axes. Pose `n` (from zero) of
+every candidate is at `origin + (n + 1) * interval_ns`. The first pose is one
+interval after the origin. `interval_ns` is positive and need not
 equal the Scene's step. Candidate 0 is the plan the planner selects. Optional
 `scores` float64 `[K]` rank the candidates, higher preferred, on a scale the
 producer defines.
@@ -296,19 +318,12 @@ A plan holds no velocity or acceleration: a consumer derives them from the poses
 and `interval_ns`. It has no free-form fields either: model-private values stay
 with the model that produced them.
 
-`EgoPlans` holds the plans of one planner, for example over an evaluation run.
-Each `(scene_id, timestamp_ns)` pair appears once, so the plans come from one
-source of Scenes. Its optional `PlanSource`
-states what made the plans, each as a typed field: the method `name`, the model
-or code `revision`, the `training_data`, the Scene fields the planner read
-(`inputs`, by T4Scene field name, each once), and the model's `parameters`. Two
-plan files can then be compared without asking their authors.
-
-A plan can also carry `scene_sha256`, the SHA-256 of the stored Scene it was made
-from. Scenes are written again when their producer is fixed; a scorer that holds
-the Scene's digest refuses a plan made from another version of it.
-
 Both SDKs validate these rules when encoding and decoding. See the
 [Python guide](../python/README.md#return-a-plan-for-a-scene) and
 [C++ guide](../cpp/README.md#choose-an-operation). What a plan is scored against,
 and by which metrics, belongs to the evaluating tool.
+
+## Scene tags
+
+`SceneMetadata.tags` stores whole-Scene `key:value` strings in released
+field 3. Dataset tools own event taxonomies and time-scoped annotations.

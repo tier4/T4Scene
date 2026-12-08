@@ -7,7 +7,7 @@ from t4scene.data.ego import EgoSequence, EgoShape, EgoStatus
 from t4scene.data.frame import T4Frame
 from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
-from t4scene.data.objects import Annotations, BoxAnnotations, ObjectCategory
+from t4scene.data.objects import Objects, BoxObjects, ObjectCategory
 from t4scene.data.scene import SceneMetadata, T4Scene
 from t4scene.data.traffic_light import TrafficLights
 
@@ -16,7 +16,7 @@ def test_scene_serialization_preserves_unknown_dimensions_and_category():
     positions = np.ma.array([[1.0, 2.0, 0.0]], mask=[[False, False, True]])
     dimensions = np.ma.array([[2.0, 4.0, 0.0]], mask=[[False, False, True]])
     labels = np.ma.array([ObjectCategory.VEHICLE], dtype=np.int32)
-    objects = Annotations(boxes=BoxAnnotations(positions, dimensions=dimensions, labels=labels))
+    objects = Objects(boxes=BoxObjects(positions, dimensions=dimensions, labels=labels))
     scene = T4Scene.from_frames(SceneMetadata("sample"), [T4Frame(0, 10, annotations=objects)])
     scene.validate()
     restored = T4Scene.from_proto(scene.to_proto())
@@ -83,16 +83,18 @@ def test_frame_indices_must_be_integers_and_fit_in_wire_type():
 
 
 def test_missing_empty_and_masked_categories_differ():
-    Annotations(
-        boxes=BoxAnnotations(np.empty((0, 3)), labels=np.empty(0, dtype=np.int32))
-    ).validate()
+    Objects(boxes=BoxObjects(np.empty((0, 3)), labels=np.empty(0, dtype=np.int32))).validate()
     labels = np.ma.array([0, 999], mask=[False, True], dtype=np.int32)
-    Annotations(boxes=BoxAnnotations(np.zeros((2, 3)), labels=labels)).validate()
+    objects = Objects(boxes=BoxObjects(np.zeros((2, 3)), labels=labels))
+    frame = T4Frame(0, 10, annotations=objects)
+    frame.validate()
     labels.mask[1] = False
     with pytest.raises(ValueError, match="unknown public category"):
-        Annotations(boxes=BoxAnnotations(np.zeros((2, 3)), labels=labels)).validate()
+        objects.validate()
+    with pytest.raises(ValueError, match="unknown public category"):
+        frame.validate()
     with pytest.raises(ValueError, match="shape"):
-        Annotations(boxes=BoxAnnotations(np.zeros((2, 3)), velocities=np.ones((1, 2)))).validate()
+        Objects(boxes=BoxObjects(np.zeros((2, 3)), velocities=np.ones((1, 2)))).validate()
 
 
 def test_vocabulary_has_stable_ids_and_geometry_does_not_invent_offsets():

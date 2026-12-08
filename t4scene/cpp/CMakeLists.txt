@@ -2,7 +2,7 @@ find_package(Protobuf REQUIRED)
 
 set(t4scene_schema_dir "${CMAKE_CURRENT_SOURCE_DIR}/../proto")
 set(t4scene_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/t4_scene/protobuf")
-set(t4scene_schemas common ego_plan t4_scene)
+set(t4scene_schemas common objects perception_output planning_output t4_scene)
 set(schema_files)
 set(generated_sources)
 set(generated_headers)
@@ -43,12 +43,26 @@ install(FILES ${generated_headers}
 install(FILES ${schema_files}
   DESTINATION ${CMAKE_INSTALL_DATADIR}/t4scene)
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(taxonomy_dir "${CMAKE_CURRENT_SOURCE_DIR}/../taxonomy")
+set(taxonomy_header "${CMAKE_CURRENT_BINARY_DIR}/generated/t4_scene/perception_labels_v1.hpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${taxonomy_dir}/generate.py" "${taxonomy_dir}/perception-labels-v1.yaml")
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${taxonomy_dir}/generate.py"
+  "${taxonomy_dir}/perception-labels-v1.yaml" "${taxonomy_header}" RESULT_VARIABLE taxonomy_status)
+if(NOT taxonomy_status EQUAL 0)
+  message(FATAL_ERROR "Could not generate perception label definitions")
+endif()
+install(FILES "${taxonomy_header}" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/t4_scene)
+install(FILES "${taxonomy_dir}/perception-labels-v1.yaml" DESTINATION ${CMAKE_INSTALL_DATADIR}/t4scene/taxonomy)
+
 add_library(t4scene_data INTERFACE)
 add_library(t4scene::data ALIAS t4scene_data)
 set_target_properties(t4scene_data PROPERTIES EXPORT_NAME data)
 target_compile_features(t4scene_data INTERFACE cxx_std_17)
 target_include_directories(t4scene_data INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/generated>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 install(TARGETS t4scene_data EXPORT t4sceneTargets)
 target_link_libraries(t4scene_protobuf PUBLIC t4scene::data)

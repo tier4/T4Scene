@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 
 from .array_ops import Array, stack_optional, validate_shape
-from .objects import Annotations
+from .objects import Objects
 from .timestamps import validate_timestamp
 
 
@@ -32,7 +32,7 @@ class Camera:
     )
     timestamp_ns: Optional[int] = None  # Image reference time, integer nanoseconds.
     # Objects at this image's reference time, in ego axes at that time.
-    annotations: Optional["Annotations"] = None  # None if not provided.
+    annotations: Optional["Objects"] = None  # None if not provided.
 
     def __post_init__(self) -> None:
         validate_timestamp(self.timestamp_ns, (), "camera timestamp_ns")

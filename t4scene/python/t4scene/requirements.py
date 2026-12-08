@@ -60,8 +60,9 @@ class SceneRequirements:
                 f"history {history}/{self.history_frames}, "
                 f"future {future}/{self.future_frames} (available/required)"
             )
+
         missing = sorted(
-            name for name in self.fields if getattr(scene, FIELD_MEMBERS[name]) is None
+            name for name in self.fields if getattr(scene, FIELD_MEMBERS[name], None) is None
         )
         if missing:
             noun = "field" if len(missing) == 1 else "fields"

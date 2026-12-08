@@ -170,33 +170,46 @@ each Scene. See [working with maps](maps.md#exchange-a-map-once).
 
 ## Return a plan for a Scene
 
-A planner returns an `EgoPlan`: candidate trajectories keyed to the Scene it
-read. Continue with the Scene above, whose current row is at 1 s.
+Collect planning decisions in a batch for the input Scene. Each plan sets the
+time origin for its trajectories.
 
 ```python
 import numpy as np
-from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
+from t4scene import PlanningOutputMetadata, PlanningOutput, PlanningOutputs
+from t4scene.protobuf import planning_output_pb2
 
-# Two candidates of three poses: x, y in metres and yaw in radians, in the
-# vehicle axes of the current ego pose. Candidate 0 is the selected plan.
 poses = np.zeros((2, 3, 3))
 poses[..., 0] = [2.5, 5.0, 7.5]
-plan = EgoPlan.for_scene(scene, poses, interval_ns=500_000_000, scores=np.array([0.8, 0.2]))
-print(plan.timestamps_ns)  # [1500000000 2000000000 2500000000]
-
-plans = EgoPlans([plan], PlanSource("my-planner", revision="1.0", inputs=("ego", "map", "routes")))
-Path("plans.pb").write_bytes(plans.to_proto().SerializeToString())
-restored = EgoPlans.from_proto(ego_plan_pb2.EgoPlans.FromString(Path("plans.pb").read_bytes()))
-assert restored.find(scene).is_for(scene)
+plan = PlanningOutput(
+    timestamp_ns=int(scene.timestamps_ns[scene.current_index]),
+    interval_ns=500_000_000,
+    poses=poses,
+    scores=np.array([0.8, 0.2]),
+)
+print(plan.timestamps_ns())
+meta = PlanningOutputMetadata(scene_id=scene.scene_metadata.scene_id)
+payload = PlanningOutputs(meta, outputs=[plan]).to_proto().SerializeToString()
+batch = PlanningOutputs.from_proto(planning_output_pb2.PlanningOutputs.FromString(payload))
+assert batch.meta.scene_id == scene.scene_metadata.scene_id
+assert batch.outputs[0].timestamp_ns == plan.timestamp_ns
 ```
 
-The first pose is one interval after the Scene's anchor; the anchor pose is not
-stored. `find` returns the plan made from a Scene at its decision anchor, or
-`None`. It matches `(scene_id, timestamp_ns)` only, which is unique within one
-source of Scenes: keep one `EgoPlans` per source, or scope lookups yourself, for
-example by `scene_sha256`. Poses can be NumPy arrays or Torch tensors; encoding takes a detached
-CPU copy. The [wire contract](../proto/README.md#ego-plans) defines the fields,
-and the [plan examples](tests/test_ego_plan.py) show the checks.
+Import `PerceptionLabelV1` from `t4scene.taxonomy` for public object categories
+such as `PerceptionLabelV1.CAR`.
+
+Use `PerceptionOutputs` for detections. Each record carries its measurement time.
+Source IDs range from 0 to 4,294,967,295. Store zero-based class IDs directly
+and mask rows whose source ID is missing. Packed NumPy columns and the wire format
+use uint32. Torch uses int64 for indexing and computation across that full range. Set
+`PerceptionOutputMetadata.source_label_names` to an ID-to-name mapping such as
+`{7: "car", 42: "pedestrian.child"}` once per batch. To extract a standalone object batch with those names, call
+`row.as_objects(source_label_names=batch.meta.source_label_names)`.
+Tensor encoding takes a detached CPU snapshot. See the [wire contract](../proto/README.md#object-labels-and-perception-output).
+
+## Label a Scene
+
+Supply whole-Scene tags when constructing the Scene metadata, for example
+`SceneMetadata("drive/0001", tags=("maneuver:lane_change", "traffic:merging"))`.
 
 ## Choose an operation
 

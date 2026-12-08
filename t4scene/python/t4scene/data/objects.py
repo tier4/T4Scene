@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
-from enum import IntEnum
+from collections.abc import Mapping
+from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 
+from ._perception_labels_v1 import PerceptionLabelV1
 from .array_ops import array_mask
 
 if TYPE_CHECKING:
@@ -24,34 +25,26 @@ from .array_ops import (
     stack_optional,
     to_numpy,
     validate_shape,
+    validate_source_ids,
     validate_snapshot,
 )
 from .array_ops import validate_offsets
-from .timestamps import validate_timestamp
+from .timestamps import as_int64, validate_timestamp
 
 
-class ObjectCategory(IntEnum):
-    """Source-independent object semantics."""
-
-    UNKNOWN = 0  # The source explicitly reports an unknown object category.
-    VEHICLE = 1  # A motor vehicle whose more specific class is not known.
-    CAR = 2
-    TRUCK = 3
-    BUS = 4
-    MOTORCYCLE = 5
-    BICYCLE = 6  # May include its rider, depending on the source.
-    PEDESTRIAN = 7
-    TRAILER = 8
-    ANIMAL = 9
-    HAZARD = 10  # Source-classified driving hazard.
-    OVER_DRIVABLE = 11  # Safe to drive over, e.g. a leaf.
-    UNDER_DRIVABLE = 12  # Safe to drive under, e.g. an overpass.
+def validate_source_label_names(names):
+    if not isinstance(names, Mapping):
+        raise ValueError("source_label_names must map uint32 IDs to names")
+    for key, name in names.items():
+        if not 0 <= as_int64(key, "source_label_names key") <= np.iinfo(np.uint32).max:
+            raise ValueError("source_label_names keys must fit in uint32")
+        if not isinstance(name, str) or not name:
+            raise ValueError("source_label_names requires nonempty names")
 
 
-#: Per-object string columns: rows are strings or None, not arrays.
-_STRING_COLUMNS = ("track_ids", "class_names")
-#: AnnotationSequence.source: who made the annotations.
-ANNOTATION_SOURCES = ("human", "online", "auto_label")
+# Compatibility name for consumers of the original numeric vocabulary.
+ObjectCategory = PerceptionLabelV1
+_PUBLIC_LABEL_IDS = tuple(label.value for label in PerceptionLabelV1)
 
 
 @dataclass(slots=True)
@@ -59,7 +52,8 @@ class ObjectAttributes:
     """One row per observed object; None fields are absent.
 
     Numeric components may be masked independently, including z/height and vx/vy.
-    Orientations instead mask the entire quaternion. Unmasked zeros are valid values.
+    Orientations mask the entire quaternion. A public label of zero means UNKNOWN.
+    Known source labels span the full uint32 range, including zero.
     """
 
     positions: Array  # [N,3]: x/y/z, m in owning Frame/Scene coordinates.
@@ -68,17 +62,12 @@ class ObjectAttributes:
         None  # [N,2]: vx/vy, m/s in Frame/Scene axes; mask each missing component.
     )
     accelerations: Array | None = None  # [N,2]: ax/ay, m/s^2 in Frame/Scene axes.
-    labels: Array | None = None  # [N]: public ObjectCategory indices
+    labels: Array | None = None  # [N]: integer IDs in the shared public label catalog
+    source_label: Array | None = field(default=None, kw_only=True)
     track_ids: Sequence[str | None] | None = (
         None  # [N] stable source IDs; None per row if identity is unavailable.
     )
     orientations: Array | None = None  # [N,4]: object -> Frame quaternion, x/y/z/w
-    # [N] in [0,1], masked where unknown: the producer's probability that labels[i] is the
-    # object's class, and that the object exists. None: the producer stated none.
-    label_probabilities: Array | None = field(default=None, kw_only=True)
-    existence_probabilities: Array | None = field(default=None, kw_only=True)
-    # [N]: the source's own class name for each object, verbatim; None per row if unknown.
-    class_names: Sequence[str | None] | None = field(default=None, kw_only=True)
 
     @validate_snapshot
     def validate(self) -> None:
@@ -90,21 +79,10 @@ class ObjectAttributes:
             ("velocities", (2,)),
             ("accelerations", (2,)),
             ("labels", ()),
+            ("source_label", ()),
             ("orientations", (4,)),
-            ("label_probabilities", ()),
-            ("existence_probabilities", ()),
         ):
             validate_shape(getattr(self, name), (count, *tail), name)
-        for name in ("label_probabilities", "existence_probabilities"):
-            value = getattr(self, name)
-            if value is None:
-                continue
-            values = np.ma.asarray(value)
-            if values.dtype.kind != "f":
-                raise ValueError(f"{name} must be floating point")
-            known = values.compressed()
-            if not (np.isfinite(known).all() and (known >= 0).all() and (known <= 1).all()):
-                raise ValueError(f"{name} must lie in [0, 1] where known")
         if self.orientations is not None:
             values = np.ma.asarray(self.orientations)
             mask = array_mask(values)
@@ -115,18 +93,15 @@ class ObjectAttributes:
                 np.linalg.norm(known, axis=1), 1.0, atol=1e-6
             ):
                 raise ValueError("orientations must contain normalized finite quaternions")
+        if self.source_label is not None:
+            validate_source_ids(self.source_label)
         if self.track_ids is not None and len(self.track_ids) != count:
             raise ValueError("track_ids must align with positions")
-        if self.class_names is not None:
-            if len(self.class_names) != count:
-                raise ValueError("class_names must align with positions")
-            if any(not (v is None or (isinstance(v, str) and v)) for v in self.class_names):
-                raise ValueError("class_names must be nonempty strings or None")
         if self.labels is not None:
             labels = np.ma.asarray(self.labels)
             if labels.dtype.kind not in "iu":
                 raise ValueError("labels must contain public integer category indices")
-            if not np.isin(labels.compressed(), list(ObjectCategory)).all():
+            if not np.isin(labels.compressed(), _PUBLIC_LABEL_IDS).all():
                 raise ValueError("labels contain an unknown public category index")
 
     def __len__(self):
@@ -149,15 +124,16 @@ class ObjectAttributes:
                 continue
             if value is None:
                 values[field.name] = None
-            elif field.name in _STRING_COLUMNS and not isinstance(selection, slice):
+            elif field.name == "track_ids" and not isinstance(selection, slice):
                 values[field.name] = tuple(value[int(i)] for i in indices)
+            elif isinstance(selection, slice):
+                values[field.name] = slice_rows(value, selection)
+            elif is_tensor(value) and value.dtype == getattr(torch, "uint32", None):
+                # Older Torch kernels can gather int32 rows with the same bit layout.
+                values[field.name] = value.view(torch.int32)[selection].view(value.dtype)
             else:
-                values[field.name] = (
-                    slice_rows(value, selection)
-                    if isinstance(selection, slice)
-                    else value[selection]
-                )
-        if isinstance(self, PolygonAnnotations) and self.vertices is not None:
+                values[field.name] = value[selection]
+        if isinstance(self, PolygonObjects) and self.vertices is not None:
             if isinstance(selection, slice) and selection.step in (None, 1):
                 start, stop, _ = selection.indices(len(self))
                 stop = max(start, stop)
@@ -186,7 +162,7 @@ class ObjectAttributes:
             known = [getattr(group, name) for group in groups if getattr(group, name) is not None]
             if not known:
                 values[name] = np.empty((0, 3)) if name == "positions" else None
-            elif name in _STRING_COLUMNS:
+            elif name == "track_ids":
                 values[name] = tuple(
                     item
                     for group in groups
@@ -197,10 +173,20 @@ class ObjectAttributes:
                     )
                 )
             else:
-                values[name] = concatenate_optional(
-                    [getattr(group, name) for group in groups], [len(group) for group in groups]
-                )
-        if issubclass(cls, PolygonAnnotations) and any(g.vertices is not None for g in groups):
+                columns = [getattr(group, name) for group in groups]
+                if name == "source_label":
+                    # A common integer dtype keeps mixed columns out of floating-point arithmetic.
+                    numpy_dtype = np.int64 if any(is_tensor(ids) for ids in columns) else np.uint32
+                    for i, ids in enumerate(columns):
+                        if ids is not None:
+                            validate_source_ids(ids)
+                            columns[i] = (
+                                ids.long()
+                                if is_tensor(ids)
+                                else np.asanyarray(ids).astype(numpy_dtype, copy=False)
+                            )
+                values[name] = concatenate_optional(columns, [len(group) for group in groups])
+        if issubclass(cls, PolygonObjects) and any(g.vertices is not None for g in groups):
             counts, vertices, available = [], [], []
             for group in groups:
                 counts.extend(
@@ -224,7 +210,7 @@ class ObjectAttributes:
 
 
 @dataclass(slots=True)
-class BoxAnnotations(ObjectAttributes):
+class BoxObjects(ObjectAttributes):
     """Boxes: dimensions are width/length/height in object axes, metres."""
 
     dimensions: Array | None = None  # [N,3]
@@ -236,7 +222,7 @@ class BoxAnnotations(ObjectAttributes):
 
 
 @dataclass(slots=True)
-class CylinderAnnotations(ObjectAttributes):
+class CylinderObjects(ObjectAttributes):
     """Cylinders: dimensions are reported width/length/height in object axes, metres."""
 
     dimensions: Array | None = None  # [N,3]
@@ -248,7 +234,7 @@ class CylinderAnnotations(ObjectAttributes):
 
 
 @dataclass(slots=True)
-class PolygonAnnotations(ObjectAttributes):
+class PolygonObjects(ObjectAttributes):
     """BEV footprints in Frame/Scene XY, with optional object-axis heights.
 
     Each known footprint is a simple counterclockwise ring without holes or a
@@ -296,24 +282,25 @@ class PolygonAnnotations(ObjectAttributes):
 
 
 _GROUP_TYPES = {
-    "boxes": BoxAnnotations,
-    "cylinders": CylinderAnnotations,
-    "polygons": PolygonAnnotations,
+    "boxes": BoxObjects,
+    "cylinders": CylinderObjects,
+    "polygons": PolygonObjects,
 }
 
 
 @dataclass(slots=True)
-class Annotations:
+class Objects:
     """One batch grouped by geometry; identity is shared across groups, row numbers are not.
 
     None/empty groups contain no objects of that kind in this observed batch.
     A missing batch is represented by None at the Frame/sequence boundary.
     """
 
-    boxes: BoxAnnotations | None = None
-    cylinders: CylinderAnnotations | None = None
-    polygons: PolygonAnnotations | None = None
+    boxes: BoxObjects | None = None
+    cylinders: CylinderObjects | None = None
+    polygons: PolygonObjects | None = None
     timestamp_ns: int | None = None
+    source_label_names: dict[int, str] = field(default_factory=dict)
 
     def __len__(self):
         return sum(len(group) for _, group in self.iter_groups())
@@ -342,12 +329,21 @@ class Annotations:
 
     @validate_snapshot
     def validate(self, *, unique_ids=True):
-        validate_timestamp(self.timestamp_ns, (), "annotation timestamp_ns")
+        validate_timestamp(self.timestamp_ns, (), "object batch timestamp_ns")
+        validate_source_label_names(self.source_label_names)
+        self._validate_groups(self.source_label_names, unique_ids=unique_ids)
+
+    def _validate_groups(self, source_label_names, *, unique_ids=True):
         ids = []
         for name, group in self.iter_groups():
             if type(group) is not _GROUP_TYPES[name]:
                 raise ValueError(f"{name} requires {_GROUP_TYPES[name].__name__}")
             group.validate()
+            if group.source_label is not None and source_label_names is not None:
+                column = group.source_label
+                known = column.compressed() if np.ma.isMaskedArray(column) else column
+                if any(int(key) not in source_label_names for key in np.unique(known)):
+                    raise ValueError("source_label ID missing from source_label_names")
             if group.track_ids is not None:
                 if any(
                     value is not None and not isinstance(value, str) for value in group.track_ids
@@ -365,19 +361,16 @@ def _validate_available(value, count, name):
 
 
 @dataclass(slots=True)
-class AnnotationSequence:
+class ObjectSequence:
     """Packed geometry groups, each with independent time-to-object offsets."""
 
-    values: Annotations
+    values: Objects
     available: Array  # [T], False=missing batch; True may contain zero objects.
     box_offsets: Array | None = None  # [T+1], required exactly when boxes exists.
     cylinder_offsets: Array | None = None
     polygon_offsets: Array | None = None
     timestamps_ns: Array | None = None  # [T], batch times; mask unknown.
-    # Who made the annotations (ANNOTATION_SOURCES): "human"; "online", the vehicle's own
-    # perception output recorded while driving (causal); "auto_label", an offline
-    # auto-labeling model's output. None: not stated.
-    source: str | None = field(default=None, kw_only=True)
+    source_label_names: dict[int, str] = field(default_factory=dict)
 
     def at(self, index):
         index = range(len(self.available))[index]
@@ -387,7 +380,11 @@ class AnnotationSequence:
         for name, group in self.values.iter_groups():
             offsets = getattr(self, _offset_name(name))
             groups[name] = group.take(slice(int(offsets[index]), int(offsets[index + 1])))
-        return Annotations(**groups, timestamp_ns=optional_row(self.timestamps_ns, index))
+        return Objects(
+            **groups,
+            timestamp_ns=optional_row(self.timestamps_ns, index),
+            source_label_names=dict(self.source_label_names),
+        )
 
     @classmethod
     def from_frames(cls, frames, *, validate=True):
@@ -398,10 +395,15 @@ class AnnotationSequence:
         explicit sequence/Scene validation still checks every packed column.
         """
         values, offsets = {}, {}
-        if validate:
-            for frame in frames:
-                if frame is not None:
-                    frame.validate()
+        names = {}
+        for frame in frames:
+            if frame is None:
+                continue
+            if validate:
+                frame.validate()
+            for key, label in frame.source_label_names.items():
+                if names.setdefault(key, label) != label:
+                    raise ValueError(f"conflicting source_label_names for ID {key}")
         for name, group_type in _GROUP_TYPES.items():
             groups = [None if frame is None else getattr(frame, name) for frame in frames]
             if any(group is not None for group in groups):
@@ -410,9 +412,10 @@ class AnnotationSequence:
                     [0, *[0 if group is None else len(group) for group in groups]], dtype=np.int64
                 )
         return cls(
-            Annotations(**values),
+            Objects(**values),
             np.array([frame is not None for frame in frames], bool),
             **offsets,
+            source_label_names=names,
             timestamps_ns=stack_optional(
                 [None if frame is None else frame.timestamp_ns for frame in frames]
             ),
@@ -420,26 +423,26 @@ class AnnotationSequence:
 
     @validate_snapshot
     def validate(self, count):
-        if self.source is not None and self.source not in ANNOTATION_SOURCES:
-            raise ValueError(f"annotation source must be one of {', '.join(ANNOTATION_SOURCES)}")
-        validate_timestamp(self.timestamps_ns, (count,), "annotation timestamps_ns")
+        validate_timestamp(self.timestamps_ns, (count,), "object sequence timestamps_ns")
         if self.values.timestamp_ns is not None:
             raise ValueError("packed objects use sequence timestamps, not one batch timestamp")
-        _validate_available(self.available, count, "annotation")
-        self.values.validate(unique_ids=False)
+        _validate_available(self.available, count, "object sequence")
+        if self.values.source_label_names:
+            raise ValueError("packed source_label_names belong on the object sequence")
+        replace(self.values, source_label_names=self.source_label_names).validate(unique_ids=False)
         for name in _GROUP_TYPES:
             group = getattr(self.values, name)
             offsets = getattr(self, _offset_name(name))
             if group is None:
                 if offsets is not None:
-                    raise ValueError("offsets require the corresponding annotation group")
+                    raise ValueError("offsets require the corresponding object group")
                 continue
             if offsets is None:
-                raise ValueError("each annotation group requires time offsets")
+                raise ValueError("each object group requires time offsets")
             validate_shape(offsets, (count + 1,), name + " offsets")
             validate_offsets(offsets, len(group))
             if np.any((~self.available) & (np.diff(offsets) != 0)):
-                raise ValueError("unavailable annotations cannot contain object rows")
+                raise ValueError("unavailable object batches cannot contain object rows")
         for i in np.flatnonzero(self.available):
             # IDs may repeat across time, but never within one batch.
             ids = []
@@ -461,3 +464,12 @@ def _offset_name(group):
         "cylinders": "cylinder_offsets",
         "polygons": "polygon_offsets",
     }[group]
+
+
+# SDK names used by v0.1.0 callers.
+Annotations = Objects
+BoxAnnotations = BoxObjects
+CylinderAnnotations = CylinderObjects
+PolygonAnnotations = PolygonObjects
+
+AnnotationSequence = ObjectSequence

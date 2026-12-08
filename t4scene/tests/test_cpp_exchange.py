@@ -3,19 +3,22 @@
 import os
 import subprocess
 from pathlib import Path
+from dataclasses import replace
+
 
 import numpy as np
 import pytest
 
-from t4scene import T4Scene
+from t4scene import PlanningOutputMetadata, PerceptionOutputMetadata, OutputProducer, T4Scene
 from t4scene.data.camera import Camera, Cameras
 from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
-from t4scene.data.objects import CylinderAnnotations
-from t4scene.data.plan import EgoPlan, EgoPlans, PlanSource
+from t4scene.data.objects import BoxObjects, CylinderObjects, Objects
+from t4scene import PerceptionOutputs, PlanningOutputs, PlanningOutput
+from t4scene.data.perception import Detections, PerceptionOutput
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.ego import EgoShape
-from t4scene.protobuf import common_pb2, ego_plan_pb2
+from t4scene.protobuf import common_pb2, planning_output_pb2, perception_output_pb2
 from t4scene.protobuf import t4_scene_pb2 as pb
 from t4scene.requirements import SceneRequirements
 
@@ -67,17 +70,12 @@ def rich_scene(packed_scene):
         np.repeat(covariance[None], 5, axis=0), mask=False
     )
     scene.ego.position_covariances_3d.mask[2] = True
-    # A producer's confidence per object, one value unknown.
+    scene.scene_metadata.object_annotation_source = "simulator"
+    scene.annotations.source_label_names = {42: "pedestrian.child"}
     boxes = scene.annotations.values.boxes
-    boxes.label_probabilities = np.ma.array(
-        np.linspace(0.4, 1.0, len(boxes)), mask=np.arange(len(boxes)) == 1
+    boxes.source_label = np.ma.array(
+        np.full(len(boxes), 42, dtype=np.int16), mask=np.arange(len(boxes)) != 0
     )
-    boxes.existence_probabilities = np.full(len(boxes), 0.7)
-    polygons = scene.annotations.values.polygons
-    polygons.label_probabilities = np.ones(len(polygons))
-    # Who annotated, each object's source class (one unknown), and the recording vehicle.
-    boxes.class_names = tuple(None if i == 2 else f"class-{i}" for i in range(len(boxes)))
-    scene.annotations.source = "online"
     scene.scene_metadata.vehicle_id = "vehicle-7"
     scene.map = MapReference(
         sha256="a" * 64,
@@ -115,7 +113,7 @@ def rich_scene(packed_scene):
     b.accelerations = np.zeros((n, 2))
     b.labels = np.zeros(n, dtype=np.int64)
     b.dimensions = np.ones((n, 3))
-    scene.annotations.values.cylinders = CylinderAnnotations(
+    scene.annotations.values.cylinders = CylinderObjects(
         positions=np.zeros((1, 3)),
         dimensions=np.ma.array([[2.5, 2.0, 3.0]], mask=[[False, False, True]]),
         track_ids=[None],
@@ -194,7 +192,8 @@ def test_all_components_and_numeric_types_roundtrip(cpp_exchange, rich_scene, tm
     subprocess.run([cpp_exchange, str(source), str(output)], check=True)
     actual = pb.T4Scene.FromString(output.read_bytes())
     assert actual == wire
-    T4Scene.from_proto(actual).validate()
+    restored = T4Scene.from_proto(actual)
+    restored.validate()
 
 
 @pytest.mark.parametrize(("start", "stop"), [(0, 4), (1, 4)])
@@ -319,8 +318,10 @@ def test_single_row_route_table(cpp_exchange, rich_scene, tmp_path, row):
         "quaternion",
         "track-id",
         "polygon",
-        "tag",
-        "tag-space",
+        "annotation-source",
+        "source-label-index",
+        "source-label-names",
+        "source-label-ownership",
     ],
 )
 def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path, case):
@@ -356,6 +357,12 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
 
         scene.traffic_lights.values = TrafficLights()
         scene.traffic_lights.group_offsets = np.zeros(6, dtype=np.int64)
+    elif case == "source-label-index":
+        boxes.source_label[0] = 7
+    elif case == "source-label-names":
+        scene.annotations.source_label_names = {42: ""}
+    elif case == "source-label-ownership":
+        scene.annotations.values.source_label_names = {42: "ambiguous"}
     elif case == "label":
         boxes.labels[0] = 99
     elif case == "quaternion":
@@ -368,8 +375,8 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
     wire = scene.to_proto(validate=False)
     if case == "map-planar":
         wire.map.global_origin.cos_yaw = 0
-    if case.startswith("tag"):
-        wire.scene_metadata.tags.append("rain" if case == "tag" else "rain:\u3000heavy")
+    if case == "annotation-source":
+        wire.scene_metadata.object_annotation_source = 99
     with pytest.raises(ValueError):
         T4Scene.from_proto(wire)
     source = tmp_path / "invalid.pb"
@@ -437,13 +444,12 @@ def test_existing_wire_heading_round_trips_through_both_sdks(cpp_exchange, rich_
 
 def test_tags_normalized_in_both_decoders(cpp_exchange, rich_scene, tmp_path):
     wire = rich_scene.to_proto()
-    wire.scene_metadata.ClearField("tags")
-    wire.scene_metadata.tags.extend(["road:wet", "road:wet", "season:winter"])
-    source, output = tmp_path / "in", tmp_path / "out"
+    wire.scene_metadata.MergeFromString(b"\x1a\x08road:wet\x1a\x08road:wet\x1a\x0dseason:winter")
+    expected = ("road:wet", "season:winter")
+    assert T4Scene.from_proto(wire).scene_metadata.tags == expected
+    source, output = tmp_path / "scene.pb", tmp_path / "decoded.pb"
     source.write_bytes(wire.SerializeToString())
     subprocess.run([cpp_exchange, source, output], check=True)
-    expected = T4Scene.from_proto(wire).scene_metadata.tags
-    assert expected == ("road:wet", "season:winter")
     assert tuple(pb.T4Scene.FromString(output.read_bytes()).scene_metadata.tags) == expected
 
 
@@ -451,19 +457,18 @@ def _plans(scene):
     poses = np.zeros((2, 3, 3))
     poses[..., 0] = [1.0, 2.0, 3.0]
     poses[1, :, 1:] = [[0.1, 0.01], [0.2, 0.02], [0.3, 0.03]]
-    return EgoPlans(
-        [
-            EgoPlan.for_scene(
-                scene,
-                poses,
+    return PlanningOutputs(
+        PlanningOutputMetadata(scene.scene_metadata.scene_id, OutputProducer("planner", "r1")),
+        outputs=[
+            PlanningOutput(
+                scene.timestamps_ns[scene.current_index],
                 100_000_000,
+                poses,
                 np.array([0.75, 0.25]),
-                turn_indicator=3,
-                scene_sha256="ab" * 32,
+                3,
             ),
-            EgoPlan("another-scene", -5, 1, poses[:1, :1]),
+            PlanningOutput(-5, 1, poses[:1, :1]),
         ],
-        source=PlanSource("planner", "1.2", "lists/2026-12/train", ("ego", "map"), 25),
     )
 
 
@@ -471,22 +476,27 @@ def test_plans_roundtrip_through_cpp(cpp_exchange, rich_scene, tmp_path):
     wire = _plans(rich_scene).to_proto()
     source, output = tmp_path / "plans.pb", tmp_path / "output.pb"
     source.write_bytes(wire.SerializeToString())
-    subprocess.run([cpp_exchange, "--plans", str(source), str(output)], check=True)
-    actual = ego_plan_pb2.EgoPlans.FromString(output.read_bytes())
+    subprocess.run([cpp_exchange, "--outputs", str(source), str(output)], check=True)
+    actual = planning_output_pb2.PlanningOutputs.FromString(output.read_bytes())
     assert actual == wire
-    assert EgoPlans.from_proto(actual).find(rich_scene).scores.tolist() == [0.75, 0.25]
+    assert PlanningOutputs.from_proto(actual).outputs[0].scores.tolist() == [
+        0.75,
+        0.25,
+    ]
 
 
 def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_path):
     scene_file, plans_file = tmp_path / "native.pb", tmp_path / "plans.pb"
     subprocess.run([cpp_exchange, "--make", str(scene_file)], check=True)
-    subprocess.run([cpp_exchange, "--plans", "--make", str(plans_file)], check=True)
+    subprocess.run([cpp_exchange, "--outputs", "--make", str(plans_file)], check=True)
     scene = T4Scene.from_proto(pb.T4Scene.FromString(scene_file.read_bytes()))
-    plans = EgoPlans.from_proto(ego_plan_pb2.EgoPlans.FromString(plans_file.read_bytes()))
-    plan = plans.find(scene)
-    assert plans.source == PlanSource("native-planner") and plan is not None
+    plans = PlanningOutputs.from_proto(
+        planning_output_pb2.PlanningOutputs.FromString(plans_file.read_bytes())
+    )
+    assert plans.meta.scene_id == scene.scene_metadata.scene_id
+    plan = plans.outputs[0]
     assert (plan.timestamp_ns, plan.interval_ns) == (200, 100)
-    assert plan.timestamps_ns.tolist() == [300, 400]
+    assert plan.timestamps_ns().tolist() == [300, 400]
     np.testing.assert_array_equal(plan.poses, [[[1, 0, 0], [2, 0.5, 0.1]]])
     assert plan.scores is None
 
@@ -501,14 +511,14 @@ def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_pa
 def test_plan_times_cross_both_codecs_without_overflow(
     cpp_exchange, tmp_path, anchor, interval, times
 ):
-    plan = EgoPlan("drive/0001", anchor, interval, np.zeros((1, 2, 3)))
-    assert plan.timestamps_ns.tolist() == times
-    wire = EgoPlans([plan]).to_proto()
-    assert wire.plans[0].HasField("timestamp_ns")
+    plan = PlanningOutput(anchor, interval, np.zeros((1, 2, 3)))
+    assert plan.timestamps_ns().tolist() == times
+    wire = PlanningOutputs(PlanningOutputMetadata("drive/0001"), outputs=[plan]).to_proto()
+    assert wire.outputs[0].HasField("timestamp_ns")
     source, output = tmp_path / "plans.pb", tmp_path / "output.pb"
     source.write_bytes(wire.SerializeToString())
-    subprocess.run([cpp_exchange, "--plans", str(source), str(output)], check=True)
-    assert ego_plan_pb2.EgoPlans.FromString(output.read_bytes()) == wire
+    subprocess.run([cpp_exchange, "--outputs", str(source), str(output)], check=True)
+    assert planning_output_pb2.PlanningOutputs.FromString(output.read_bytes()) == wire
 
 
 @pytest.mark.parametrize(
@@ -518,23 +528,27 @@ def test_plan_times_cross_both_codecs_without_overflow(
         "scene_id",
         "poses_missing",
         "timestamp_missing",
+        "no_meta",
+        "no_producer_name",
         "shape",
         "dtype",
         "nan",
         "scores",
         "indicator",
-        "digest",
-        "source_input",
         "twice",
     ],
 )
-def test_both_decoders_reject_invalid_plans(cpp_exchange, rich_scene, tmp_path, case):
+def test_both_decoders_reject_invalid_module_outputs(cpp_exchange, rich_scene, tmp_path, case):
     wire = _plans(rich_scene).to_proto()
-    plan = wire.plans[0]
+    plan = wire.outputs[0]
     if case == "interval":
         plan.interval_ns = 0
     elif case == "scene_id":
-        plan.scene_id = ""
+        wire.meta.scene_id = ""
+    elif case == "no_meta":
+        wire.ClearField("meta")
+    elif case == "no_producer_name":
+        wire.meta.producer.name = ""
     elif case == "poses_missing":
         plan.ClearField("poses")
     elif case == "timestamp_missing":
@@ -551,17 +565,180 @@ def test_both_decoders_reject_invalid_plans(cpp_exchange, rich_scene, tmp_path, 
     elif case == "scores":
         plan.scores.shape[:] = [1]
         plan.scores.data = np.zeros(1).tobytes()
-    elif case == "digest":
-        plan.scene_sha256 = "not a digest"
-    elif case == "source_input":
-        wire.source.inputs.append("radar")
     else:
-        wire.plans[1].CopyFrom(plan)
+        wire.outputs[1].CopyFrom(plan)
     with pytest.raises(ValueError):
-        EgoPlans.from_proto(wire)
+        PlanningOutputs.from_proto(wire)
     source = tmp_path / "invalid.pb"
     source.write_bytes(wire.SerializeToString())
     result = subprocess.run(
-        [cpp_exchange, "--plans", source, tmp_path / "out"], capture_output=True
+        [cpp_exchange, "--outputs", source, tmp_path / "out"], capture_output=True
     )
     assert result.returncode != 0 and result.stderr
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "no_meta",
+        "scene_id",
+        "producer_name",
+        "revision",
+        "duplicate_time",
+        "missing_time",
+        "probability",
+        "public_label",
+        "duplicate_track",
+    ],
+)
+def test_both_decoders_reject_invalid_perception_outputs(cpp_exchange, tmp_path, case):
+    row = PerceptionOutput(
+        10,
+        boxes=Detections(
+            BoxObjects(np.zeros((1, 3)), labels=np.array([2]), track_ids=["box"]),
+            label_probabilities=np.array([0.75]),
+        ),
+        cylinders=Detections(CylinderObjects(np.zeros((1, 3)), track_ids=["cylinder"])),
+    )
+    batch = PerceptionOutputs(
+        PerceptionOutputMetadata("scene", OutputProducer("tracker", "v1")), [row]
+    )
+    wire = batch.to_proto()
+    observation = wire.outputs[0]
+    if case == "no_meta":
+        wire.ClearField("meta")
+    elif case == "scene_id":
+        wire.meta.scene_id = ""
+    elif case == "producer_name":
+        wire.meta.producer.name = ""
+    elif case == "revision":
+        wire.meta.producer.revision = ""
+    elif case == "duplicate_time":
+        wire.outputs.add().CopyFrom(observation)
+    elif case == "missing_time":
+        observation.ClearField("timestamp_ns")
+    elif case == "probability":
+        observation.boxes.label_probabilities.data = np.array([1.5], dtype="<f8").tobytes()
+    elif case == "public_label":
+        observation.boxes.objects.labels.data = np.array([99], dtype="<i8").tobytes()
+    elif case == "duplicate_track":
+        observation.cylinders.objects.track_ids.values[0].value = "box"
+    with pytest.raises(ValueError):
+        PerceptionOutputs.from_proto(wire)
+    source = tmp_path / "perception.pb"
+    source.write_bytes(wire.SerializeToString())
+    result = subprocess.run(
+        [cpp_exchange, "--perception", source, tmp_path / "out"], capture_output=True
+    )
+    assert result.returncode != 0 and result.stderr
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
+    objects = rich_scene.annotations.at(rich_scene.current_index)
+
+    def group(geometry):
+        n = len(geometry)
+        return Detections(geometry, np.ma.array(np.full(n, 0.75), mask=np.arange(n) == 1))
+
+    source_id = 2**32 - 1
+    names = {source_id: "pedestrian.child", 13: "barrel", 0: "cone"}
+    objects.boxes.source_label = np.ma.array(
+        np.full(len(objects.boxes), source_id, dtype=">i8"), mask=np.arange(len(objects.boxes)) == 1
+    )
+    objects.polygons.source_label = np.full(len(objects.polygons), 0)
+    cylinders = CylinderObjects(np.zeros((1, 3)), source_label=np.array([13]))
+    objects.boxes.labels = np.ma.array(
+        np.zeros(len(objects.boxes), dtype=np.int64), mask=np.arange(len(objects.boxes)) == 0
+    )
+    detection = PerceptionOutput(
+        7,
+        boxes=group(objects.boxes),
+        cylinders=group(cylinders),
+        polygons=group(objects.polygons),
+    )
+    batch = PerceptionOutputs(
+        PerceptionOutputMetadata(
+            rich_scene.scene_metadata.scene_id,
+            OutputProducer("tracker"),
+            names,
+        ),
+        [] if empty else [replace(detection, timestamp_ns=0), detection],
+    )
+    source, target = tmp_path / "perception.pb", tmp_path / "restored.pb"
+    source.write_bytes(batch.to_proto().SerializeToString())
+    subprocess.run([cpp_exchange, "--perception", source, target], check=True)
+    decoded = PerceptionOutputs.from_proto(
+        perception_output_pb2.PerceptionOutputs.FromString(target.read_bytes())
+    )
+    assert decoded.to_proto() == batch.to_proto()
+    assert decoded.meta.source_label_names == names
+    key = perception_output_pb2.PerceptionOutputMetadata.DESCRIPTOR.fields_by_name[
+        "source_label_names"
+    ].message_type.fields_by_name["key"]
+    assert key.type == key.TYPE_UINT32
+    for row in decoded.outputs:
+        assert row.boxes.objects.labels.tolist()[:2] == [None, 0]
+        assert row.boxes.objects.source_label.tolist()[:2] == [source_id, None]
+        assert row.cylinders.objects.source_label.tolist() == [13]
+        assert row.polygons.objects.source_label.tolist() == [0] * len(objects.polygons)
+    assert "outputs" not in rich_scene.to_proto().DESCRIPTOR.fields_by_name
+
+
+@pytest.mark.parametrize(
+    "names,ids",
+    [({5: ""}, []), ({}, [0]), ({1: "car"}, [0]), ({7: "car"}, [8])],
+)
+def test_invalid_perception_vocabulary(cpp_exchange, tmp_path, names, ids):
+    rows = [
+        PerceptionOutput(
+            i,
+            boxes=Detections(
+                BoxObjects(np.zeros((1, 3)), source_label=np.array([source_id], dtype=np.int16))
+            ),
+        )
+        for i, source_id in enumerate(ids)
+    ]
+    batch = PerceptionOutputs(PerceptionOutputMetadata("scene", source_label_names=names), rows)
+    wire = batch.to_proto(validate=False)
+    with pytest.raises(ValueError, match="source_label"):
+        PerceptionOutputs.from_proto(wire)
+    source = tmp_path / "invalid.pb"
+    source.write_bytes(wire.SerializeToString())
+    result = subprocess.run(
+        [cpp_exchange, "--perception", source, tmp_path / "out"], capture_output=True
+    )
+    assert result.returncode != 0 and b"source_label" in result.stderr
+
+
+def test_annotations_keep_released_field_number(cpp_exchange, rich_scene, tmp_path):
+    wire = rich_scene.to_proto()
+    field = wire.DESCRIPTOR.fields_by_name["annotations"]
+    assert (field.number, field.json_name) == (6, "annotations")
+    assert wire.HasField("annotations")
+    rich_scene.annotations = None
+    wire = rich_scene.to_proto()
+    assert not wire.HasField("annotations")
+    source, target = tmp_path / "without-gt.pb", tmp_path / "restored.pb"
+    source.write_bytes(wire.SerializeToString())
+    subprocess.run([cpp_exchange, source, target], check=True)
+    assert T4Scene.from_proto(pb.T4Scene.FromString(target.read_bytes())).annotations is None
+
+
+def test_v010_object_annotation_binary_roundtrip(cpp_exchange, tmp_path):
+    # Encoded by protoc using the 0.1.0 release schema (aef44be). A box at
+    # (1, 0, 0) in the first frame; no object annotation in the second.
+    released = bytes.fromhex(
+        "0a0a0a087265636f72646564121708031201021a1000000000000000000a00000000000000"
+        "32520a240a220a200805120201031a18000000000000f03f000000000000000000000000"
+        "00000000120908011201021a0201001a1f08031201031a18000000000000000001000000"
+        "000000000100000000000000"
+    )
+    scene = T4Scene.from_proto(pb.T4Scene.FromString(released))
+    assert scene.annotations.at(0).boxes.positions.tolist() == [[1.0, 0.0, 0.0]]
+    assert scene.annotations.at(1) is None
+    assert scene.to_proto().SerializeToString() == released
+    source, target = tmp_path / "v010.pb", tmp_path / "current.pb"
+    source.write_bytes(released)
+    subprocess.run([cpp_exchange, source, target], check=True)
+    assert target.read_bytes() == released

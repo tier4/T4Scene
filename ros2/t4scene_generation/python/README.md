@@ -63,10 +63,9 @@ shape `(N,)`. A receipt-ordered route reports receipt times.
 aligned with `observation_timestamps_ns("odometry")`. Use these positions to
 screen bags by traveled distance without generating training windows.
 
-The window and range build methods accept a scene ID string or
-`t4scene.SceneMetadata`. Use the latter to store a recording ID and tags,
-for example `SceneMetadata("sample-42", recording_id="drive-01",
-tags=("weather:rain",))` after importing `SceneMetadata` from `t4scene`.
+Single-message, window and range conversions accept a scene ID string or
+`t4scene.SceneMetadata`. Use the latter to store a recording ID,
+for example `SceneMetadata("sample-42", recording_id="drive-01")` after importing `SceneMetadata` from `t4scene`.
 
 ## Generate a whole recording or a range
 
@@ -149,8 +148,23 @@ If you only need to convert an observation while keeping your own history,
 `builder.convert(tracked_objects_msg)` returns a one-row Scene at the message's
 measurement time and leaves the buffer untouched.
 
-If your reader needs only the annotations, use `convert_tracked_objects()`.
-It returns one timestamped `Annotations` batch. For sensor-frame input, supply
+The Scene-only builders and their `_with_outputs` counterparts both write
+per-frame tracked-object annotations with source `ONLINE` by default. For a
+simulator ground-truth object stream, pass `SceneMetadata(scene_id, object_annotation_source="simulator")`. Set
+`include_annotations` to false to omit them. The paired builder returns
+the same Scene and a separate `PerceptionOutputs`. A window exports the observation
+selected at its current frame. A range collects distinct observations selected
+across its grid, each at the original measurement time. A held measurement
+appears once. Missing input produces no entry, while an observed empty object
+list produces a timestamped entry with no detections.
+
+```python
+scene = builder.build_range("drive-01")
+scene, outputs = builder.build_range_with_outputs("drive-01", include_annotations=False)
+payload = outputs.to_proto().SerializeToString()
+```
+
+`convert_tracked_objects()` returns one timestamped `Objects` batch. For sensor-frame input, supply
 the 4×4 rigid transform from the message frame to the Scene frame at the
 message stamp. For input already in the Scene frame, omit the transform.
 

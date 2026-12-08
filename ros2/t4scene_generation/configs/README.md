@@ -191,6 +191,16 @@ within `max_age_ns`. Traffic lights also support
 [`previous_per_group`](#select-traffic-lights-per-group). `nearest` takes
 the closest measurement within `max_delta_ns` and chooses the earlier one in a tie.
 
+The Scene-only builders and their `_with_outputs` counterparts both write
+per-frame tracked-object annotations with source `ONLINE` by default. For a
+simulator ground-truth object stream, pass Scene metadata with source `SIMULATOR`. Set
+`include_annotations` to false to omit them. The paired builder returns
+the same Scene and a separate `PerceptionOutputs`. A window exports the observation
+selected at its current frame. A range collects distinct observations selected
+across its grid, each at the original measurement time. A held measurement
+appears once. Missing input produces no entry, while an observed empty object
+list produces a timestamped entry with no detections.
+
 When a source rounds timestamps, `previous` and `previous_per_group` can
 accept a measurement slightly after the row. `range.yaml`, `window.yaml`, and
 `online.yaml` allow up to 1 µs for tracked objects:

@@ -79,6 +79,14 @@ nav_msgs::msg::Odometry located(int64_t time, double x, double variance_x) {
 void check_position_covariance_and_start_pose(const fs::path &configs) {
   auto close = [](double a, double b) { return std::abs(a - b) < 1e-12; };
   SceneBuilder builder(configs / "range.yaml");
+  autoware_perception_msgs::msg::TrackedObjects tracks;
+  tracks.header.frame_id = "map";
+  check(builder.convert(tracks, {"frame-0"}).scene_metadata.scene_id == "frame-0",
+        "a braced caller-supplied ID must survive single-message conversion");
+  const auto without_annotations = builder.convert(tracks, false);
+  check(!without_annotations.annotations &&
+            !without_annotations.scene_metadata.scene_id.empty(),
+        "the single-message annotation switch must still work without an ID");
   check(!builder.convert(odom(0, 0)).ego->position_covariances_3d,
         "an all-zero covariance is not an estimate");
   const auto single = builder.convert(located(0, 0, 0.09));
@@ -448,8 +456,9 @@ int main(int argc, char **argv) {
               !window.ego->tire_steering_angles->masked(36) &&
               window.ego->tire_steering_angles->at(36) == 0.25,
           "rows before the first admitted steering measurement must be missing");
-    const SceneMetadata invalid_tags{"invalid", std::nullopt, {"invalid-tag"}};
-    const auto rejects_invalid_tag = [](auto &&operation) {
+    SceneMetadata invalid_metadata{"sample"};
+    invalid_metadata.tags = {"missing-separator"};
+    const auto rejects_invalid_metadata = [](auto &&operation) {
       try {
         operation();
       } catch (const std::invalid_argument &error) {
@@ -457,8 +466,8 @@ int main(int argc, char **argv) {
       }
       return false;
     };
-    const auto unchecked = live.build_latest_window(invalid_tags);
-    check(rejects_invalid_tag([&] { unchecked.validate(); }),
+    const auto unchecked = live.build_latest_window(invalid_metadata);
+    check(rejects_invalid_metadata([&] { unchecked.validate(); }),
           "online scene must still be checked by explicit validation");
     const auto replay =
         generation::open_bag(bag, configs / "online.yaml");
@@ -492,13 +501,14 @@ int main(int argc, char **argv) {
       check(strict->build_latest_window({"strict"})
                 .ego->tire_steering_angles->masked(36),
             "late message leaked into at_anchor");
-      check(rejects_invalid_tag(
-                [&] { strict->build_latest_window(invalid_tags); }),
+      check(rejects_invalid_metadata(
+                [&] { strict->build_latest_window(invalid_metadata); }),
             "enabled validation must reject invalid scene metadata");
     }
     auto offline =
         generation::open_bag(bag, configs / "range.yaml");
-    check(rejects_invalid_tag([&] { offline->build_range(invalid_tags); }),
+    check(rejects_invalid_metadata(
+              [&] { offline->build_range(invalid_metadata); }),
           "validation must be enabled when the setting is absent");
     auto range = offline->build_range({"range"}, 34 * step + 1, 36 * step + 1);
     check(range.current_index == 0 && range.size() == 2 &&

@@ -1,4 +1,5 @@
 #pragma once
+#include <t4_scene/perception_labels_v1.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -136,9 +137,7 @@ void check_columns(const Group &value, std::size_t count) {
   check_column(value.accelerations, count, {2});
   check_column(value.labels, count);
   check_column(value.orientations, count, {4});
-  check_column(value.label_probabilities, count);
-  check_column(value.existence_probabilities, count);
-  if constexpr (std::is_same_v<Group, PolygonAnnotations>) {
+  if constexpr (std::is_same_v<Group, PolygonObjects>) {
     check_column(value.heights, count);
     check_column(value.footprint_available, count);
   } else {
@@ -154,9 +153,7 @@ Group cut_columns(const Group &value, std::size_t first, std::size_t count) {
   out.accelerations = cut(value.accelerations, first, count);
   out.labels = cut(value.labels, first, count);
   out.orientations = cut(value.orientations, first, count);
-  out.label_probabilities = cut(value.label_probabilities, first, count);
-  out.existence_probabilities =
-      cut(value.existence_probabilities, first, count);
+  out.source_label = cut(value.source_label, first, count);
   if (value.track_ids) {
     require(first <= value.track_ids->size() &&
                 count <= value.track_ids->size() - first,
@@ -164,14 +161,7 @@ Group cut_columns(const Group &value, std::size_t first, std::size_t count) {
     out.track_ids.emplace(value.track_ids->begin() + first,
                           value.track_ids->begin() + first + count);
   }
-  if (value.class_names) {
-    require(first <= value.class_names->size() &&
-                count <= value.class_names->size() - first,
-            "class name slice out of bounds");
-    out.class_names.emplace(value.class_names->begin() + first,
-                            value.class_names->begin() + first + count);
-  }
-  if constexpr (std::is_same_v<Group, PolygonAnnotations>) {
+  if constexpr (std::is_same_v<Group, PolygonObjects>) {
     out.heights = cut(value.heights, first, count);
     out.footprint_available = cut(value.footprint_available, first, count);
     if (value.offsets) {
@@ -202,12 +192,11 @@ void check_range(const std::optional<Array<T>> &column, T lo, T hi) {
 inline bool close(double actual, double expected, double atol = 1e-6) {
   return std::abs(actual - expected) <= atol + 1e-5 * std::abs(expected);
 }
-template <typename Group> void check_objects(const Group &group) {
+template <typename Group>
+void check_objects(const Group &group,
+                   const SourceLabelNames *source_label_names) {
   const auto n = object_count(group);
   check_columns(group, n);
-  check_range<int64_t>(group.labels, 0, 12);
-  check_range<double>(group.label_probabilities, 0.0, 1.0);
-  check_range<double>(group.existence_probabilities, 0.0, 1.0);
   if (group.orientations) {
     for (std::size_t i = 0; i < n; ++i) {
       double squared = 0;
@@ -223,14 +212,19 @@ template <typename Group> void check_objects(const Group &group) {
           "object orientation must be a known unit quaternion or fully masked");
     }
   }
+  check_column(group.source_label, n);
+  if (group.labels)
+    for (std::size_t i = 0; i < n; ++i)
+      if (const auto label = group.labels->get(i))
+        require(perception_label_name_v1(*label) != nullptr,
+                "unknown public category index");
+  if (group.source_label && source_label_names)
+    for (std::size_t i = 0; i < n; ++i)
+      if (const auto id = group.source_label->get(i))
+        require(source_label_names->count(*id) != 0,
+                "source_label ID missing from source_label_names");
   if (group.track_ids)
     require(group.track_ids->size() == n, "track ID count mismatch");
-  if (group.class_names) {
-    require(group.class_names->size() == n, "class name count mismatch");
-    for (const auto &name : *group.class_names)
-      require(!name || !name->empty(),
-              "class names must be nonempty when known");
-  }
 }
 using Vertex = std::array<long double, 2>;
 inline long double cross(const Vertex &a, const Vertex &b, const Vertex &c) {
@@ -275,7 +269,7 @@ inline void check_ring(const Array<double> &vertices, std::size_t first,
   }
   require(area > 0, "polygon must be counterclockwise with positive area");
 }
-inline void check_polygon(const PolygonAnnotations &group) {
+inline void check_polygon(const PolygonObjects &group) {
   if (!group.vertices && !group.offsets && !group.footprint_available)
     return;
   require(group.vertices && group.offsets && group.footprint_available,
@@ -293,13 +287,19 @@ inline void check_polygon(const PolygonAnnotations &group) {
       check_ring(*group.vertices, group.offsets->at(i),
                  group.offsets->at(i + 1));
 }
-inline void check_annotations(const Annotations &value) {
+inline void check_source_vocabulary(const SourceLabelNames &names) {
+  for (const auto &entry : names)
+    require(!entry.second.empty(), "source_label_names requires nonempty names");
+}
+inline void check_annotations(const Objects &value,
+                              const SourceLabelNames &names) {
+  check_source_vocabulary(names);
   if (value.boxes)
-    check_objects(*value.boxes);
+    check_objects(*value.boxes, &names);
   if (value.cylinders)
-    check_objects(*value.cylinders);
+    check_objects(*value.cylinders, &names);
   if (value.polygons) {
-    check_objects(*value.polygons);
+    check_objects(*value.polygons, &names);
     check_polygon(*value.polygons);
   }
 }
@@ -370,8 +370,8 @@ std::optional<Group> cut_group(const std::optional<Group> &group,
   require(begin >= 0 && end >= begin, "invalid object range");
   return cut_columns(*group, begin, end - begin);
 }
-inline Annotations cut_annotations(const AnnotationSequence &sequence,
-                                   std::size_t first, std::size_t count) {
+inline Objects cut_annotations(const ObjectSequence &sequence,
+                               std::size_t first, std::size_t count) {
   return {cut_group(sequence.values.boxes, sequence.box_offsets, first, count),
           cut_group(sequence.values.cylinders, sequence.cylinder_offsets, first,
                     count),
@@ -489,9 +489,14 @@ normalized_tags(const std::vector<std::string> &tags) {
   }
   return result;
 }
-inline void check_ids(const Annotations &objects,
+inline void check_unique_ids(std::vector<std::string_view> &ids) {
+  std::sort(ids.begin(), ids.end());
+  require(std::adjacent_find(ids.begin(), ids.end()) == ids.end(),
+          "duplicate track ID in one batch");
+}
+inline void check_ids(const Objects &objects,
                       std::vector<std::string_view> &ids,
-                      const AnnotationSequence *sequence = nullptr,
+                      const ObjectSequence *sequence = nullptr,
                       std::size_t row = 0) {
   ids.clear();
   auto collect = [&](const auto &group, auto member) {
@@ -508,17 +513,67 @@ inline void check_ids(const Annotations &objects,
       if (const auto &id = group->track_ids->at(i))
         ids.emplace_back(*id);
   };
-  collect(objects.boxes, &AnnotationSequence::box_offsets);
-  collect(objects.cylinders, &AnnotationSequence::cylinder_offsets);
-  collect(objects.polygons, &AnnotationSequence::polygon_offsets);
-  std::sort(ids.begin(), ids.end());
-  require(std::adjacent_find(ids.begin(), ids.end()) == ids.end(),
-          "duplicate track ID in one batch");
+  collect(objects.boxes, &ObjectSequence::box_offsets);
+  collect(objects.cylinders, &ObjectSequence::cylinder_offsets);
+  collect(objects.polygons, &ObjectSequence::polygon_offsets);
+  check_unique_ids(ids);
 }
 } // namespace scene_detail
 
 // Validate the shared physical data contract independently of consumer
 // profiles.
+inline void
+PerceptionOutput::validate(const SourceLabelNames *source_label_names) const {
+  using namespace scene_detail;
+  std::vector<std::string_view> ids;
+  auto check = [&](const auto &group) {
+    if (!group)
+      return;
+    check_objects(group->objects, source_label_names);
+    if (group->objects.track_ids)
+      for (const auto &id : *group->objects.track_ids)
+        if (id)
+          ids.emplace_back(*id);
+    for (const auto *column :
+         {&group->label_probabilities, &group->existence_probabilities}) {
+      check_column(*column, object_count(group->objects));
+      check_range<double>(*column, 0.0, 1.0);
+    }
+  };
+  check(boxes);
+  check(cylinders);
+  check(polygons);
+  if (polygons)
+    check_polygon(polygons->objects);
+  check_unique_ids(ids);
+}
+namespace scene_detail {
+template <class Metadata> void check_output_metadata(const Metadata &meta) {
+  require(!meta.scene_id.empty(), "output scene_id must be a nonempty string");
+  if (const auto &producer = meta.producer)
+    require(!producer->name.empty() &&
+                (!producer->revision || !producer->revision->empty()),
+            "output producer fields must be nonempty");
+}
+template <typename Output, typename... Args>
+void validate_module_outputs(const std::vector<Output> &records, Args... args) {
+  std::set<int64_t> stamps;
+  for (const auto &record : records) {
+    require(stamps.insert(record.timestamp_ns).second,
+            "duplicate module output timestamp_ns");
+    record.validate(args...);
+  }
+}
+} // namespace scene_detail
+inline void PerceptionOutputs::validate() const {
+  scene_detail::check_output_metadata(meta);
+  scene_detail::check_source_vocabulary(meta.source_label_names);
+  scene_detail::validate_module_outputs(outputs, &meta.source_label_names);
+}
+inline void PlanningOutputs::validate() const {
+  scene_detail::check_output_metadata(meta);
+  scene_detail::validate_module_outputs(outputs);
+}
 inline void T4Scene::validate() const {
   using namespace scene_detail;
   const auto count = size();
@@ -542,6 +597,13 @@ inline void T4Scene::validate() const {
     known(*frame_indices);
   check_column(goal_poses_3d, count, {4, 4});
   check_column(start_poses_3d, count, {4, 4});
+  require(scene_metadata.object_annotation_source >=
+                  ObjectAnnotationSource::Unspecified &&
+              scene_metadata.object_annotation_source <=
+                  ObjectAnnotationSource::Simulator,
+          "unknown object annotation source");
+  require(!scene_metadata.scene_id.empty(),
+          "scene_id must be a nonempty string");
   normalized_tags(scene_metadata.tags);
   if (global_origin_3d)
     check_pose(global_origin_3d->data());
@@ -577,10 +639,9 @@ inline void T4Scene::validate() const {
     check_column(s.timestamps_ns, count);
     require(!s.values.timestamp_ns,
             "packed annotations cannot have a batch timestamp");
-    require(s.source >= AnnotationSource::Unspecified &&
-                s.source <= AnnotationSource::AutoLabel,
-            "unknown annotation source");
-    check_annotations(s.values);
+    check_annotations(s.values, s.source_label_names);
+    require(s.values.source_label_names.empty(),
+            "packed source_label_names belong on the object sequence");
     check_group(s.values.boxes, s.box_offsets, s.available);
     check_group(s.values.cylinders, s.cylinder_offsets, s.available);
     check_group(s.values.polygons, s.polygon_offsets, s.available);
@@ -651,7 +712,8 @@ inline void T4Scene::validate() const {
           if (camera.distortion)
             shape(*camera.distortion, {camera.distortion->size()});
           if (camera.annotations) {
-            check_annotations(*camera.annotations);
+            check_annotations(*camera.annotations,
+                              camera.annotations->source_label_names);
             check_ids(*camera.annotations, ids);
           }
         }
@@ -698,16 +760,18 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
     out.ego = cut_columns(*ego, start, count);
   if (annotations) {
     auto &s = out.annotations.emplace();
+    s.source_label_names = annotations->source_label_names;
     s.values = cut_annotations(*annotations, start, count);
     s.available = annotations->available.slice_rows(start, count);
     s.timestamps_ns = cut(annotations->timestamps_ns, start, count);
     if (annotations->box_offsets)
       s.box_offsets = rebase(*annotations->box_offsets, start, count);
     if (annotations->cylinder_offsets)
-      s.cylinder_offsets = rebase(*annotations->cylinder_offsets, start, count);
+      s.cylinder_offsets =
+          rebase(*annotations->cylinder_offsets, start, count);
     if (annotations->polygon_offsets)
-      s.polygon_offsets = rebase(*annotations->polygon_offsets, start, count);
-    s.source = annotations->source;
+      s.polygon_offsets =
+          rebase(*annotations->polygon_offsets, start, count);
   }
   if (traffic_lights) {
     auto &s = out.traffic_lights.emplace();
@@ -791,7 +855,10 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
   }
   if (annotations && annotations->available.at(index)) {
     out.annotations = cut_annotations(*annotations, index, 1);
-    out.annotations->timestamp_ns = scalar(annotations->timestamps_ns, index);
+    out.annotations->source_label_names =
+        annotations->source_label_names;
+    out.annotations->timestamp_ns =
+        scalar(annotations->timestamps_ns, index);
   }
   if (traffic_lights && traffic_lights->available.at(index)) {
     const auto begin = traffic_lights->group_offsets.at(index);

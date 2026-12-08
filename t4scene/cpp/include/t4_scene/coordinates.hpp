@@ -209,7 +209,7 @@ struct PlanarChange {
     transform(group->velocities, Geometry::vector);
     transform(group->accelerations, Geometry::vector);
     transform(group->orientations, Geometry::quaternion);
-    if constexpr (std::is_same_v<Group, PolygonAnnotations>) {
+    if constexpr (std::is_same_v<Group, PolygonObjects>) {
       if (group->vertices) {
         const auto &shape = group->vertices->shape();
         scene_detail::require(shape.size() == 2 && shape[1] == 2,

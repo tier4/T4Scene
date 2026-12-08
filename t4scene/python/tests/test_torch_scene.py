@@ -10,7 +10,7 @@ from t4scene.data.ego import EgoSequence, EgoStatus, planar_pose_3d
 from t4scene.data.frame import T4Frame
 from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
-from t4scene.data.objects import Annotations, BoxAnnotations
+from t4scene.data.objects import Objects, BoxObjects
 from t4scene.data.scene import SceneMetadata, T4Scene
 
 DEVICES = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
@@ -200,8 +200,8 @@ def test_tensor_frames_repack_without_detaching(device, packed_scene):
 @pytest.mark.parametrize("second", [np.array, torch.tensor])
 def test_object_packing_preserves_fractional_coordinates(second):
     frames = [
-        T4Frame(0, 10, annotations=Annotations(boxes=BoxAnnotations(torch.tensor([[0, 0, 0]])))),
-        T4Frame(1, 20, annotations=Annotations(boxes=BoxAnnotations(second([[1.75, 2.25, 0.25]])))),
+        T4Frame(0, 10, annotations=Objects(boxes=BoxObjects(torch.tensor([[0, 0, 0]])))),
+        T4Frame(1, 20, annotations=Objects(boxes=BoxObjects(second([[1.75, 2.25, 0.25]])))),
     ]
     scene = T4Scene.from_frames(SceneMetadata("mixed-dtypes"), frames)
     restored = T4Scene.from_proto(scene.to_proto())
@@ -449,3 +449,30 @@ def test_constant_tensor_acceleration_masks_unknown_or_mismatched_clocks(device)
     assert result[0] == 2
     converted.acceleration_timestamps_ns = None
     assert converted.longitudinal_accelerations.mask.all()
+
+
+def test_source_ids_pack_and_select_through_torch():
+    from t4scene.data.objects import BoxObjects, Objects, ObjectSequence
+    from t4scene.data.perception import Detections, PerceptionOutput
+
+    minimum, maximum = 0, 2**32 - 1
+    names = {minimum: "minimum", maximum: "maximum"}
+    boxes = BoxObjects(np.zeros((2, 3)), source_label=np.array([minimum, maximum], dtype=np.uint32))
+    first = to_torch(Objects(boxes=boxes, source_label_names=names))
+    assert first.boxes.source_label.dtype == torch.int64
+    second = Objects(boxes=boxes, source_label_names=names)
+    packed = ObjectSequence.from_frames([first, second])
+    selected = packed.at(1).boxes.take([1, 0])
+    ids = selected.source_label
+    assert ids.dtype == torch.int64
+    assert ids.max().item() == maximum
+    assert torch.isin(ids, torch.tensor([maximum])).tolist() == [True, False]
+    assert ids.masked_fill(ids == minimum, 2).tolist() == [maximum, 2]
+    row = PerceptionOutput(0, boxes=Detections(selected))
+    wire = row.to_proto()
+    assert wire.boxes.objects.source_label.dtype == wire.boxes.objects.source_label.UINT32
+    restored = PerceptionOutput.from_proto(wire).boxes.objects.source_label
+    assert restored.dtype == np.uint32 and restored.tolist() == [maximum, minimum]
+    ids[0] = maximum + 1
+    with pytest.raises(ValueError, match="source_label IDs must fit in uint32"):
+        row.to_proto()

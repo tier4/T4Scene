@@ -13,8 +13,8 @@ def cast_numeric(data, dtype, name):
         return data
     if not data.size:
         return data.astype(dtype)
-    if data.dtype.kind in "iu" and dtype.kind == "i":
-        # uint64 -> int64 is not a safe cast in general, only for values in range.
+    if data.dtype.kind in "iu" and (dtype.kind == "i" or dtype == np.dtype("<u4")):
+        # Integer IDs may change width or signedness when every value fits.
         limits = np.iinfo(dtype)
         if int(data.min()) < limits.min or int(data.max()) > limits.max:
             raise ValueError(f"{name} has values outside {dtype.name}")

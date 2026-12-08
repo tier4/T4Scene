@@ -163,7 +163,9 @@ resampled Scene.
 
 If the caller already manages an irregular per-topic history, use
 `builder.convert(tracked_objects_msg)` to get a one-row Scene at that
-message's measurement time. The conversion leaves the message buffer
+message's measurement time. Pass a caller-assigned ID with
+`builder.convert(tracked_objects_msg, {"drive-42/frame-17"})`, or omit it to get
+a fresh UUIDv4. The conversion leaves the message buffer
 untouched. Use `ingest()` for observations that should participate in a
 later build.
 
@@ -178,6 +180,17 @@ using autoware_perception_msgs::msg::ObjectClassification;
 gen::BoxExpansion expansion{{ObjectClassification::CAR, {0.2, 0.5}}};
 auto builder = gen::SceneBuilder::from_yaml(profile_yaml, expansion);
 ```
+
+The Scene-only builders and their `_with_outputs` counterparts both write
+per-frame tracked-object annotations with source `ONLINE` by default. For a
+simulator ground-truth object stream, pass Scene metadata with source `SIMULATOR`. Set
+`include_annotations` to false to omit them. The paired builder returns
+the same Scene and a separate `PerceptionOutputs`. A window exports the observation
+selected at its current frame. A range collects distinct observations selected
+across its grid, each at the original measurement time. A held measurement
+appears once. Missing input produces no entry, while an observed empty object
+list produces a timestamped entry with no detections.
+
 
 For a standalone tracked-object message in sensor coordinates, pass its
 message-to-Scene rigid transform to `convert_tracked_objects()`. The 4×4

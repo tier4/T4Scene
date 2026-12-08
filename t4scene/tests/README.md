@@ -19,8 +19,9 @@ T4SCENE_CPP_EXCHANGE="$PWD/build-exchange/scene_exchange" \
 ```
 
 The [Scene tests](test_cpp_exchange.py) exchange serialized records in both
-directions and compare packed time slices. They also exchange a planner's
-[ego plans](../proto/README.md#ego-plans) in both directions.
+directions and compare packed time slices. They cover planner trajectories and
+perception detections, including shared source-label maps, and check that both
+SDKs reject invalid batches. See the [output contract](../proto/README.md#planning-and-perception-outputs).
 
 ## Exchange native maps
 

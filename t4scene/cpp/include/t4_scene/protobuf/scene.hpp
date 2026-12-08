@@ -1,7 +1,12 @@
 #pragma once
+#include <limits>
+#include <t4_scene/protobuf/perception_output.pb.h>
+#include <t4_scene/protobuf/planning_output.pb.h>
 
 #include <algorithm>
 #include <cstring>
+#include <google/protobuf/unknown_field_set.h>
+#include <google/protobuf/wire_format_lite.h>
 #include <t4_scene/protobuf/arrays.hpp>
 #include <t4_scene/protobuf/model_data.hpp>
 #include <t4_scene/protobuf/t4_scene.pb.h>
@@ -176,26 +181,33 @@ inline void write(const ::t4scene::SceneMetadata &in,
                   wire::SceneMetadata &out) {
   out.Clear();
   out.set_scene_id(in.scene_id);
+  out.set_object_annotation_source(
+      static_cast<wire::SceneMetadata::ObjectAnnotationSource>(
+          in.object_annotation_source));
   if (in.recording_id) {
     out.set_recording_id(*in.recording_id);
   }
   if (in.vehicle_id) {
     out.set_vehicle_id(*in.vehicle_id);
   }
-  for (const auto &item : scene_detail::normalized_tags(in.tags))
-    out.add_tags(item);
+  for (const auto &tag : scene_detail::normalized_tags(in.tags))
+    out.add_tags(tag);
 }
 inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   ::t4scene::SceneMetadata out;
   out.scene_id = in.scene_id();
+  require(wire::SceneMetadata::ObjectAnnotationSource_IsValid(
+              in.object_annotation_source()),
+          "unknown object annotation source");
+  out.object_annotation_source = static_cast<::t4scene::ObjectAnnotationSource>(
+      in.object_annotation_source());
   if (in.has_recording_id()) {
     out.recording_id = in.recording_id();
   }
   if (in.has_vehicle_id()) {
     out.vehicle_id = in.vehicle_id();
   }
-  for (const auto &item : in.tags())
-    out.tags.push_back(item);
+  out.tags.assign(in.tags().begin(), in.tags().end());
   out.tags = scene_detail::normalized_tags(out.tags);
   return out;
 }
@@ -343,8 +355,7 @@ inline ::t4scene::EgoSequence read(const wire::EgoSequence &in) {
   }
   return out;
 }
-inline void write(const ::t4scene::BoxAnnotations &in,
-                  wire::BoxAnnotations &out) {
+inline void write(const ::t4scene::BoxObjects &in, wire::BoxObjects &out) {
   out.Clear();
   if (in.positions) {
     write(*in.positions, *out.mutable_positions());
@@ -361,6 +372,8 @@ inline void write(const ::t4scene::BoxAnnotations &in,
   if (in.labels) {
     write(*in.labels, *out.mutable_labels());
   }
+  if (in.source_label)
+    write(*in.source_label, *out.mutable_source_label());
   if (in.track_ids) {
     write(*in.track_ids, *out.mutable_track_ids());
   }
@@ -370,18 +383,9 @@ inline void write(const ::t4scene::BoxAnnotations &in,
   if (in.dimensions) {
     write(*in.dimensions, *out.mutable_dimensions());
   }
-  if (in.label_probabilities) {
-    write(*in.label_probabilities, *out.mutable_label_probabilities());
-  }
-  if (in.existence_probabilities) {
-    write(*in.existence_probabilities, *out.mutable_existence_probabilities());
-  }
-  if (in.class_names) {
-    write(*in.class_names, *out.mutable_class_names());
-  }
 }
-inline ::t4scene::BoxAnnotations read(const wire::BoxAnnotations &in) {
-  ::t4scene::BoxAnnotations out;
+inline ::t4scene::BoxObjects read(const wire::BoxObjects &in) {
+  ::t4scene::BoxObjects out;
   if (in.has_positions()) {
     out.positions = read_array<double>(in.positions());
   }
@@ -397,6 +401,8 @@ inline ::t4scene::BoxAnnotations read(const wire::BoxAnnotations &in) {
   if (in.has_labels()) {
     out.labels = read_array<int64_t>(in.labels());
   }
+  if (in.has_source_label())
+    out.source_label = read_array<uint32_t>(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -406,20 +412,10 @@ inline ::t4scene::BoxAnnotations read(const wire::BoxAnnotations &in) {
   if (in.has_dimensions()) {
     out.dimensions = read_array<double>(in.dimensions());
   }
-  if (in.has_label_probabilities()) {
-    out.label_probabilities = read_array<double>(in.label_probabilities());
-  }
-  if (in.has_existence_probabilities()) {
-    out.existence_probabilities =
-        read_array<double>(in.existence_probabilities());
-  }
-  if (in.has_class_names()) {
-    out.class_names = read(in.class_names());
-  }
   return out;
 }
-inline void write(const ::t4scene::CylinderAnnotations &in,
-                  wire::CylinderAnnotations &out) {
+inline void write(const ::t4scene::CylinderObjects &in,
+                  wire::CylinderObjects &out) {
   out.Clear();
   if (in.positions) {
     write(*in.positions, *out.mutable_positions());
@@ -436,6 +432,8 @@ inline void write(const ::t4scene::CylinderAnnotations &in,
   if (in.labels) {
     write(*in.labels, *out.mutable_labels());
   }
+  if (in.source_label)
+    write(*in.source_label, *out.mutable_source_label());
   if (in.track_ids) {
     write(*in.track_ids, *out.mutable_track_ids());
   }
@@ -445,19 +443,9 @@ inline void write(const ::t4scene::CylinderAnnotations &in,
   if (in.dimensions) {
     write(*in.dimensions, *out.mutable_dimensions());
   }
-  if (in.label_probabilities) {
-    write(*in.label_probabilities, *out.mutable_label_probabilities());
-  }
-  if (in.existence_probabilities) {
-    write(*in.existence_probabilities, *out.mutable_existence_probabilities());
-  }
-  if (in.class_names) {
-    write(*in.class_names, *out.mutable_class_names());
-  }
 }
-inline ::t4scene::CylinderAnnotations
-read(const wire::CylinderAnnotations &in) {
-  ::t4scene::CylinderAnnotations out;
+inline ::t4scene::CylinderObjects read(const wire::CylinderObjects &in) {
+  ::t4scene::CylinderObjects out;
   if (in.has_positions()) {
     out.positions = read_array<double>(in.positions());
   }
@@ -473,6 +461,8 @@ read(const wire::CylinderAnnotations &in) {
   if (in.has_labels()) {
     out.labels = read_array<int64_t>(in.labels());
   }
+  if (in.has_source_label())
+    out.source_label = read_array<uint32_t>(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -482,20 +472,10 @@ read(const wire::CylinderAnnotations &in) {
   if (in.has_dimensions()) {
     out.dimensions = read_array<double>(in.dimensions());
   }
-  if (in.has_label_probabilities()) {
-    out.label_probabilities = read_array<double>(in.label_probabilities());
-  }
-  if (in.has_existence_probabilities()) {
-    out.existence_probabilities =
-        read_array<double>(in.existence_probabilities());
-  }
-  if (in.has_class_names()) {
-    out.class_names = read(in.class_names());
-  }
   return out;
 }
-inline void write(const ::t4scene::PolygonAnnotations &in,
-                  wire::PolygonAnnotations &out) {
+inline void write(const ::t4scene::PolygonObjects &in,
+                  wire::PolygonObjects &out) {
   out.Clear();
   if (in.positions) {
     write(*in.positions, *out.mutable_positions());
@@ -512,6 +492,8 @@ inline void write(const ::t4scene::PolygonAnnotations &in,
   if (in.labels) {
     write(*in.labels, *out.mutable_labels());
   }
+  if (in.source_label)
+    write(*in.source_label, *out.mutable_source_label());
   if (in.track_ids) {
     write(*in.track_ids, *out.mutable_track_ids());
   }
@@ -530,18 +512,9 @@ inline void write(const ::t4scene::PolygonAnnotations &in,
   if (in.heights) {
     write(*in.heights, *out.mutable_heights());
   }
-  if (in.label_probabilities) {
-    write(*in.label_probabilities, *out.mutable_label_probabilities());
-  }
-  if (in.existence_probabilities) {
-    write(*in.existence_probabilities, *out.mutable_existence_probabilities());
-  }
-  if (in.class_names) {
-    write(*in.class_names, *out.mutable_class_names());
-  }
 }
-inline ::t4scene::PolygonAnnotations read(const wire::PolygonAnnotations &in) {
-  ::t4scene::PolygonAnnotations out;
+inline ::t4scene::PolygonObjects read(const wire::PolygonObjects &in) {
+  ::t4scene::PolygonObjects out;
   if (in.has_positions()) {
     out.positions = read_array<double>(in.positions());
   }
@@ -557,6 +530,8 @@ inline ::t4scene::PolygonAnnotations read(const wire::PolygonAnnotations &in) {
   if (in.has_labels()) {
     out.labels = read_array<int64_t>(in.labels());
   }
+  if (in.has_source_label())
+    out.source_label = read_array<uint32_t>(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -575,20 +550,22 @@ inline ::t4scene::PolygonAnnotations read(const wire::PolygonAnnotations &in) {
   if (in.has_heights()) {
     out.heights = read_array<double>(in.heights());
   }
-  if (in.has_label_probabilities()) {
-    out.label_probabilities = read_array<double>(in.label_probabilities());
-  }
-  if (in.has_existence_probabilities()) {
-    out.existence_probabilities =
-        read_array<double>(in.existence_probabilities());
-  }
-  if (in.has_class_names()) {
-    out.class_names = read(in.class_names());
-  }
   return out;
 }
-inline void write(const ::t4scene::Annotations &in, wire::Annotations &out) {
+template <class Record, class Wire>
+inline void write_source_vocabulary(const Record &in, Wire &out) {
+  auto &names = *out.mutable_source_label_names();
+  for (const auto &[id, name] : in.source_label_names)
+    names[id] = name;
+}
+template <class Wire, class Record>
+inline void read_source_vocabulary(const Wire &in, Record &out) {
+  for (const auto &[id, name] : in.source_label_names())
+    out.source_label_names.emplace(id, name);
+}
+inline void write(const ::t4scene::Objects &in, wire::Objects &out) {
   out.Clear();
+  write_source_vocabulary(in, out);
   if (in.boxes) {
     write(*in.boxes, *out.mutable_boxes());
   }
@@ -602,8 +579,9 @@ inline void write(const ::t4scene::Annotations &in, wire::Annotations &out) {
     out.set_timestamp_ns(*in.timestamp_ns);
   }
 }
-inline ::t4scene::Annotations read(const wire::Annotations &in) {
-  ::t4scene::Annotations out;
+inline ::t4scene::Objects read(const wire::Objects &in) {
+  ::t4scene::Objects out;
+  read_source_vocabulary(in, out);
   if (in.has_boxes()) {
     out.boxes = read(in.boxes());
   }
@@ -618,9 +596,50 @@ inline ::t4scene::Annotations read(const wire::Annotations &in) {
   }
   return out;
 }
-inline void write(const ::t4scene::AnnotationSequence &in,
-                  wire::AnnotationSequence &out) {
+template <class G, class W>
+inline void write_detections(const ::t4scene::Detections<G> &in, W &out) {
+  write(in.objects, *out.mutable_objects());
+  if (in.label_probabilities)
+    write(*in.label_probabilities, *out.mutable_label_probabilities());
+  if (in.existence_probabilities)
+    write(*in.existence_probabilities, *out.mutable_existence_probabilities());
+}
+template <class W> inline auto read_detections(const W &in) {
+  require(in.has_objects(), "detection group requires objects");
+  ::t4scene::Detections<decltype(read(in.objects()))> out{read(in.objects())};
+  if (in.has_label_probabilities())
+    out.label_probabilities = read_array<double>(in.label_probabilities());
+  if (in.has_existence_probabilities())
+    out.existence_probabilities =
+        read_array<double>(in.existence_probabilities());
+  return out;
+}
+inline void write(const ::t4scene::PerceptionOutput &in,
+                  wire::PerceptionOutput &out) {
+  out.set_timestamp_ns(in.timestamp_ns);
+  if (in.boxes)
+    write_detections(*in.boxes, *out.mutable_boxes());
+  if (in.cylinders)
+    write_detections(*in.cylinders, *out.mutable_cylinders());
+  if (in.polygons)
+    write_detections(*in.polygons, *out.mutable_polygons());
+}
+inline ::t4scene::PerceptionOutput read(const wire::PerceptionOutput &in) {
+  ::t4scene::PerceptionOutput out;
+  require(in.has_timestamp_ns(), "output timestamp_ns must be present");
+  out.timestamp_ns = in.timestamp_ns();
+  if (in.has_boxes())
+    out.boxes = read_detections(in.boxes());
+  if (in.has_cylinders())
+    out.cylinders = read_detections(in.cylinders());
+  if (in.has_polygons())
+    out.polygons = read_detections(in.polygons());
+  return out;
+}
+inline void write(const ::t4scene::ObjectSequence &in,
+                  wire::ObjectSequence &out) {
   out.Clear();
+  write_source_vocabulary(in, out);
   write(in.values, *out.mutable_values());
   write(in.available, *out.mutable_available());
   if (in.box_offsets) {
@@ -635,13 +654,13 @@ inline void write(const ::t4scene::AnnotationSequence &in,
   if (in.timestamps_ns) {
     write(*in.timestamps_ns, *out.mutable_timestamps_ns());
   }
-  out.set_source(static_cast<wire::AnnotationSequence::Source>(in.source));
 }
-inline ::t4scene::AnnotationSequence read(const wire::AnnotationSequence &in) {
-  ::t4scene::AnnotationSequence out;
-  require(in.has_values(), "AnnotationSequence.values is required");
+inline ::t4scene::ObjectSequence read(const wire::ObjectSequence &in) {
+  ::t4scene::ObjectSequence out;
+  read_source_vocabulary(in, out);
+  require(in.has_values(), "ObjectSequence.values is required");
   out.values = read(in.values());
-  require(in.has_available(), "AnnotationSequence.available is required");
+  require(in.has_available(), "ObjectSequence.available is required");
   out.available = read_array<bool>(in.available());
   if (in.has_box_offsets()) {
     out.box_offsets = read_array<int64_t>(in.box_offsets());
@@ -655,9 +674,6 @@ inline ::t4scene::AnnotationSequence read(const wire::AnnotationSequence &in) {
   if (in.has_timestamps_ns()) {
     out.timestamps_ns = read_array<int64_t>(in.timestamps_ns());
   }
-  require(wire::AnnotationSequence::Source_IsValid(in.source()),
-          "unknown annotation source");
-  out.source = static_cast<::t4scene::AnnotationSource>(in.source());
   return out;
 }
 inline void write(const ::t4scene::MapData &in, wire::MapReference &out,
@@ -909,6 +925,79 @@ inline ::t4scene::Lidar read(const wire::Lidar &in) {
   }
   return out;
 }
+inline void write(const ::t4scene::PlanningOutput &in,
+                  wire::PlanningOutput &out) {
+  out.set_interval_ns(in.interval_ns);
+  out.set_timestamp_ns(in.timestamp_ns);
+  write(in.poses, *out.mutable_poses());
+  if (in.scores)
+    write(*in.scores, *out.mutable_scores());
+  if (in.turn_indicator)
+    out.set_turn_indicator(*in.turn_indicator);
+}
+inline ::t4scene::PlanningOutput read(const wire::PlanningOutput &in) {
+  require(in.has_poses(), "plan poses must be present");
+  ::t4scene::PlanningOutput out;
+  out.interval_ns = in.interval_ns();
+  require(in.has_timestamp_ns(), "output timestamp_ns must be present");
+  out.timestamp_ns = in.timestamp_ns();
+  out.poses = read_array<double>(in.poses());
+  if (in.has_scores())
+    out.scores = read_array<double>(in.scores());
+  if (in.has_turn_indicator())
+    out.turn_indicator = in.turn_indicator();
+  return out;
+}
+template <class Record, class Wire>
+inline void write_output_identity(const Record &in, Wire &out) {
+  out.set_scene_id(in.scene_id);
+  if (in.producer) {
+    auto *producer = out.mutable_producer();
+    producer->set_name(in.producer->name);
+    if (in.producer->revision)
+      producer->set_revision(*in.producer->revision);
+  }
+}
+template <class Wire, class Record>
+inline void read_output_identity(const Wire &in, Record &result) {
+  result.scene_id = in.scene_id();
+  if (in.has_producer()) {
+    auto &producer = result.producer.emplace();
+    producer.name = in.producer().name();
+    if (in.producer().has_revision())
+      producer.revision = in.producer().revision();
+  }
+}
+inline void write(const ::t4scene::PerceptionOutputs &in,
+                  wire::PerceptionOutputs &out) {
+  write_output_identity(in.meta, *out.mutable_meta());
+  write_source_vocabulary(in.meta, *out.mutable_meta());
+  for (const auto &row : in.outputs)
+    write(row, *out.add_outputs());
+}
+inline ::t4scene::PerceptionOutputs read(const wire::PerceptionOutputs &in) {
+  require(in.has_meta(), "output meta is required");
+  ::t4scene::PerceptionOutputs out;
+  read_output_identity(in.meta(), out.meta);
+  read_source_vocabulary(in.meta(), out.meta);
+  for (const auto &row : in.outputs())
+    out.outputs.push_back(read(row));
+  return out;
+}
+inline void write(const ::t4scene::PlanningOutputs &in,
+                  wire::PlanningOutputs &out) {
+  write_output_identity(in.meta, *out.mutable_meta());
+  for (const auto &row : in.outputs)
+    write(row, *out.add_outputs());
+}
+inline ::t4scene::PlanningOutputs read(const wire::PlanningOutputs &in) {
+  require(in.has_meta(), "output meta is required");
+  ::t4scene::PlanningOutputs out;
+  read_output_identity(in.meta(), out.meta);
+  for (const auto &row : in.outputs())
+    out.outputs.push_back(read(row));
+  return out;
+}
 inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
                   const std::string *resource_key = nullptr) {
   out.Clear();
@@ -924,6 +1013,7 @@ inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
   if (in.annotations) {
     write(*in.annotations, *out.mutable_annotations());
   }
+
   if (in.global_origin_3d) {
     write(*in.global_origin_3d, *out.mutable_global_origin_3d());
   }
@@ -978,6 +1068,7 @@ inline ::t4scene::T4Scene read(const wire::T4Scene &in) {
   if (in.has_annotations()) {
     out.annotations = read(in.annotations());
   }
+
   if (in.has_global_origin_3d()) {
     out.global_origin_3d = read(in.global_origin_3d());
   }
@@ -1023,6 +1114,56 @@ inline ::t4scene::T4Scene read(const wire::T4Scene &in) {
 
 // Explicit snapshots. Every array is encoded/decoded once; decoded arrays own
 // aligned, writable native storage independent of the Protobuf lifetime.
+inline wire::PerceptionOutput
+to_proto(const ::t4scene::PerceptionOutput &value) {
+  value.validate();
+  wire::PerceptionOutput out;
+  record_io::write(value, out);
+  return out;
+}
+inline ::t4scene::PerceptionOutput
+from_proto(const wire::PerceptionOutput &message) {
+  auto value = record_io::read(message);
+  value.validate();
+  return value;
+}
+inline wire::PlanningOutput to_proto(const ::t4scene::PlanningOutput &output) {
+  output.validate();
+  wire::PlanningOutput message;
+  record_io::write(output, message);
+  return message;
+}
+inline ::t4scene::PlanningOutput
+from_proto(const wire::PlanningOutput &message) {
+  auto output = record_io::read(message);
+  output.validate();
+  return output;
+}
+inline wire::PerceptionOutputs
+to_proto(const ::t4scene::PerceptionOutputs &batch) {
+  batch.validate();
+  wire::PerceptionOutputs message;
+  record_io::write(batch, message);
+  return message;
+}
+inline ::t4scene::PerceptionOutputs
+from_proto(const wire::PerceptionOutputs &message) {
+  auto batch = record_io::read(message);
+  batch.validate();
+  return batch;
+}
+inline wire::PlanningOutputs to_proto(const ::t4scene::PlanningOutputs &batch) {
+  batch.validate();
+  wire::PlanningOutputs message;
+  record_io::write(batch, message);
+  return message;
+}
+inline ::t4scene::PlanningOutputs
+from_proto(const wire::PlanningOutputs &message) {
+  auto batch = record_io::read(message);
+  batch.validate();
+  return batch;
+}
 inline wire::T4Scene to_proto(const ::t4scene::T4Scene &scene) {
   scene.validate();
   wire::T4Scene message;
