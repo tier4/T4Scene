@@ -457,7 +457,7 @@ struct SceneBuilder::Impl {
   Samples<
       std::shared_ptr<const autoware_vehicle_msgs::msg::TurnIndicatorsReport>>
       indicator;
-  Samples<std::shared_ptr<const PerceptionOutput>> annotations;
+  Samples<std::shared_ptr<const BufferedAnnotations>> annotations;
   Samples<std::shared_ptr<
       const autoware_perception_msgs::msg::TrafficLightGroupArray>>
       traffic_lights;
@@ -481,24 +481,31 @@ struct SceneBuilder::Impl {
   }
 
   // The caller holds mutex. A late arrival can be out of measurement order.
-  std::optional<TrackPosition> previous_track_position(std::string_view id,
+  std::optional<TrackPosition> previous_track_position(const TrackId &id,
                                                        int64_t measured,
                                                        int64_t received) const {
-    const Sample<std::shared_ptr<const Annotations>> *latest = nullptr;
-    std::optional<TrackPosition> position;
-    for (auto it = annotations.rbegin(); it != annotations.rend(); ++it) {
-      if (it->measured >= measured || it->received > received ||
-          (latest && std::tie(it->measured, it->received) <=
-                         std::tie(latest->measured, latest->received)))
+    const auto limit = config.additional.at("annotations").rule.limit_ns;
+    auto it = std::lower_bound(
+        annotations.begin(), annotations.end(), measured,
+        [](const auto &row, int64_t time) { return row.measured < time; });
+    std::optional<int64_t> selected_stamp;
+    while (it != annotations.begin()) {
+      --it;
+      if (limit && distance(it->measured, measured) > uint64_t(*limit))
+        break;
+      if (it->received > received || selected_stamp == it->measured)
         continue;
-      if (auto found = track_position(*it->value, id)) {
-        if (config.monotonic)
-          return found;
-        latest = &*it;
-        position = found;
-      }
+      selected_stamp = it->measured;
+      // The first visible receipt at a stamp is the winning snapshot. An ID
+      // removed by that snapshot cannot come from a superseded version.
+      const auto &positions = it->value->source_positions;
+      const auto position = std::lower_bound(
+          positions.begin(), positions.end(), id,
+          [](const auto &entry, const auto &key) { return entry.first < key; });
+      if (position != positions.end() && position->first == id)
+        return position->second;
     }
-    return position;
+    return std::nullopt;
   }
 
   template <class T, class Read>
@@ -523,7 +530,21 @@ struct SceneBuilder::Impl {
                                   !rows.empty() &&
                                   measured <= rows.back().measured;
       if (!before_cutoff && !non_increasing) {
-        rows.push_back({measured, received, std::move(value)});
+        Sample<T> sample{measured, received, std::move(value)};
+        if constexpr (std::is_same_v<
+                          T, std::shared_ptr<const BufferedAnnotations>>) {
+          // Duplicate IDs can need a predecessor even while loading a bag.
+          // Keep annotations sorted before the recording-wide preparation pass.
+          auto position =
+              std::upper_bound(rows.begin(), rows.end(), sample,
+                               [](const auto &a, const auto &b) {
+                                 return std::tie(a.measured, a.received) <
+                                        std::tie(b.measured, b.received);
+                               });
+          rows.insert(position, std::move(sample));
+        } else {
+          rows.push_back(std::move(sample));
+        }
         recording_sorted = false;
         return true;
       }
@@ -684,7 +705,11 @@ struct SceneBuilder::Impl {
         (include_annotations || outputs)) {
       const auto tracks =
           select_rows(scene, annotations, it->second, config, anchor, cutoffs, true, recording_sorted);
-      pack_tracks(scene, tracks, include_annotations, config.window,
+      std::vector<const PerceptionOutput *> selected;
+      selected.reserve(tracks.size());
+      for (const auto *track : tracks)
+        selected.push_back(track ? &track->output : nullptr);
+      pack_tracks(scene, selected, include_annotations, config.window,
                   outputs ? &batch : nullptr);
     }
     if (auto it = config.additional.find("traffic_lights");
@@ -837,14 +862,17 @@ bool SceneBuilder::ingest(
         if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
           throw std::invalid_argument("unexpected annotations frame");
         const auto stamp = measurement_time(msg.header.stamp);
-        auto objects = read_perception(
-            msg, impl_->box_expansion, [&](std::string_view id) {
+        BufferedAnnotations objects;
+        objects.output = read_perception(
+            msg, impl_->box_expansion,
+            [&](const TrackId &id) {
               if (!lock.owns_lock())
                 lock.lock();
               return impl_->previous_track_position(id, stamp, received);
-            });
-        return std::pair{
-            stamp, std::make_shared<const PerceptionOutput>(std::move(objects))};
+            },
+            &objects.source_positions);
+        return std::pair{stamp, std::make_shared<const BufferedAnnotations>(
+                                    std::move(objects))};
       });
 }
 T4Scene SceneBuilder::convert_impl(

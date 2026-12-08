@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <rclcpp/time.hpp>
 #include <rosbag2_cpp/writer.hpp>
 #include <string_view>
@@ -398,6 +399,69 @@ void check_duplicate_track_ids(const fs::path &configs) {
   }
 }
 
+void check_duplicate_track_references(const fs::path &configs) {
+  using autoware_perception_msgs::msg::ObjectClassification;
+  using autoware_perception_msgs::msg::TrackedObject;
+  using autoware_perception_msgs::msg::TrackedObjects;
+  SceneBuilder builder(configs / "window.yaml",
+                       {{ObjectClassification::TRUCK, {0.4, 0.38}}});
+  const auto object = [](uint8_t id, double x) {
+    TrackedObject result;
+    result.object_id.uuid[0] = id;
+    result.kinematics.pose_with_covariance.pose.position.x = x;
+    result.kinematics.pose_with_covariance.pose.orientation.w = 1;
+    result.kinematics.orientation_availability = result.kinematics.AVAILABLE;
+    return result;
+  };
+  const auto ingest_at = [&](int64_t stamp, int64_t receipt,
+                             std::initializer_list<TrackedObject> tracks) {
+    TrackedObjects msg;
+    msg.header.frame_id = "map";
+    msg.header.stamp = rclcpp::Time(stamp);
+    msg.objects = tracks;
+    check(builder.ingest(msg, receipt), "tracked snapshot rejected");
+  };
+  const auto current_positions = [&](int64_t stamp) {
+    check(builder.ingest(odom(stamp, 0), stamp), "odometry rejected");
+    const auto scene = builder.build_recorded_window(stamp, {"references"});
+    const auto &batch = scene.annotations.value();
+    const auto row = scene.current_index;
+    std::vector<double> x;
+    for (auto i = batch.box_offsets->at(row);
+         i < batch.box_offsets->at(row + 1); ++i)
+      x.push_back(batch.values.boxes->positions->at(3 * i));
+    return x;
+  };
+  const int64_t time = 36 * step;
+  auto nan_copy = object(1, 12);
+  nan_copy.kinematics.twist_with_covariance.twist.linear.x =
+      std::numeric_limits<double>::quiet_NaN();
+  auto previous = object(2, 0);
+  previous.classification.emplace_back().label = ObjectClassification::TRUCK;
+  previous.classification.front().probability = 1;
+  ingest_at(time, time, {nan_copy, nan_copy, previous, object(3, 20)});
+  const auto initial = current_positions(time);
+  check(initial.size() == 3 && initial[0] == 12,
+        "identical masked entries should collapse to one");
+  // The same-stamp correction removes ID 3 and keeps ID 2.
+  ingest_at(time, time + 1, {previous});
+
+  auto near = previous;
+  auto far = previous;
+  near.kinematics.pose_with_covariance.pose.position.x = 0.05;
+  far.kinematics.pose_with_covariance.pose.position.x = 0.18;
+  const auto next = time + step;
+  ingest_at(next, next, {far, near, object(3, 20.1), object(3, 23)});
+  const auto resolved = current_positions(next);
+  check(resolved.size() == 1 && std::abs(resolved[0] - 0.24) < 1e-12,
+        "link by raw XY and ignore superseded snapshots");
+
+  const auto stale = next + 11 * step;
+  ingest_at(stale, stale, {far, near, object(4, 30)});
+  check(current_positions(stale) == std::vector<double>{30},
+        "a stale observation must not resolve a conflicting ID");
+}
+
 void check_window_retention(const fs::path &configs, const fs::path &work) {
   check(SceneBuilder(configs / "online.yaml").window_retention_ns() == 46 * step,
         "online retention must include the 1 s tracked-object lookback");
@@ -492,6 +556,7 @@ int main(int argc, char **argv) {
     check_position_covariance_and_start_pose(configs);
     check_annotation_reuse(configs);
     check_duplicate_track_ids(configs);
+    check_duplicate_track_references(configs);
     check_window_retention(configs, work);
     SceneBuilder live(configs / "online.yaml");
     {

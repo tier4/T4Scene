@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <rclcpp/serialization.hpp>
 #include <t4_scene/scene_ops.hpp>
 namespace t4scene::ros2::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &t) {
@@ -330,6 +331,30 @@ void group(
 
 using TrackedObject = autoware_perception_msgs::msg::TrackedObject;
 
+bool same_track_entry(const TrackedObject &a, const TrackedObject &b) {
+  if (a == b)
+    return true;
+  if (a.kinematics.pose_with_covariance.pose.position !=
+      b.kinematics.pose_with_covariance.pose.position)
+    return false;
+  // ROS field equality considers even identical NaN payloads unequal. Compare
+  // the serialized fields with zero-initialized CDR padding for exact copies.
+  const rclcpp::Serialization<TrackedObject> serializer;
+  const auto encode = [&](const TrackedObject &object) {
+    rclcpp::SerializedMessage bytes;
+    serializer.serialize_message(&object, &bytes);
+    std::fill_n(bytes.get_rcl_serialized_message().buffer, bytes.capacity(), 0);
+    serializer.serialize_message(&object, &bytes);
+    return bytes;
+  };
+  const auto left = encode(a);
+  const auto right = encode(b);
+  const auto *data = left.get_rcl_serialized_message().buffer;
+  return left.size() == right.size() &&
+         std::equal(data, data + left.size(),
+                    right.get_rcl_serialized_message().buffer);
+}
+
 void check_tracked_object(const TrackedObject &object) {
   const auto &shape = object.shape;
   const auto &position = object.kinematics.pose_with_covariance.pose.position;
@@ -363,7 +388,7 @@ closest_track(const TrackedObject *first,
       best = other;
       best_distance = d;
       tied = false;
-    } else if (d == best_distance && *other != *best) {
+    } else if (d == best_distance && !same_track_entry(*other, *best)) {
       tied = true;
     }
   }
@@ -509,14 +534,15 @@ PerceptionOutput
 perception_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
                      const BoxExpansion &expansion,
                      const Eigen::Isometry3d *frame,
-                     const PreviousTrackPosition &previous_position = {}) {
+                     const PreviousTrackPosition &previous_position = {},
+                     TrackPositions *source_positions = nullptr) {
   PerceptionOutput output;
   output.timestamp_ns = measurement_time(msg.header.stamp);
   struct Track {
     size_t index;
     std::vector<const TrackedObject *> conflicts{};
   };
-  std::map<std::array<uint8_t, 16>, Track> tracks;
+  std::map<TrackId, Track> tracks;
   std::vector<const TrackedObject *> selected;
   selected.reserve(msg.objects.size());
   for (const auto &object : msg.objects) {
@@ -528,17 +554,23 @@ perception_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
     } else {
       if (!previous_position)
         throw std::invalid_argument("duplicate tracked object ID");
-      if (object != *selected[it->second.index])
+      if (!same_track_entry(object, *selected[it->second.index]))
         it->second.conflicts.push_back(&object);
     }
   }
+  if (source_positions)
+    source_positions->reserve(tracks.size());
   for (const auto &[id, track] : tracks) {
-    if (track.conflicts.empty())
-      continue;
     auto &object = selected[track.index];
-    const auto previous = previous_position(uuid(id));
-    object =
-        previous ? closest_track(object, track.conflicts, *previous) : nullptr;
+    if (!track.conflicts.empty()) {
+      const auto previous = previous_position(id);
+      object = previous ? closest_track(object, track.conflicts, *previous)
+                        : nullptr;
+    }
+    if (source_positions && object) {
+      const auto &p = object->kinematics.pose_with_covariance.pose.position;
+      source_positions->emplace_back(id, TrackPosition{p.x, p.y});
+    }
   }
 
   std::array<std::vector<const TrackedObject *>, 3> groups;
@@ -574,30 +606,10 @@ void validate_box_expansion(const BoxExpansion &expansion) {
 PerceptionOutput
 read_perception(const autoware_perception_msgs::msg::TrackedObjects &msg,
                  const BoxExpansion &expansion,
-                 const PreviousTrackPosition &previous_position) {
-  return perception_in_frame(msg, expansion, nullptr, previous_position);
-}
-
-std::optional<TrackPosition> track_position(const PerceptionOutput &annotations,
-                                            std::string_view track_id) {
-  const auto find = [&](const auto &group) -> std::optional<TrackPosition> {
-    if (!group)
-      return std::nullopt;
-    const auto &ids = *group->objects.track_ids;
-    const auto it = std::find_if(ids.begin(), ids.end(), [&](const auto &id) {
-      return id && *id == track_id;
-    });
-    if (it == ids.end())
-      return std::nullopt;
-    const auto index = 3 * (it - ids.begin());
-    return TrackPosition{group->objects.positions->at(index),
-                         group->objects.positions->at(index + 1)};
-  };
-  if (auto position = find(annotations.boxes))
-    return position;
-  if (auto position = find(annotations.cylinders))
-    return position;
-  return find(annotations.polygons);
+                 const PreviousTrackPosition &previous_position,
+                 TrackPositions *source_positions) {
+  return perception_in_frame(msg, expansion, nullptr, previous_position,
+                              source_positions);
 }
 
 PerceptionOutput convert_perception_output(
