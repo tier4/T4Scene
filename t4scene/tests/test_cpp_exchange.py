@@ -71,10 +71,10 @@ def rich_scene(packed_scene):
     )
     scene.ego.position_covariances_3d.mask[2] = True
     scene.scene_metadata.object_annotation_source = "simulator"
-    scene.object_annotations.source_label_names = {-42: "pedestrian.child"}
+    scene.object_annotations.source_label_names = {42: "pedestrian.child"}
     boxes = scene.object_annotations.values.boxes
     boxes.source_label = np.ma.array(
-        np.full(len(boxes), -42, dtype=np.int16), mask=np.arange(len(boxes)) != 0
+        np.full(len(boxes), 42, dtype=np.int16), mask=np.arange(len(boxes)) != 0
     )
     scene.scene_metadata.vehicle_id = "vehicle-7"
     scene.map = MapReference(
@@ -360,9 +360,9 @@ def test_both_decoders_reject_invalid_values(cpp_exchange, rich_scene, tmp_path,
     elif case == "source-label-index":
         boxes.source_label[0] = 7
     elif case == "source-label-names":
-        scene.object_annotations.source_label_names = {-42: ""}
+        scene.object_annotations.source_label_names = {42: ""}
     elif case == "source-label-ownership":
-        scene.object_annotations.values.source_label_names = {-42: "ambiguous"}
+        scene.object_annotations.values.source_label_names = {42: "ambiguous"}
     elif case == "label":
         boxes.labels[0] = 99
     elif case == "quaternion":
@@ -641,12 +641,12 @@ def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
         n = len(geometry)
         return Detections(geometry, np.ma.array(np.full(n, 0.75), mask=np.arange(n) == 1))
 
-    source_id = -(2**40)
-    names = {source_id: "pedestrian.child", 13: "barrel", -7: "cone"}
+    source_id = 2**32 - 1
+    names = {source_id: "pedestrian.child", 13: "barrel", 0: "cone"}
     objects.boxes.source_label = np.ma.array(
         np.full(len(objects.boxes), source_id, dtype=">i8"), mask=np.arange(len(objects.boxes)) == 1
     )
-    objects.polygons.source_label = np.full(len(objects.polygons), -7)
+    objects.polygons.source_label = np.full(len(objects.polygons), 0)
     cylinders = CylinderObjects(np.zeros((1, 3)), source_label=np.array([13]))
     objects.boxes.labels = np.ma.array(
         np.zeros(len(objects.boxes), dtype=np.int64), mask=np.arange(len(objects.boxes)) == 0
@@ -673,17 +673,21 @@ def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
     )
     assert decoded.to_proto() == batch.to_proto()
     assert decoded.meta.source_label_names == names
+    key = perception_output_pb2.PerceptionOutputMetadata.DESCRIPTOR.fields_by_name[
+        "source_label_names"
+    ].message_type.fields_by_name["key"]
+    assert key.type == key.TYPE_UINT32
     for row in decoded.outputs:
         assert row.boxes.objects.labels.tolist()[:2] == [None, 0]
         assert row.boxes.objects.source_label.tolist()[:2] == [source_id, None]
         assert row.cylinders.objects.source_label.tolist() == [13]
-        assert row.polygons.objects.source_label.tolist() == [-7] * len(objects.polygons)
+        assert row.polygons.objects.source_label.tolist() == [0] * len(objects.polygons)
     assert "outputs" not in rich_scene.to_proto().DESCRIPTOR.fields_by_name
 
 
 @pytest.mark.parametrize(
     "names,ids",
-    [({5: ""}, []), ({}, [0]), ({0: "a"}, []), ({1: "car"}, [0]), ({7: "car"}, [8])],
+    [({5: ""}, []), ({}, [0]), ({1: "car"}, [0]), ({7: "car"}, [8])],
 )
 def test_invalid_perception_vocabulary(cpp_exchange, tmp_path, names, ids):
     rows = [

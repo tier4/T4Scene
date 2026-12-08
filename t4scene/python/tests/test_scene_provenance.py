@@ -19,11 +19,11 @@ def _scene():
             np.zeros((2, 3)),
             dimensions=np.ones((2, 3)),
             labels=np.array([2, 3]),
-            source_label=np.ma.array([-7, 0], dtype=">i2", mask=[False, True]),
+            source_label=np.ma.array([0, -7], dtype=">i2", mask=[False, True]),
         ),
         cylinders=CylinderObjects(np.zeros((1, 3)), dimensions=np.ones((1, 3))),
         timestamp_ns=100,
-        source_label_names={-7: "vehicle.emergency"},
+        source_label_names={0: "vehicle.emergency"},
     )
     second = Objects(boxes=BoxObjects(np.zeros((1, 3))), timestamp_ns=200)
     scene = T4Scene.from_frames(
@@ -44,18 +44,18 @@ def test_source_label_names_and_vehicle_round_trip_and_follow_slices():
     restored = from_proto(message)
     restored.validate()
     seq = restored.object_annotations
-    assert dict(message.object_annotations.source_label_names) == {-7: "vehicle.emergency"}
+    assert dict(message.object_annotations.source_label_names) == {0: "vehicle.emergency"}
     assert not message.object_annotations.values.source_label_names
     column = message.object_annotations.values.boxes.source_label
-    assert column.dtype == column.INT64 and len(column.data) == 24
-    assert seq.values.boxes.source_label.tolist() == [-7, None, None]
-    assert seq.at(0).boxes.take([1, 0]).source_label.tolist() == [None, -7]
-    assert seq.at(0).source_label_names == {-7: "vehicle.emergency"}
+    assert column.dtype == column.UINT32 and len(column.data) == 12
+    assert seq.values.boxes.source_label.tolist() == [0, None, None]
+    assert seq.at(0).boxes.take([1, 0]).source_label.tolist() == [None, 0]
+    assert seq.at(0).source_label_names == {0: "vehicle.emergency"}
     assert restored.scene_metadata.object_annotation_source == "human"
     assert restored.scene_metadata.vehicle_id == "vehicle-7"
     sliced = restored.slice_time(1, 2)
     assert sliced.scene_metadata.object_annotation_source == "human"
-    assert sliced.object_annotations.source_label_names == {-7: "vehicle.emergency"}
+    assert sliced.object_annotations.source_label_names == {0: "vehicle.emergency"}
     window = from_proto(message, rows=(0, 1), current_index=0)
     assert window.object_annotations.at(0).source_label_names == seq.source_label_names
 
@@ -120,24 +120,25 @@ def test_packing_frames_preserves_source_ids_and_keeps_masked_rows():
             source_label_names=names,
         )
 
-    wide_id = 2**53 + 1  # A float64 column would round this source ID.
-    first = batch({7: "car", -32768: "adult"}, np.array([-32768], dtype=np.int16))
+    wide_id = 2**32 - 1
+    first = batch({7: "car", 27: "adult"}, np.array([27], dtype=np.int16))
     second = batch(
-        {wide_id: "child", -32768: "adult", 7: "car"},
+        {wide_id: "child", 27: "adult", 7: "car"},
         np.ma.array([7, wide_id, 0], dtype=np.uint64, mask=[False, False, True]),
     )
     packed = ObjectSequence.from_frames([first, second])
     packed.validate(2)
-    assert packed.source_label_names == {7: "car", -32768: "adult", wide_id: "child"}
-    assert packed.values.boxes.source_label.tolist() == [-32768, 7, wide_id, None]
-    second.source_label_names[-32768] = "car"
-    with pytest.raises(ValueError, match="conflicting source_label_names for ID -32768"):
+    assert packed.values.boxes.source_label.dtype == np.uint32
+    assert packed.source_label_names == {7: "car", 27: "adult", wide_id: "child"}
+    assert packed.values.boxes.source_label.tolist() == [27, 7, wide_id, None]
+    second.source_label_names[27] = "car"
+    with pytest.raises(ValueError, match="conflicting source_label_names for ID 27"):
         ObjectSequence.from_frames([first, second])
 
 
 @pytest.mark.parametrize(
-    "names", [{"car", "child"}, ["car"], {"car": 1}, {True: "car"}, {0: "car"}, {2**63: "car"}]
+    "names", [{"car", "child"}, ["car"], {"car": 1}, {True: "car"}, {-1: "car"}, {2**32: "car"}]
 )
-def test_source_vocabulary_requires_a_nonzero_integer_to_name_mapping(names):
+def test_source_vocabulary_requires_a_uint32_to_name_mapping(names):
     with pytest.raises(ValueError, match="source_label_names"):
         Objects(source_label_names=names).validate()

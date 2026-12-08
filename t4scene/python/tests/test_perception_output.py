@@ -112,24 +112,27 @@ def test_perception_accepts_representable_numpy_timestamp(dtype):
 
 
 @pytest.mark.parametrize(
-    "ids", [np.array([0]), np.array([2**63], dtype=np.uint64), np.array([1.5])]
+    "ids", [np.array([-1]), np.array([2**32], dtype=np.uint64), np.array([1.5])]
 )
 def test_perception_rejects_invalid_unmasked_source_ids(ids):
     row = PerceptionOutput(7, boxes=Detections(BoxObjects(np.zeros((1, 3)), source_label=ids)))
+    for validate in (True, False):
+        with pytest.raises(ValueError, match="source_label"):
+            row.to_proto(validate=validate)
     with pytest.raises(ValueError, match="source_label"):
-        row.to_proto()
+        BoxObjects.concatenate([row.boxes.objects])
 
 
 @pytest.mark.parametrize("names", [{}, {7: "car", 42: "pedestrian"}])
 def test_only_batch_validation_requires_source_ids_to_be_in_its_map(names):
     row = PerceptionOutput(
-        7, boxes=Detections(BoxObjects(np.zeros((1, 3)), source_label=np.array([-7])))
+        7, boxes=Detections(BoxObjects(np.zeros((1, 3)), source_label=np.array([0])))
     )
     row.validate()
     batch = PerceptionOutputs(PerceptionOutputMetadata("scene", source_label_names=names), [row])
     wire = batch.to_proto(validate=False)
     unchecked = PerceptionOutputs.from_proto(wire, validate=False)
-    assert unchecked.outputs[0].boxes.objects.source_label.tolist() == [-7]
+    assert unchecked.outputs[0].boxes.objects.source_label.tolist() == [0]
     assert unchecked.to_proto(validate=False) == wire
     for check in (batch.validate, batch.to_proto, lambda: PerceptionOutputs.from_proto(wire)):
         with pytest.raises(ValueError, match="source_label ID missing"):
@@ -138,10 +141,10 @@ def test_only_batch_validation_requires_source_ids_to_be_in_its_map(names):
 
 def test_extract_objects_with_batch_vocabulary():
     row = PerceptionOutput(
-        7, boxes=Detections(BoxObjects(np.zeros((1, 3)), source_label=np.array([-7])))
+        7, boxes=Detections(BoxObjects(np.zeros((1, 3)), source_label=np.array([0])))
     )
     batch = PerceptionOutputs(
-        PerceptionOutputMetadata("scene", source_label_names={-7: "car"}), [row]
+        PerceptionOutputMetadata("scene", source_label_names={0: "car"}), [row]
     )
     with pytest.raises(TypeError, match="source_label_names"):
         row.as_objects()

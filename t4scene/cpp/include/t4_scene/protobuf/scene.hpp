@@ -402,7 +402,7 @@ inline ::t4scene::BoxObjects read(const wire::BoxObjects &in) {
     out.labels = read_array<int64_t>(in.labels());
   }
   if (in.has_source_label())
-    out.source_label = read_array<int64_t>(in.source_label());
+    out.source_label = read_array<uint32_t>(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -462,7 +462,7 @@ inline ::t4scene::CylinderObjects read(const wire::CylinderObjects &in) {
     out.labels = read_array<int64_t>(in.labels());
   }
   if (in.has_source_label())
-    out.source_label = read_array<int64_t>(in.source_label());
+    out.source_label = read_array<uint32_t>(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }
@@ -531,7 +531,7 @@ inline ::t4scene::PolygonObjects read(const wire::PolygonObjects &in) {
     out.labels = read_array<int64_t>(in.labels());
   }
   if (in.has_source_label())
-    out.source_label = read_array<int64_t>(in.source_label());
+    out.source_label = read_array<uint32_t>(in.source_label());
   if (in.has_track_ids()) {
     out.track_ids = read(in.track_ids());
   }

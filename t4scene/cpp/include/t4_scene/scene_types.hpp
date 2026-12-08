@@ -117,7 +117,7 @@ struct BoxObjects {
   std::optional<Array<double>> orientations{};
   // float64 [N,3], width/length/height in object axes, metres.
   std::optional<Array<double>> dimensions{};
-  std::optional<Array<int64_t>> source_label{};
+  std::optional<Array<uint32_t>> source_label{};
 };
 
 struct CylinderObjects {
@@ -137,7 +137,7 @@ struct CylinderObjects {
   std::optional<Array<double>> orientations{};
   // float64 [N,3], width/length/height in object axes, metres.
   std::optional<Array<double>> dimensions{};
-  std::optional<Array<int64_t>> source_label{};
+  std::optional<Array<uint32_t>> source_label{};
 };
 
 struct PolygonObjects {
@@ -164,10 +164,10 @@ struct PolygonObjects {
   std::optional<Array<bool>> footprint_available{};
   // float64 [N], object-axis height, metres; not a 3D mesh.
   std::optional<Array<double>> heights{};
-  std::optional<Array<int64_t>> source_label{};
+  std::optional<Array<uint32_t>> source_label{};
 };
 
-using SourceLabelNames = std::map<int64_t, std::string>;
+using SourceLabelNames = std::map<uint32_t, std::string>;
 
 struct Objects {
   std::optional<BoxObjects> boxes{};
