@@ -28,22 +28,13 @@ compatibility.
   source class name (`class_names`, beside the public `labels`), and the vehicle
   that recorded it (`SceneMetadata.vehicle_id`). See
   [Annotation source and classes](t4scene/proto/README.md#annotation-source-and-classes).
-- Time-ranged labels of a drive as their own message, `TagSet` (`TagInterval`,
-  `Tag`), kept in their own file instead of a Scene: a label update writes a new
-  set and leaves Scene files unchanged. `scene_tags(scene, scope)` projects the
-  intervals that meet a Scene, or hold its anchor, onto its `key:value` tags, in
-  Python (`t4scene.data.tag_set`) and C++ (`<t4_scene/tag_set.hpp>`). Scenes are
-  unchanged. `TagSet.source` is the `AnnotationSequence.Source` enum (`HUMAN`,
-  `ONLINE`, `AUTO_LABEL`): who made the labels, and never `SOURCE_UNSPECIFIED`.
-  The optional `producer` holds the tool and version that wrote the set. See
-  [tag sets](t4scene/proto/README.md#tag-sets).
 - Breaking change (`breaking-change` label): the Protobuf schema is split into
   three files of the same package, `t4scene.protobuf`. `common.proto` now holds
   `NumericArray`, `OptionalString`, `StringColumn`, `Vector3`, `Matrix3x3`,
   `Pose2D` and `RigidTransform3D`; `ego_plan.proto` holds `EgoPlan`, `EgoPlans`
   and `PlanSource`; `t4_scene.proto` keeps the Scene messages and imports
   `common.proto`. Message names, package and field numbers are unchanged, so
-  serialized Scenes, plans and tag sets read as before. Generated bindings move:
+  serialized Scenes and plans read as before. Generated bindings move:
   - Python: the messages are attributes of their own generated module. Replace
     `t4_scene_pb2.NumericArray` (and the other shared messages above) with
     `common_pb2.NumericArray`, and `t4_scene_pb2.EgoPlan`, `EgoPlans` and
