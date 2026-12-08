@@ -1,12 +1,19 @@
 #pragma once
+#include <functional>
 #include <optional>
+#include <string_view>
 #include <t4scene_generation/generator.hpp>
 namespace t4scene::ros2::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &);
 void validate_box_expansion(const BoxExpansion &);
+using TrackPosition = std::array<double, 2>;
+using PreviousTrackPosition =
+    std::function<std::optional<TrackPosition>(std::string_view)>;
 Annotations
 read_annotations(const autoware_perception_msgs::msg::TrackedObjects &,
-                 const BoxExpansion &);
+                 const BoxExpansion &, const PreviousTrackPosition & = {});
+std::optional<TrackPosition> track_position(const Annotations &,
+                                            std::string_view track_id);
 void check_observation(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &);
 

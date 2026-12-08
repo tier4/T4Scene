@@ -13,6 +13,7 @@
 #include <t4_scene/scene.hpp>
 #include <t4scene_generation/generator.hpp>
 #include <tuple>
+#include <type_traits>
 
 namespace t4scene::ros2::generation {
 namespace {
@@ -381,6 +382,27 @@ struct SceneBuilder::Impl {
            !input->second.rule.limit_ns;
   }
 
+  // The caller holds mutex. A late arrival can be out of measurement order.
+  std::optional<TrackPosition> previous_track_position(std::string_view id,
+                                                       int64_t measured,
+                                                       int64_t received) const {
+    const Sample<std::shared_ptr<const Annotations>> *latest = nullptr;
+    std::optional<TrackPosition> position;
+    for (auto it = annotations.rbegin(); it != annotations.rend(); ++it) {
+      if (it->measured >= measured || it->received > received ||
+          (latest && std::tie(it->measured, it->received) <=
+                         std::tie(latest->measured, latest->received)))
+        continue;
+      if (auto found = track_position(*it->value, id)) {
+        if (config.monotonic)
+          return found;
+        latest = &*it;
+        position = found;
+      }
+    }
+    return position;
+  }
+
   template <class T, class Read>
   bool admit(Samples<T> &rows, const std::string &topic, int64_t received,
              Read read, bool allow_before_cutoff = false,
@@ -388,8 +410,15 @@ struct SceneBuilder::Impl {
     if (topic.empty())
       return false;
     try {
-      auto [measured, value] = read();
-      std::unique_lock lock(mutex);
+      std::unique_lock lock(mutex, std::defer_lock);
+      auto [measured, value] = [&] {
+        if constexpr (std::is_invocable_v<Read, decltype(lock) &>)
+          return read(lock);
+        else
+          return read();
+      }();
+      if (!lock.owns_lock())
+        lock.lock();
       const bool before_cutoff = !allow_before_cutoff && discarded_before &&
                                  measured < *discarded_before;
       const bool non_increasing = measurement_order && config.monotonic &&
@@ -641,14 +670,20 @@ T4Scene SceneBuilder::convert(
 bool SceneBuilder::ingest(
     const autoware_perception_msgs::msg::TrackedObjects &msg,
     int64_t received) {
-  return impl_->admit(impl_->annotations, topic("annotations"), received, [&] {
-    if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
-      throw std::invalid_argument("unexpected annotations frame");
-    auto objects = read_annotations(msg, impl_->box_expansion);
-    const auto stamp = objects.timestamp_ns.value();
-    return std::pair{stamp,
-                     std::make_shared<const Annotations>(std::move(objects))};
-  });
+  return impl_->admit(
+      impl_->annotations, topic("annotations"), received, [&](auto &lock) {
+        if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
+          throw std::invalid_argument("unexpected annotations frame");
+        const auto stamp = measurement_time(msg.header.stamp);
+        auto objects = read_annotations(
+            msg, impl_->box_expansion, [&](std::string_view id) {
+              if (!lock.owns_lock())
+                lock.lock();
+              return impl_->previous_track_position(id, stamp, received);
+            });
+        return std::pair{
+            stamp, std::make_shared<const Annotations>(std::move(objects))};
+      });
 }
 T4Scene SceneBuilder::convert(
     const autoware_perception_msgs::msg::TrackedObjects &msg) const {

@@ -6,7 +6,6 @@
 #include <cmath>
 #include <limits>
 #include <map>
-#include <set>
 #include <t4_scene/scene_ops.hpp>
 namespace t4scene::ros2::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &t) {
@@ -314,27 +313,46 @@ void group(
   }
 }
 
-void check_observation(
-    const autoware_perception_msgs::msg::TrackedObjects &msg) {
-  std::set<std::array<uint8_t, 16>> ids;
-  for (const auto &object : msg.objects) {
-    const auto &shape = object.shape;
-    const auto &k = object.kinematics;
-    const auto &pose = k.pose_with_covariance.pose;
-    if (shape.type > shape.POLYGON)
-      throw std::invalid_argument("unknown tracked object shape");
-    if (!ids.insert(object.object_id.uuid).second)
-      throw std::invalid_argument("duplicate tracked object ID");
-    const auto &dimensions = shape.dimensions;
-    const bool finite_dimensions =
-        shape.type == shape.CYLINDER ||
-        (std::isfinite(dimensions.z) &&
-         (shape.type == shape.POLYGON ||
-          (std::isfinite(dimensions.x) && std::isfinite(dimensions.y))));
-    if (!finite_xyz(pose.position) || !finite_dimensions)
-      throw std::invalid_argument(
-          "nonfinite tracked object position or dimensions");
+using TrackedObject = autoware_perception_msgs::msg::TrackedObject;
+
+void check_tracked_object(const TrackedObject &object) {
+  const auto &shape = object.shape;
+  const auto &position = object.kinematics.pose_with_covariance.pose.position;
+  if (shape.type > shape.POLYGON)
+    throw std::invalid_argument("unknown tracked object shape");
+  const auto &dimensions = shape.dimensions;
+  const bool finite_dimensions =
+      shape.type == shape.CYLINDER ||
+      (std::isfinite(dimensions.z) &&
+       (shape.type == shape.POLYGON ||
+        (std::isfinite(dimensions.x) && std::isfinite(dimensions.y))));
+  if (!finite_xyz(position) || !finite_dimensions)
+    throw std::invalid_argument(
+        "nonfinite tracked object position or dimensions");
+}
+
+const TrackedObject *
+closest_track(const TrackedObject *first,
+              const std::vector<const TrackedObject *> &others,
+              const TrackPosition &previous) {
+  const auto distance = [&](const TrackedObject &object) {
+    const auto &p = object.kinematics.pose_with_covariance.pose.position;
+    return std::hypot(p.x - previous[0], p.y - previous[1]);
+  };
+  const TrackedObject *best = first;
+  double best_distance = distance(*best);
+  bool tied = false;
+  for (const auto *other : others) {
+    const double d = distance(*other);
+    if (d < best_distance) {
+      best = other;
+      best_distance = d;
+      tied = false;
+    } else if (d == best_distance && *other != *best) {
+      tied = true;
+    }
   }
+  return tied ? nullptr : best;
 }
 
 template <class G, class T>
@@ -433,15 +451,43 @@ namespace {
 Annotations
 annotations_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
                      const BoxExpansion &expansion,
-                     const Eigen::Isometry3d *frame) {
-  check_observation(msg);
+                     const Eigen::Isometry3d *frame,
+                     const PreviousTrackPosition &previous_position = {}) {
   Annotations out;
   out.timestamp_ns = measurement_time(msg.header.stamp);
-  std::array<std::vector<const autoware_perception_msgs::msg::TrackedObject *>,
-             3>
-      groups;
-  for (const auto &object : msg.objects)
-    groups[object.shape.type].push_back(&object);
+  struct Track {
+    size_t index;
+    std::vector<const TrackedObject *> conflicts{};
+  };
+  std::map<std::array<uint8_t, 16>, Track> tracks;
+  std::vector<const TrackedObject *> selected;
+  selected.reserve(msg.objects.size());
+  for (const auto &object : msg.objects) {
+    check_tracked_object(object);
+    auto [it, inserted] =
+        tracks.try_emplace(object.object_id.uuid, Track{selected.size()});
+    if (inserted) {
+      selected.push_back(&object);
+    } else {
+      if (!previous_position)
+        throw std::invalid_argument("duplicate tracked object ID");
+      if (object != *selected[it->second.index])
+        it->second.conflicts.push_back(&object);
+    }
+  }
+  for (const auto &[id, track] : tracks) {
+    if (track.conflicts.empty())
+      continue;
+    auto &object = selected[track.index];
+    const auto previous = previous_position(uuid(id));
+    object =
+        previous ? closest_track(object, track.conflicts, *previous) : nullptr;
+  }
+
+  std::array<std::vector<const TrackedObject *>, 3> groups;
+  for (const auto *object : selected)
+    if (object)
+      groups[object->shape.type].push_back(object);
   auto emit = [&](size_t k, auto &field) {
     if (!groups[k].empty())
       group(groups[k], &field.emplace(), expansion, frame);
@@ -465,8 +511,31 @@ void validate_box_expansion(const BoxExpansion &expansion) {
 
 Annotations
 read_annotations(const autoware_perception_msgs::msg::TrackedObjects &msg,
-                 const BoxExpansion &expansion) {
-  return annotations_in_frame(msg, expansion, nullptr);
+                 const BoxExpansion &expansion,
+                 const PreviousTrackPosition &previous_position) {
+  return annotations_in_frame(msg, expansion, nullptr, previous_position);
+}
+
+std::optional<TrackPosition> track_position(const Annotations &annotations,
+                                            std::string_view track_id) {
+  const auto find = [&](const auto &group) -> std::optional<TrackPosition> {
+    if (!group)
+      return std::nullopt;
+    const auto &ids = *group->track_ids;
+    const auto it = std::find_if(ids.begin(), ids.end(), [&](const auto &id) {
+      return id && *id == track_id;
+    });
+    if (it == ids.end())
+      return std::nullopt;
+    const auto index = 3 * (it - ids.begin());
+    return TrackPosition{group->positions->at(index),
+                         group->positions->at(index + 1)};
+  };
+  if (auto position = find(annotations.boxes))
+    return position;
+  if (auto position = find(annotations.cylinders))
+    return position;
+  return find(annotations.polygons);
 }
 
 Annotations convert_tracked_objects(

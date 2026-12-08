@@ -318,6 +318,78 @@ void check_annotation_reuse(const fs::path &configs) {
         "discarded object observations must be unavailable");
 }
 
+void check_duplicate_track_ids(const fs::path &configs) {
+  using autoware_perception_msgs::msg::TrackedObject;
+  using autoware_perception_msgs::msg::TrackedObjects;
+  const auto object = [](uint8_t id, double x, double y = 0, double z = 0) {
+    TrackedObject out;
+    out.object_id.uuid[0] = id;
+    auto &pose = out.kinematics.pose_with_covariance.pose;
+    pose.orientation.w = 1;
+    pose.position.x = x;
+    pose.position.y = y;
+    pose.position.z = z;
+    return out;
+  };
+  auto message = [](int64_t stamp, std::initializer_list<TrackedObject> rows) {
+    TrackedObjects msg;
+    msg.header.frame_id = "map";
+    msg.header.stamp = rclcpp::Time(stamp);
+    msg.objects = rows;
+    return msg;
+  };
+  // Exercise the same input policy used live and when reading a bag.
+  for (const auto *profile : {"online.yaml", "window.yaml"}) {
+    SceneBuilder builder(configs / profile);
+    const auto time = 36 * step;
+    const auto current_positions = [&](int64_t stamp, int64_t received) {
+      const auto scene = builder.build_window(stamp, {"objects"}, received);
+      const auto &batch = scene.annotations.value();
+      const auto row = scene.current_index;
+      check(batch.available.at(row) && batch.timestamps_ns->at(row) == stamp,
+            "accepted annotation message must keep its timestamp");
+      const auto &positions = *batch.values.boxes->positions;
+      std::vector<double> x;
+      for (auto i = batch.box_offsets->at(row);
+           i < batch.box_offsets->at(row + 1); ++i)
+        x.push_back(positions.at(3 * i));
+      return x;
+    };
+    check(builder.ingest(odom(time, 0), time), "odometry rejected");
+    const auto initial =
+        message(time, {object(1, 5), object(1, 5), object(2, 10), object(2, 11),
+                       object(3, 20)});
+    check(builder.ingest(initial, time), "initial collision rejected");
+    check(current_positions(time, time) == std::vector<double>{5, 20},
+          "equal rows should collapse and unresolved IDs should be omitted");
+
+    const auto next = time + step;
+    check(builder.ingest(odom(next, 0), next), "odometry rejected");
+    if (std::string_view(profile) == "window.yaml") {
+      check(builder.ingest(message(time, {object(1, 100)}), next + 1),
+            "late annotation correction rejected");
+      check(builder.ingest(message(next + step, {object(1, 100)}), next - 1),
+            "annotation with a later measurement stamp rejected");
+    }
+    const auto conflict = message(next, {object(1, 100), object(1, 5, 8),
+                                         object(1, 6, 0, 100), object(3, 21)});
+    check(builder.ingest(conflict, next), "nearest annotation rejected");
+    check(current_positions(next, next) == std::vector<double>{6, 21},
+          "choose by XY distance using only earlier, already received data");
+
+    const auto last = next + step * 2;
+    check(builder.ingest(odom(last, 0), last), "odometry rejected");
+    check(builder.ingest(
+              message(last, {object(1, 5), object(1, 7), object(3, 22)}), last),
+          "tied annotation rejected the whole message");
+    const auto expected = std::string_view(profile) == "online.yaml"
+                              ? std::vector<double>{22}
+                              : std::vector<double>{7, 22};
+    check(current_positions(last, last) == expected,
+          "resolve against the newest eligible reference or omit a tie");
+  }
+}
+
 void check_window_retention(const fs::path &configs, const fs::path &work) {
   check(SceneBuilder(configs / "online.yaml").window_retention_ns() == 46 * step,
         "online retention must include the 1 s tracked-object lookback");
@@ -411,6 +483,7 @@ int main(int argc, char **argv) {
     check_polygon_footprints(configs);
     check_position_covariance_and_start_pose(configs);
     check_annotation_reuse(configs);
+    check_duplicate_track_ids(configs);
     check_window_retention(configs, work);
     SceneBuilder live(configs / "online.yaml");
     {

@@ -92,6 +92,13 @@ the original ROS route, use `build_window_with_route()` with the same
 arguments. Its result contains `scene` and `active_route`, the source ROS
 message for the current row. `active_route` is null if no route was selected.
 
+When a tracked-object message repeats an ID, `ingest()` collapses equal entries.
+For conflicting entries it uses the one closest in XY to the latest earlier
+observation of that ID already received and still in the builder. A missing
+reference or an equal-distance conflict omits the ID for this message. The
+other objects and the message timestamp remain available to the window.
+`open_bag()` uses the same ingestion rule.
+
 ### Keep enough history
 
 `window_retention_ns()` adds the history span to the largest bounded
