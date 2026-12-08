@@ -1,6 +1,7 @@
 include LICENSE README.md VERSIONING.md CHANGELOG.md t4scene/CMakeLists.txt t4scene/package.xml t4scene/conftest.py
 recursive-include t4scene/proto *.proto *.md
 recursive-include t4scene/python *.py *.pyi *.typed *.md
+prune t4scene/python/t4scene/protobuf/_generated
 recursive-include t4scene/cpp *.hpp *.cpp *.cmake.in *.md CMakeLists.txt
 recursive-include t4scene/tests *.py *.cpp *.hpp *.md CMakeLists.txt
 recursive-include t4scene/taxonomy *.py *.yaml

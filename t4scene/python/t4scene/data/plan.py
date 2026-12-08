@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Sequence
 
-from .output import OutputMetadata, validate_output_keys
+from .output import _OutputMetadata, validate_output_keys
 
 import numpy as np
 
@@ -85,15 +85,34 @@ class PlanningOutput:
 
 
 @dataclass(slots=True)
+class PlanningOutputMetadata(_OutputMetadata):
+    def to_proto(self):
+        from t4scene.protobuf import planning_output_pb2
+
+        msg = planning_output_pb2.PlanningOutputMetadata()
+        self._write_identity(msg)
+        return msg
+
+    @classmethod
+    def from_proto(cls, msg):
+        return cls(msg.scene_id, cls._read_producer(msg))
+
+
+@dataclass(slots=True)
 class PlanningOutputs:
     """Module outputs for one input Scene."""
 
-    meta: OutputMetadata
+    meta: PlanningOutputMetadata
     outputs: Sequence[PlanningOutput] = field(default_factory=list)
 
-    def validate(self):
+    def _validate_header(self):
         validate_output_keys(self.outputs, PlanningOutput)
+        if not isinstance(self.meta, PlanningOutputMetadata):
+            raise ValueError("expected PlanningOutputMetadata")
         self.meta.validate()
+
+    def validate(self):
+        self._validate_header()
         for row in self.outputs:
             row.validate()
 
@@ -101,8 +120,7 @@ class PlanningOutputs:
         from t4scene.protobuf import planning_output_pb2
 
         if validate:
-            validate_output_keys(self.outputs, PlanningOutput)
-            self.meta.validate()
+            self._validate_header()
         return planning_output_pb2.PlanningOutputs(
             meta=self.meta.to_proto(),
             outputs=[row.to_proto(validate=validate) for row in self.outputs],
@@ -112,13 +130,10 @@ class PlanningOutputs:
     def from_proto(cls, message, *, validate=True):
         if not message.HasField("meta"):
             raise ValueError("output meta is required")
-        meta = OutputMetadata.from_proto(message.meta)
-        if validate:
-            meta.validate()
         batch = cls(
-            meta,
-            [PlanningOutput.from_proto(row, validate=validate) for row in message.outputs],
+            PlanningOutputMetadata.from_proto(message.meta),
+            [PlanningOutput.from_proto(row, validate=False) for row in message.outputs],
         )
         if validate:
-            validate_output_keys(batch.outputs, PlanningOutput)
+            batch.validate()
         return batch

@@ -5,17 +5,15 @@ from .data.array_ops import Array
 from .data.scene import SceneMetadata, T4Scene
 
 from .data.objects import ObjectSequence
-from .data.output import OutputMetadata, OutputProducer
-from .data.perception import PerceptionOutputs
-from .data.plan import PlanningOutput, PlanningOutputs
-
-from .data.timestamps import TimeInterval
+from .data.output import OutputProducer
+from .data.perception import PerceptionOutputMetadata, PerceptionOutputs
+from .data.plan import PlanningOutput, PlanningOutputMetadata, PlanningOutputs
 
 __all__ = [
-    "TimeInterval",
     "ObjectSequence",
     "Array",
-    "OutputMetadata",
+    "PerceptionOutputMetadata",
+    "PlanningOutputMetadata",
     "OutputProducer",
     "PerceptionOutputs",
     "PlanningOutputs",

@@ -106,8 +106,10 @@ On ROS2 Humble, when combining xtensor with the maps-enabled SDK, call
 configuration.
 
 Create a `t4scene::PlanningOutputs batch{{scene.scene_metadata.scene_id}}`
-and append decisions to `batch.outputs`. Use `t4scene::PerceptionOutputs`
-for observations. Each record carries its own timestamp. Encode a batch with
+and append decisions to `batch.outputs`. For observations, use
+`t4scene::PerceptionOutputs` and populate `batch.meta.source_label_names`
+once when the detections carry source-specific IDs. Each record carries its
+own timestamp. Encode a batch with
 `t4scene::protobuf::to_proto(batch)`.
 
 ## Choose an operation

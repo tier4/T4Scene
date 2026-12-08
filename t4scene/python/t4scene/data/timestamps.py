@@ -8,8 +8,6 @@ All public times use integer nanoseconds on a common, source-established clock.
 Unknown reference times remain absent or masked, never inferred from a Scene row.
 """
 
-from dataclasses import dataclass
-
 import numpy as np
 
 from .array_ops import array_mask, validate_shape
@@ -22,20 +20,6 @@ def as_int64(value, name: str) -> int:
     if not -(1 << 63) <= result < (1 << 63):
         raise ValueError(f"{name} must fit in int64")
     return result
-
-
-@dataclass(frozen=True, slots=True)
-class TimeInterval:
-    """Half-open interval [start_ns, end_ns) on the recording clock."""
-
-    start_ns: int
-    end_ns: int
-
-    def validate(self) -> None:
-        start = as_int64(self.start_ns, "interval start_ns")
-        end = as_int64(self.end_ns, "interval end_ns")
-        if end <= start:
-            raise ValueError("interval end_ns must be greater than start_ns")
 
 
 def validate_timestamp(value, shape: tuple[int, ...], name: str) -> None:

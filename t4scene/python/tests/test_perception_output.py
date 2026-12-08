@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from t4scene import OutputMetadata, PerceptionOutputs
+from t4scene import PerceptionOutputMetadata, PerceptionOutputs, PlanningOutputMetadata
 from t4scene.data.objects import BoxObjects, CylinderObjects
 from t4scene.data.perception import Detections, PerceptionOutput
 from t4scene.protobuf import perception_output_pb2
@@ -14,7 +14,7 @@ def test_independent_groups_and_measurement_time(packed_scene):
     )
     perception = PerceptionOutput(9, boxes, cylinders)
     batch = PerceptionOutputs(
-        OutputMetadata(packed_scene.scene_metadata.scene_id), outputs=[perception]
+        PerceptionOutputMetadata(packed_scene.scene_metadata.scene_id), outputs=[perception]
     )
     restored = PerceptionOutputs.from_proto(batch.to_proto()).outputs[0]
     assert restored.timestamp_ns == 9
@@ -52,8 +52,13 @@ def test_output_metadata_identity(kind, scene_id):
     from t4scene import PlanningOutputs
 
     cls = PerceptionOutputs if kind == "perception" else PlanningOutputs
-    meta = OutputMetadata(scene_id)
+    meta = (PerceptionOutputMetadata if kind == "perception" else PlanningOutputMetadata)(scene_id)
+    wrong = (PlanningOutputMetadata if kind == "perception" else PerceptionOutputMetadata)(scene_id)
+    with pytest.raises(ValueError, match=type(meta).__name__):
+        cls(wrong).validate()
     wire = cls(meta).to_proto()
+    assert wire.meta.DESCRIPTOR.name == type(meta).__name__
+    assert ("source_label_names" in wire.meta.DESCRIPTOR.fields_by_name) == (kind == "perception")
     assert cls.from_proto(wire).meta == meta
     assert not wire.meta.HasField("producer")
     wire.ClearField("meta")

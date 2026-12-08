@@ -3,9 +3,14 @@ package t4scene.protobuf;
 
 import "common.proto";
 
+message PlanningOutputMetadata {
+  string scene_id = 1; // Required. Matches T4Scene.scene_metadata.scene_id.
+  OutputProducer producer = 2;
+}
+
 // Planning results for one Scene. Module timestamps are unique within this batch.
 message PlanningOutputs {
-  OutputMetadata meta = 1; // Required for every batch, including an empty one.
+  PlanningOutputMetadata meta = 1; // Required for every batch, including an empty one.
   repeated PlanningOutput outputs = 2;
 }
 

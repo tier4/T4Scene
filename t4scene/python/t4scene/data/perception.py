@@ -1,16 +1,21 @@
 """One perception observation in the owning Scene axes."""
 
 from dataclasses import dataclass, field
-from typing import Sequence
+from typing import Generic, Sequence, TypeVar
 
-from .output import OutputMetadata, validate_output_keys
+from .output import _OutputMetadata, validate_output_keys
 
 import numpy as np
 
 from .array_ops import Array, validate_snapshot, contains_tensor, to_numpy
 from .timestamps import as_int64
-from .objects import BoxObjects, CylinderObjects, Objects, PolygonObjects
-from typing import Generic, TypeVar
+from .objects import (
+    BoxObjects,
+    CylinderObjects,
+    Objects,
+    PolygonObjects,
+    validate_source_label_names,
+)
 
 
 Geometry = TypeVar("Geometry", BoxObjects, CylinderObjects, PolygonObjects)
@@ -43,34 +48,37 @@ class PerceptionOutput:
     cylinders: Detections[CylinderObjects] | None = None
     polygons: Detections[PolygonObjects] | None = None
 
-    source_label_names: tuple[str, ...] = ()
-
-    def as_objects(self) -> Objects:
+    def as_objects(self, *, source_label_names: tuple[str, ...] = ()) -> Objects:
         return Objects(
             boxes=self.boxes.objects if self.boxes else None,
             cylinders=self.cylinders.objects if self.cylinders else None,
             polygons=self.polygons.objects if self.polygons else None,
             timestamp_ns=self.timestamp_ns,
-            source_label_names=self.source_label_names,
+            source_label_names=source_label_names,
         )
 
-    @validate_snapshot
     def validate(self):
+        # A standalone row has no vocabulary. Its batch checks the upper bound.
+        self._validate(1 << 15)
+
+    @validate_snapshot
+    def _validate(self, source_label_count):
         as_int64(self.timestamp_ns, "perception timestamp_ns")
-        geometry = self.as_objects()
-        geometry.validate()
-        geometry.validate_labels()
+        self.as_objects()._validate_groups(source_label_count)
         for group in (self.boxes, self.cylinders, self.polygons):
             if group is not None:
                 group.validate_scores()
 
     def to_proto(self, *, validate=True):
+        return self._to_proto(validate=validate, source_label_count=1 << 15)
+
+    def _to_proto(self, *, validate, source_label_count):
         from t4scene.protobuf import perception_output_pb2
         from t4scene.protobuf.blocks import write_block
 
         value = to_numpy(self, detach=True, copy_arrays=False) if contains_tensor(self) else self
         if validate:
-            value.validate()
+            value._validate(source_label_count)
         message = perception_output_pb2.PerceptionOutput()
         message.timestamp_ns = as_int64(value.timestamp_ns, "perception timestamp_ns")
         write_block(value, message, exclude=("timestamp_ns",))
@@ -89,40 +97,66 @@ class PerceptionOutput:
 
 
 @dataclass(slots=True)
+class PerceptionOutputMetadata(_OutputMetadata):
+    source_label_names: tuple[str, ...] = ()
+
+    def validate(self):
+        _OutputMetadata.validate(self)
+        validate_source_label_names(self.source_label_names)
+
+    def to_proto(self):
+        from t4scene.protobuf import perception_output_pb2
+
+        msg = perception_output_pb2.PerceptionOutputMetadata(
+            source_label_names=self.source_label_names
+        )
+        self._write_identity(msg)
+        return msg
+
+    @classmethod
+    def from_proto(cls, msg):
+        return cls(msg.scene_id, cls._read_producer(msg), tuple(msg.source_label_names))
+
+
+@dataclass(slots=True)
 class PerceptionOutputs:
     """Module outputs for one input Scene."""
 
-    meta: OutputMetadata
+    meta: PerceptionOutputMetadata
     outputs: Sequence[PerceptionOutput] = field(default_factory=list)
 
-    def validate(self):
+    def _validate_header(self):
         validate_output_keys(self.outputs, PerceptionOutput)
+        if not isinstance(self.meta, PerceptionOutputMetadata):
+            raise ValueError("expected PerceptionOutputMetadata")
         self.meta.validate()
+
+    def validate(self):
+        self._validate_header()
         for row in self.outputs:
-            row.validate()
+            row._validate(len(self.meta.source_label_names))
 
     def to_proto(self, *, validate=True):
         from t4scene.protobuf import perception_output_pb2
 
         if validate:
-            validate_output_keys(self.outputs, PerceptionOutput)
-            self.meta.validate()
+            self._validate_header()
+        count = len(self.meta.source_label_names)
         return perception_output_pb2.PerceptionOutputs(
             meta=self.meta.to_proto(),
-            outputs=[row.to_proto(validate=validate) for row in self.outputs],
+            outputs=[
+                row._to_proto(validate=validate, source_label_count=count) for row in self.outputs
+            ],
         )
 
     @classmethod
     def from_proto(cls, message, *, validate=True):
         if not message.HasField("meta"):
             raise ValueError("output meta is required")
-        meta = OutputMetadata.from_proto(message.meta)
-        if validate:
-            meta.validate()
         batch = cls(
-            meta,
-            [PerceptionOutput.from_proto(row, validate=validate) for row in message.outputs],
+            PerceptionOutputMetadata.from_proto(message.meta),
+            [PerceptionOutput.from_proto(row, validate=False) for row in message.outputs],
         )
         if validate:
-            validate_output_keys(batch.outputs, PerceptionOutput)
+            batch.validate()
         return batch

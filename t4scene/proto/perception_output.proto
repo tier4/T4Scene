@@ -4,9 +4,15 @@ package t4scene.protobuf;
 import "common.proto";
 import "objects.proto";
 
+message PerceptionOutputMetadata {
+  string scene_id = 1; // Required. Matches T4Scene.scene_metadata.scene_id.
+  OutputProducer producer = 2;
+  repeated string source_label_names = 3; // Index is the source_label ID across all times and groups.
+}
+
 // Perception results for one Scene. Module timestamps are unique within this batch.
 message PerceptionOutputs {
-  OutputMetadata meta = 1; // Required for every batch, including an empty one.
+  PerceptionOutputMetadata meta = 1; // Required for every batch, including an empty one.
   repeated PerceptionOutput outputs = 2;
 }
 
@@ -16,7 +22,6 @@ message PerceptionOutput {
   BoxDetections boxes = 2;
   CylinderDetections cylinders = 3;
   PolygonDetections polygons = 4;
-  repeated string source_label_names = 5; // Index is the source_label ID, shared across geometry groups.
 }
 
 // Scores in each group are optional float64 [N], aligned with its object rows.

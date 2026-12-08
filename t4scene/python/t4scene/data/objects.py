@@ -30,9 +30,19 @@ from .array_ops import validate_offsets
 from .timestamps import validate_timestamp
 
 
+def validate_source_label_names(names):
+    if (
+        isinstance(names, str)
+        or len(names) > 32768
+        or any(not isinstance(s, str) or not s for s in names)
+        or len(set(names)) != len(names)
+    ):
+        raise ValueError("source_label_names must contain at most 32768 unique nonempty names")
+
+
 # Compatibility name for consumers of the original numeric vocabulary.
 ObjectCategory = PerceptionLabelV1
-_BUILTIN_NAMES = {int(label): label.name.lower() for label in PerceptionLabelV1}
+_PUBLIC_LABEL_IDS = tuple(label.value for label in PerceptionLabelV1)
 
 
 @dataclass(slots=True)
@@ -88,6 +98,8 @@ class ObjectAttributes:
             labels = np.ma.asarray(self.labels)
             if labels.dtype.kind not in "iu":
                 raise ValueError("labels must contain public integer category indices")
+            if not np.isin(labels.compressed(), _PUBLIC_LABEL_IDS).all():
+                raise ValueError("labels contain an unknown public category index")
 
     def __len__(self):
         return len(self.positions)
@@ -302,27 +314,12 @@ class Objects:
         return None
 
     @validate_snapshot
-    def validate_labels(self):
-        for _, group in self.iter_groups():
-            if (
-                group.labels is not None
-                and not np.isin(
-                    np.ma.asarray(group.labels).compressed(), list(_BUILTIN_NAMES)
-                ).all()
-            ):
-                raise ValueError("labels contain an unknown public category index")
-
-    @validate_snapshot
     def validate(self, *, unique_ids=True):
+        validate_source_label_names(self.source_label_names)
+        self._validate_groups(len(self.source_label_names), unique_ids=unique_ids)
+
+    def _validate_groups(self, source_label_count, *, unique_ids=True):
         validate_timestamp(self.timestamp_ns, (), "object batch timestamp_ns")
-        names = self.source_label_names
-        if (
-            isinstance(names, str)
-            or len(names) > 32768
-            or any(not isinstance(s, str) or not s for s in names)
-            or len(set(names)) != len(names)
-        ):
-            raise ValueError("source_label_names must contain at most 32768 unique nonempty names")
         ids = []
         for name, group in self.iter_groups():
             if type(group) is not _GROUP_TYPES[name]:
@@ -331,7 +328,7 @@ class Objects:
             if group.source_label is not None:
                 column = group.source_label
                 known = column.compressed() if np.ma.isMaskedArray(column) else column
-                if known.size and (known.min() < 0 or int(known.max()) >= len(names)):
+                if known.size and (known.min() < 0 or int(known.max()) >= source_label_count):
                     raise ValueError("source_label index outside source_label_names")
             if group.track_ids is not None:
                 if any(

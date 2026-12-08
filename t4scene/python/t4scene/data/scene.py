@@ -449,7 +449,6 @@ class T4Scene:
             self.ego.validate(count)
         if self.object_annotations is not None:
             self.object_annotations.validate(count)
-            self.object_annotations.values.validate_labels()
         if self.map is not None:
             self.map.validate()
         for name in ("cameras", "lidar"):
@@ -461,10 +460,6 @@ class T4Scene:
             for observation in values:
                 if observation is not None:
                     observation.validate()
-                    if name == "cameras":
-                        for camera in observation.cameras.values():
-                            if camera.annotations is not None:
-                                camera.annotations.validate_labels()
         if self.traffic_lights is not None:
             self.traffic_lights.validate(count)
         if self.routes is not None:

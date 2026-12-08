@@ -12,26 +12,25 @@ class OutputProducer:
 
 
 @dataclass(slots=True)
-class OutputMetadata:
+class _OutputMetadata:
     scene_id: str
     producer: OutputProducer | None = None
 
-    def to_proto(self):
+    def _write_identity(self, msg):
         from t4scene.protobuf import common_pb2
 
-        msg = common_pb2.OutputMetadata(scene_id=self.scene_id)
+        msg.scene_id = self.scene_id
         if self.producer is not None:
             p = self.producer
             msg.producer.CopyFrom(common_pb2.OutputProducer(name=p.name, revision=p.revision))
-        return msg
 
-    @classmethod
-    def from_proto(cls, msg):
+    @staticmethod
+    def _read_producer(msg):
         producer = None
         if msg.HasField("producer"):
             p = msg.producer
             producer = OutputProducer(p.name, p.revision if p.HasField("revision") else None)
-        return cls(msg.scene_id, producer)
+        return producer
 
     def validate(self):
         if not isinstance(self.scene_id, str) or not self.scene_id:

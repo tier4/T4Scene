@@ -3,12 +3,13 @@
 import os
 import subprocess
 from pathlib import Path
+from dataclasses import replace
 
 
 import numpy as np
 import pytest
 
-from t4scene import OutputMetadata, OutputProducer, T4Scene
+from t4scene import PlanningOutputMetadata, PerceptionOutputMetadata, OutputProducer, T4Scene
 from t4scene.data.camera import Camera, Cameras
 from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
@@ -457,7 +458,7 @@ def _plans(scene):
     poses[..., 0] = [1.0, 2.0, 3.0]
     poses[1, :, 1:] = [[0.1, 0.01], [0.2, 0.02], [0.3, 0.03]]
     return PlanningOutputs(
-        OutputMetadata(scene.scene_metadata.scene_id, OutputProducer("planner", "r1")),
+        PlanningOutputMetadata(scene.scene_metadata.scene_id, OutputProducer("planner", "r1")),
         outputs=[
             PlanningOutput(
                 scene.timestamps_ns[scene.current_index],
@@ -512,7 +513,7 @@ def test_plan_times_cross_both_codecs_without_overflow(
 ):
     plan = PlanningOutput(anchor, interval, np.zeros((1, 2, 3)))
     assert plan.timestamps_ns().tolist() == times
-    wire = PlanningOutputs(OutputMetadata("drive/0001"), outputs=[plan]).to_proto()
+    wire = PlanningOutputs(PlanningOutputMetadata("drive/0001"), outputs=[plan]).to_proto()
     assert wire.outputs[0].HasField("timestamp_ns")
     source, output = tmp_path / "plans.pb", tmp_path / "output.pb"
     source.write_bytes(wire.SerializeToString())
@@ -586,15 +587,19 @@ def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
         n = len(geometry)
         return Detections(geometry, np.ma.array(np.full(n, 0.75), mask=np.arange(n) == 1))
 
+    objects.boxes.source_label = np.zeros(len(objects.boxes), dtype=np.int16)
     detection = PerceptionOutput(
         7,
         boxes=group(objects.boxes),
         polygons=group(objects.polygons),
-        source_label_names=objects.source_label_names,
     )
     batch = PerceptionOutputs(
-        OutputMetadata(rich_scene.scene_metadata.scene_id, producer=OutputProducer("tracker")),
-        [] if empty else [PerceptionOutput(0), detection],
+        PerceptionOutputMetadata(
+            rich_scene.scene_metadata.scene_id,
+            OutputProducer("tracker"),
+            objects.source_label_names,
+        ),
+        [] if empty else [replace(detection, timestamp_ns=0), detection],
     )
     source, target = tmp_path / "perception.pb", tmp_path / "restored.pb"
     source.write_bytes(batch.to_proto().SerializeToString())
@@ -603,7 +608,38 @@ def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
         perception_output_pb2.PerceptionOutputs.FromString(target.read_bytes())
     )
     assert decoded.to_proto() == batch.to_proto()
+    assert decoded.meta.source_label_names == ("pedestrian.child",)
+    for row in decoded.outputs:
+        assert (
+            decoded.meta.source_label_names[row.boxes.objects.source_label[0]] == "pedestrian.child"
+        )
     assert "outputs" not in rich_scene.to_proto().DESCRIPTOR.fields_by_name
+
+
+@pytest.mark.parametrize("names,ids", [(("dup", "dup"), []), ((), [0]), (("a",), [0, 1])])
+def test_invalid_perception_vocabulary(cpp_exchange, tmp_path, names, ids):
+    from t4scene.data.objects import BoxObjects
+    from t4scene.data.perception import Detections
+
+    rows = [
+        PerceptionOutput(
+            i,
+            boxes=Detections(
+                BoxObjects(np.zeros((1, 3)), source_label=np.array([source_id], dtype=np.int16))
+            ),
+        )
+        for i, source_id in enumerate(ids)
+    ]
+    batch = PerceptionOutputs(PerceptionOutputMetadata("scene", source_label_names=names), rows)
+    wire = batch.to_proto(validate=False)
+    with pytest.raises(ValueError, match="source_label"):
+        PerceptionOutputs.from_proto(wire)
+    source = tmp_path / "invalid.pb"
+    source.write_bytes(wire.SerializeToString())
+    result = subprocess.run(
+        [cpp_exchange, "--perception", source, tmp_path / "out"], capture_output=True
+    )
+    assert result.returncode != 0 and b"source_label" in result.stderr
 
 
 def test_object_annotations_keep_released_field_number(cpp_exchange, rich_scene, tmp_path):

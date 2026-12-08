@@ -614,7 +614,6 @@ template <class W> inline auto read_detections(const W &in) {
 }
 inline void write(const ::t4scene::PerceptionOutput &in,
                   wire::PerceptionOutput &out) {
-  write_source_vocabulary(in, out);
   out.set_timestamp_ns(in.timestamp_ns);
   if (in.boxes)
     write_detections(*in.boxes, *out.mutable_boxes());
@@ -625,7 +624,6 @@ inline void write(const ::t4scene::PerceptionOutput &in,
 }
 inline ::t4scene::PerceptionOutput read(const wire::PerceptionOutput &in) {
   ::t4scene::PerceptionOutput out;
-  read_source_vocabulary(in, out);
   require(in.has_timestamp_ns(), "output timestamp_ns must be present");
   out.timestamp_ns = in.timestamp_ns();
   if (in.has_boxes())
@@ -948,8 +946,8 @@ inline ::t4scene::PlanningOutput read(const wire::PlanningOutput &in) {
     out.turn_indicator = in.turn_indicator();
   return out;
 }
-inline void write(const ::t4scene::OutputMetadata &in,
-                  wire::OutputMetadata &out) {
+template <class Record, class Wire>
+inline void write_output_identity(const Record &in, Wire &out) {
   out.set_scene_id(in.scene_id);
   if (in.producer) {
     auto *producer = out.mutable_producer();
@@ -958,38 +956,42 @@ inline void write(const ::t4scene::OutputMetadata &in,
       producer->set_revision(*in.producer->revision);
   }
 }
-inline ::t4scene::OutputMetadata read(const wire::OutputMetadata &in) {
-  ::t4scene::OutputMetadata result{in.scene_id()};
+template <class Wire, class Record>
+inline void read_output_identity(const Wire &in, Record &result) {
+  result.scene_id = in.scene_id();
   if (in.has_producer()) {
     auto &producer = result.producer.emplace();
     producer.name = in.producer().name();
     if (in.producer().has_revision())
       producer.revision = in.producer().revision();
   }
-  return result;
 }
 inline void write(const ::t4scene::PerceptionOutputs &in,
                   wire::PerceptionOutputs &out) {
-  write(in.meta, *out.mutable_meta());
+  write_output_identity(in.meta, *out.mutable_meta());
+  write_source_vocabulary(in.meta, *out.mutable_meta());
   for (const auto &row : in.outputs)
     write(row, *out.add_outputs());
 }
 inline ::t4scene::PerceptionOutputs read(const wire::PerceptionOutputs &in) {
   require(in.has_meta(), "output meta is required");
-  ::t4scene::PerceptionOutputs out{read(in.meta())};
+  ::t4scene::PerceptionOutputs out;
+  read_output_identity(in.meta(), out.meta);
+  read_source_vocabulary(in.meta(), out.meta);
   for (const auto &row : in.outputs())
     out.outputs.push_back(read(row));
   return out;
 }
 inline void write(const ::t4scene::PlanningOutputs &in,
                   wire::PlanningOutputs &out) {
-  write(in.meta, *out.mutable_meta());
+  write_output_identity(in.meta, *out.mutable_meta());
   for (const auto &row : in.outputs)
     write(row, *out.add_outputs());
 }
 inline ::t4scene::PlanningOutputs read(const wire::PlanningOutputs &in) {
   require(in.has_meta(), "output meta is required");
-  ::t4scene::PlanningOutputs out{read(in.meta())};
+  ::t4scene::PlanningOutputs out;
+  read_output_identity(in.meta(), out.meta);
   for (const auto &row : in.outputs())
     out.outputs.push_back(read(row));
   return out;

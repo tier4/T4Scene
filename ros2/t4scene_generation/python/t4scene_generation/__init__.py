@@ -21,7 +21,7 @@ def _outputs(payload):
 
     scene, outputs = payload
     return _scene(scene), PerceptionOutputs.from_proto(
-        perception_output_pb2.PerceptionOutputs.FromString(outputs)
+        perception_output_pb2.PerceptionOutputs.FromString(outputs), validate=False
     )
 
 

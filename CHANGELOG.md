@@ -21,6 +21,7 @@ compatibility.
 - The public object label catalog is append-only. A geometry group can also
   carry source-specific classes as masked int16 `source_label` IDs. The object
   annotation sequence stores the corresponding names once in `source_label_names`.
+  Perception results share one vocabulary in `PerceptionOutputMetadata.source_label_names`.
 - Whole-Scene tags retain the released `SceneMetadata.tags` field 3.
 - ROS builders write per-frame tracked-object annotations by default. Each
   `build_*_with_outputs` entry point also returns a separate result batch.

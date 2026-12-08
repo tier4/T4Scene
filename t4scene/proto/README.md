@@ -3,7 +3,7 @@
 The schema defines how Python and C++ exchange Scenes, including units,
 coordinates, timestamps, and missing values. All messages share the package
 `t4scene.protobuf`. The Scene is defined in [t4_scene.proto](t4_scene.proto).
-[common.proto](common.proto) holds arrays, coordinates and `TimeInterval`, and
+[common.proto](common.proto) holds arrays, coordinates and producer information, and
 [objects.proto](objects.proto) defines grouped object geometry and the reference object
 sequence carried by a Scene.
 [perception_output.proto](perception_output.proto) defines perception observations
@@ -127,9 +127,11 @@ a source label for `pedestrian.adult`. Each geometry group's optional
 `source_label` is an int16 array with one ID per object and a mask for
 unknown values. ID zero is a valid index. For reference objects, index into
 `ObjectSequence.source_label_names`. All groups and timestamps share that table,
-including when the sequence is sliced. A standalone `Objects` (such as camera
-annotations) or `PerceptionOutput` carries its own table. Names must be
-unique and nonempty, with at most 32,768 entries.
+including when the sequence is sliced. Perception observations across the batch
+index `PerceptionOutputs.meta.source_label_names`. Exchange the batch to carry
+the names with its observations. A standalone `Objects` (such as camera
+annotations) carries its own table. Names must be unique and nonempty, with at
+most 32,768 entries.
 
 ## Canonical ego motion
 

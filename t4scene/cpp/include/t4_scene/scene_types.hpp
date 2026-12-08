@@ -9,6 +9,7 @@
 #include <t4_scene/array.hpp>
 #include <t4_scene/planning_output.hpp>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -24,9 +25,6 @@ using Vector3 = std::array<double, 3>;
 using Matrix3x3 = std::array<double, 9>;
 using Pose2D = std::array<double, 3>; // x and y in metres, yaw in radians.
 using Transform3D = std::array<double, 16>;
-struct TimeInterval {
-  int64_t start_ns{}, end_ns{}; // Half-open recording-clock interval.
-};
 enum class MapScope { Unspecified, Full, Local };
 // Origin of the reference objects stored in T4Scene.object_annotations.
 enum class ObjectAnnotationSource {
@@ -193,11 +191,10 @@ struct PerceptionOutput {
   std::optional<Detections<BoxObjects>> boxes{};
   std::optional<Detections<CylinderObjects>> cylinders{};
   std::optional<Detections<PolygonObjects>> polygons{};
-  std::vector<std::string> source_label_names{};
-  Objects as_objects() const {
+  Objects as_objects(std::vector<std::string> source_label_names = {}) const {
     Objects out;
     out.timestamp_ns = timestamp_ns;
-    out.source_label_names = source_label_names;
+    out.source_label_names = std::move(source_label_names);
     if (boxes)
       out.boxes = boxes->objects;
     if (cylinders)
@@ -206,24 +203,30 @@ struct PerceptionOutput {
       out.polygons = polygons->objects;
     return out;
   }
-  void validate() const;
+  // Without its batch a row can only check the int16 ID domain.
+  void validate(std::size_t source_label_count = 1u << 15) const;
 };
 
 struct OutputProducer {
   std::string name{};
   std::optional<std::string> revision{};
 };
-struct OutputMetadata {
+struct PlanningOutputMetadata {
   std::string scene_id{};
   std::optional<OutputProducer> producer{};
 };
+struct PerceptionOutputMetadata {
+  std::string scene_id{};
+  std::optional<OutputProducer> producer{};
+  std::vector<std::string> source_label_names{};
+};
 struct PerceptionOutputs {
-  OutputMetadata meta{};
+  PerceptionOutputMetadata meta{};
   std::vector<PerceptionOutput> outputs{};
   void validate() const;
 };
 struct PlanningOutputs {
-  OutputMetadata meta{};
+  PlanningOutputMetadata meta{};
   std::vector<PlanningOutput> outputs{};
   void validate() const;
 };

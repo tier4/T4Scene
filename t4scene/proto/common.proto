@@ -10,17 +10,6 @@ package t4scene.protobuf;
 // common clock. Missing times stay absent/masked; no implicit Scene-time fallback.
 // Original acquisition history and processing/arrival times are not encoded here.
 
-// Half-open interval on the recording clock: [start_ns, end_ns), with start_ns < end_ns.
-message TimeInterval {
-  int64 start_ns = 1;
-  int64 end_ns = 2;
-}
-
-// Identity of the input Scene, with optional provenance for one module's results.
-message OutputMetadata {
-  string scene_id = 1; // Required. Matches T4Scene.scene_metadata.scene_id.
-  OutputProducer producer = 2;
-}
 message OutputProducer {
   string name = 1; // Nonempty method or module name.
   optional string revision = 2; // Model or code revision, when known.

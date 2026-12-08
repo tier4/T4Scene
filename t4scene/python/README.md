@@ -175,7 +175,7 @@ time origin for its trajectories.
 
 ```python
 import numpy as np
-from t4scene import OutputMetadata, PlanningOutput, PlanningOutputs
+from t4scene import PlanningOutputMetadata, PlanningOutput, PlanningOutputs
 from t4scene.protobuf import planning_output_pb2
 
 poses = np.zeros((2, 3, 3))
@@ -187,16 +187,18 @@ plan = PlanningOutput(
     scores=np.array([0.8, 0.2]),
 )
 print(plan.timestamps_ns())
-meta = OutputMetadata(scene_id=scene.scene_metadata.scene_id)
+meta = PlanningOutputMetadata(scene_id=scene.scene_metadata.scene_id)
 payload = PlanningOutputs(meta, outputs=[plan]).to_proto().SerializeToString()
 batch = PlanningOutputs.from_proto(planning_output_pb2.PlanningOutputs.FromString(payload))
 assert batch.meta.scene_id == scene.scene_metadata.scene_id
 assert batch.outputs[0].timestamp_ns == plan.timestamp_ns
 ```
 
-Use `PerceptionOutputs` for detections. Each detection batch uses the same
-metadata contract and its records carry their measurement times. Tensor
-encoding takes a detached CPU snapshot. See the [wire contract](../proto/README.md#ego-plans).
+Use `PerceptionOutputs` for detections. Each record carries its measurement time.
+Set `PerceptionOutputMetadata.source_label_names` once per batch when detections carry
+source-specific IDs. To extract a standalone object batch with those names, call
+`row.as_objects(source_label_names=batch.meta.source_label_names)`.
+Tensor encoding takes a detached CPU snapshot. See the [wire contract](../proto/README.md#object-labels-and-perception-output).
 
 ## Label a Scene
 

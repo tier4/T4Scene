@@ -192,7 +192,8 @@ void check_range(const std::optional<Array<T>> &column, T lo, T hi) {
 inline bool close(double actual, double expected, double atol = 1e-6) {
   return std::abs(actual - expected) <= atol + 1e-5 * std::abs(expected);
 }
-template <typename Group> void check_objects(const Group &group) {
+template <typename Group>
+void check_objects(const Group &group, std::size_t source_label_count) {
   const auto n = object_count(group);
   check_columns(group, n);
   if (group.orientations) {
@@ -211,6 +212,16 @@ template <typename Group> void check_objects(const Group &group) {
     }
   }
   check_column(group.source_label, n);
+  if (group.labels)
+    for (std::size_t i = 0; i < n; ++i)
+      if (const auto label = group.labels->get(i))
+        require(perception_label_name_v1(*label) != nullptr,
+                "unknown public category index");
+  if (group.source_label)
+    for (std::size_t i = 0; i < n; ++i)
+      if (const auto id = group.source_label->get(i))
+        require(*id >= 0 && static_cast<std::size_t>(*id) < source_label_count,
+                "source_label index outside source_label_names");
   if (group.track_ids)
     require(group.track_ids->size() == n, "track ID count mismatch");
 }
@@ -275,46 +286,22 @@ inline void check_polygon(const PolygonObjects &group) {
       check_ring(*group.vertices, group.offsets->at(i),
                  group.offsets->at(i + 1));
 }
-inline void check_labels(const Objects &value) {
-  auto check = [&](const auto &group) {
-    if (group && group->labels)
-      for (std::size_t i = 0; i < group->labels->size(); ++i)
-        if (auto id = group->labels->get(i))
-          require(perception_label_name_v1(*id) != nullptr,
-                  "unknown public category index");
-  };
-  check(value.boxes);
-  check(value.cylinders);
-  check(value.polygons);
-}
-template <class Owner>
-inline void check_source_vocabulary(const Objects &value, const Owner &owner) {
-  const auto &names = owner.source_label_names;
+inline void check_source_vocabulary(const std::vector<std::string> &names) {
   require(names.size() <= 32768, "source_label_names exceeds int16 capacity");
   std::set<std::string_view> unique;
   for (const auto &name : names)
     require(!name.empty() && unique.insert(name).second,
             "source_label_names requires unique nonempty names");
-  auto check = [&](const auto &group) {
-    if (!group || !group->source_label)
-      return;
-    const auto &ids = *group->source_label;
-    for (std::size_t i = 0; i < ids.size(); ++i)
-      if (const auto id = ids.get(i))
-        require(*id >= 0 && static_cast<std::size_t>(*id) < names.size(),
-                "source_label index outside source_label_names");
-  };
-  check(value.boxes);
-  check(value.cylinders);
-  check(value.polygons);
 }
-inline void check_annotations(const Objects &value) {
+inline void check_annotations(const Objects &value,
+                              const std::vector<std::string> &names) {
+  check_source_vocabulary(names);
   if (value.boxes)
-    check_objects(*value.boxes);
+    check_objects(*value.boxes, names.size());
   if (value.cylinders)
-    check_objects(*value.cylinders);
+    check_objects(*value.cylinders, names.size());
   if (value.polygons) {
-    check_objects(*value.polygons);
+    check_objects(*value.polygons, names.size());
     check_polygon(*value.polygons);
   }
 }
@@ -504,6 +491,11 @@ normalized_tags(const std::vector<std::string> &tags) {
   }
   return result;
 }
+inline void check_unique_ids(std::vector<std::string_view> &ids) {
+  std::sort(ids.begin(), ids.end());
+  require(std::adjacent_find(ids.begin(), ids.end()) == ids.end(),
+          "duplicate track ID in one batch");
+}
 inline void check_ids(const Objects &objects,
                       std::vector<std::string_view> &ids,
                       const ObjectSequence *sequence = nullptr,
@@ -526,56 +518,59 @@ inline void check_ids(const Objects &objects,
   collect(objects.boxes, &ObjectSequence::box_offsets);
   collect(objects.cylinders, &ObjectSequence::cylinder_offsets);
   collect(objects.polygons, &ObjectSequence::polygon_offsets);
-  std::sort(ids.begin(), ids.end());
-  require(std::adjacent_find(ids.begin(), ids.end()) == ids.end(),
-          "duplicate track ID in one batch");
+  check_unique_ids(ids);
 }
 } // namespace scene_detail
 
 // Validate the shared physical data contract independently of consumer
 // profiles.
-inline void PerceptionOutput::validate() const {
+inline void PerceptionOutput::validate(std::size_t source_label_count) const {
   using namespace scene_detail;
-  const auto objects = as_objects();
-  check_annotations(objects);
-  check_source_vocabulary(objects, objects);
   std::vector<std::string_view> ids;
-  check_ids(objects, ids);
-  check_labels(objects);
-  auto scores = [](const auto &group) {
+  auto check = [&](const auto &group) {
     if (!group)
       return;
+    check_objects(group->objects, source_label_count);
+    if (group->objects.track_ids)
+      for (const auto &id : *group->objects.track_ids)
+        if (id)
+          ids.emplace_back(*id);
     for (const auto *column :
          {&group->label_probabilities, &group->existence_probabilities}) {
       check_column(*column, object_count(group->objects));
       check_range<double>(*column, 0.0, 1.0);
     }
   };
-  scores(boxes);
-  scores(cylinders);
-  scores(polygons);
+  check(boxes);
+  check(cylinders);
+  check(polygons);
+  if (polygons)
+    check_polygon(polygons->objects);
+  check_unique_ids(ids);
 }
 namespace scene_detail {
-inline void check_output_metadata(const OutputMetadata &meta) {
+template <class Metadata> void check_output_metadata(const Metadata &meta) {
   require(!meta.scene_id.empty(), "output scene_id must be a nonempty string");
   if (const auto &producer = meta.producer)
     require(!producer->name.empty() &&
                 (!producer->revision || !producer->revision->empty()),
             "output producer fields must be nonempty");
 }
-template <typename Output>
-void validate_module_outputs(const std::vector<Output> &records) {
+template <typename Output, typename... Args>
+void validate_module_outputs(const std::vector<Output> &records, Args... args) {
   std::set<int64_t> stamps;
   for (const auto &record : records) {
     require(stamps.insert(record.timestamp_ns).second,
             "duplicate module output timestamp_ns");
-    record.validate();
+    record.validate(args...);
   }
 }
 } // namespace scene_detail
 inline void PerceptionOutputs::validate() const {
   scene_detail::check_output_metadata(meta);
-  scene_detail::validate_module_outputs(outputs);
+  scene_detail::check_source_vocabulary(meta.source_label_names);
+  scene_detail::validate_module_outputs(outputs,
+                                        meta.source_label_names.size());
 }
 inline void PlanningOutputs::validate() const {
   scene_detail::check_output_metadata(meta);
@@ -612,8 +607,6 @@ inline void T4Scene::validate() const {
   require(!scene_metadata.scene_id.empty(),
           "scene_id must be a nonempty string");
   normalized_tags(scene_metadata.tags);
-  if (object_annotations)
-    check_labels(object_annotations->values);
   if (global_origin_3d)
     check_pose(global_origin_3d->data());
   if (goal_poses_3d)
@@ -648,10 +641,9 @@ inline void T4Scene::validate() const {
     check_column(s.timestamps_ns, count);
     require(!s.values.timestamp_ns,
             "packed annotations cannot have a batch timestamp");
-    check_annotations(s.values);
+    check_annotations(s.values, s.source_label_names);
     require(s.values.source_label_names.empty(),
             "packed source_label_names belong on the object sequence");
-    check_source_vocabulary(s.values, s);
     check_group(s.values.boxes, s.box_offsets, s.available);
     check_group(s.values.cylinders, s.cylinder_offsets, s.available);
     check_group(s.values.polygons, s.polygon_offsets, s.available);
@@ -722,9 +714,8 @@ inline void T4Scene::validate() const {
           if (camera.distortion)
             shape(*camera.distortion, {camera.distortion->size()});
           if (camera.annotations) {
-            check_annotations(*camera.annotations);
-            check_source_vocabulary(*camera.annotations, *camera.annotations);
-            check_labels(*camera.annotations);
+            check_annotations(*camera.annotations,
+                              camera.annotations->source_label_names);
             check_ids(*camera.annotations, ids);
           }
         }

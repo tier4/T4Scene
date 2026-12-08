@@ -62,13 +62,9 @@ class SceneRequirements:
                 f"future {future}/{self.future_frames} (available/required)"
             )
 
-        def present(name):
-            value = scene
-            for member in FIELD_MEMBERS[name].split("."):
-                value = getattr(value, member, None)
-            return value is not None
-
-        missing = sorted(name for name in self.fields if not present(name))
+        missing = sorted(
+            name for name in self.fields if getattr(scene, FIELD_MEMBERS[name], None) is None
+        )
         if missing:
             noun = "field" if len(missing) == 1 else "fields"
             raise ValueError(f"missing Scene {noun}: {', '.join(missing)}")

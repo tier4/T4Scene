@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from t4scene import OutputMetadata, SceneMetadata, T4Scene
+from t4scene import PlanningOutputMetadata, SceneMetadata, T4Scene
 from t4scene.data.ego import TurnIndicator
 from t4scene import PlanningOutput, PlanningOutputs
 from t4scene.protobuf import common_pb2, planning_output_pb2
@@ -49,7 +49,7 @@ def test_a_plan_is_keyed_to_the_scene_anchor_and_times_its_poses(scene):
 def test_plans_round_trip_with_the_scene_id(scene):
     first = _plan_for(scene, _poses(), 100, np.array([0.9, 0.1]))
     second = _plan(5_000, 250, _poses(1, 2).astype(np.float32))
-    plans = PlanningOutputs(OutputMetadata("drive/0001"), outputs=[first, second])
+    plans = PlanningOutputs(PlanningOutputMetadata("drive/0001"), outputs=[first, second])
     payload = plans.to_proto().SerializeToString()
     restored = PlanningOutputs.from_proto(planning_output_pb2.PlanningOutputs.FromString(payload))
 
@@ -151,9 +151,9 @@ def test_the_decoder_checks_the_wire_and_one_plan_per_anchor():
     with pytest.raises(ValueError, match="duplicate PlanningOutput timestamp_ns"):
         PlanningOutputs.from_proto(twice)
     with pytest.raises(ValueError, match="duplicate PlanningOutput timestamp_ns"):
-        PlanningOutputs(OutputMetadata("drive/0001"), outputs=[plan, plan]).to_proto()
+        PlanningOutputs(PlanningOutputMetadata("drive/0001"), outputs=[plan, plan]).to_proto()
     later = _plan(1_200, 100, _poses())
-    PlanningOutputs(OutputMetadata("drive/0001"), outputs=[plan, later]).validate()
+    PlanningOutputs(PlanningOutputMetadata("drive/0001"), outputs=[plan, later]).validate()
 
 
 def test_a_tensor_plan_keeps_its_graph_and_encodes_a_detached_copy(scene):
@@ -220,5 +220,5 @@ def test_a_torch_plan_is_copied_to_cpu_once_per_plan(scene, monkeypatch):
         _plan_for(scene, torch.tensor(_poses()), 100),
         _plan(5, 100, torch.tensor(_poses())),
     ]
-    PlanningOutputs(OutputMetadata("drive/0001"), outputs=plans).to_proto()
+    PlanningOutputs(PlanningOutputMetadata("drive/0001"), outputs=plans).to_proto()
     assert len(calls) == 2

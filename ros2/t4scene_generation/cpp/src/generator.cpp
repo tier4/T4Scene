@@ -699,8 +699,10 @@ T4Scene SceneBuilder::convert_impl(
   pack_tracks(scene, {&objects}, include_object_annotations, true,
               outputs ? &batch : nullptr);
   scene.validate();
-  if (outputs)
+  if (outputs) {
+    batch.validate();
     *outputs = std::move(batch);
+  }
   return scene;
 }
 bool SceneBuilder::ingest(

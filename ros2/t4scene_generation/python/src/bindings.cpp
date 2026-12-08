@@ -56,10 +56,10 @@ py::bytes snapshot(const T4Scene &scene) {
   return py::bytes(message.SerializeAsString());
 }
 py::tuple snapshot(const t4scene::ros2::generation::SceneWithOutputs &result) {
-  return py::make_tuple(
-      snapshot(result.scene),
-      py::bytes(
-          t4scene::protobuf::to_proto(result.outputs).SerializeAsString()));
+  t4scene::protobuf::PerceptionOutputs outputs;
+  t4scene::protobuf::record_io::write(result.outputs, outputs);
+  return py::make_tuple(snapshot(result.scene),
+                        py::bytes(outputs.SerializeAsString()));
 }
 template <class Msg>
 void bind_message(py::class_<SceneBuilder> &api, const std::string &name) {
