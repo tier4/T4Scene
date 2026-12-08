@@ -120,6 +120,45 @@ def test_tracks_as_annotations_or_output_snapshots():
             assert len(objects) == 0
 
 
+def test_duplicate_track_keeps_winning_detection_and_scores():
+    builder = SceneBuilder(CONFIGS / "window.yaml")
+
+    def track(x, label, score, existence):
+        obj = TrackedObject(
+            classification=[ObjectClassification(label=label, probability=score)],
+            existence_probability=existence,
+        )
+        obj.kinematics.pose_with_covariance.pose.position.x = x
+        return obj
+
+    msg = TrackedObjects(objects=[track(0.0, ObjectClassification.CAR, 1.0, 1.0)])
+    msg.header.frame_id = "map"
+    assert builder.ingest(msg, 0)
+    assert builder.ingest(odometry(1), STEP)
+    msg.header.stamp.nanosec = STEP
+    msg.objects = [
+        track(20.0, ObjectClassification.PEDESTRIAN, 0.25, 0.125),
+        track(1.0, ObjectClassification.CAR, 0.75, 0.875),
+    ]
+    assert builder.ingest(msg, STEP)
+    for include in (True, False):
+        scene, outputs = builder.build_recorded_window_with_outputs(
+            STEP, "duplicate", include_annotations=include
+        )
+        assert outputs.meta.scene_id == scene.scene_metadata.scene_id == "duplicate"
+        assert [row.timestamp_ns for row in outputs.outputs] == [STEP]
+        boxes = outputs.outputs[0].boxes
+        assert boxes.objects.positions[:, 0].tolist() == [1.0]
+        assert boxes.objects.labels.tolist() == [2]
+        assert boxes.label_probabilities.tolist() == [0.75]
+        assert boxes.existence_probabilities.tolist() == [0.875]
+        if include:
+            assert scene.current_frame.annotations.boxes.labels.tolist() == [2]
+            assert scene.scene_metadata.object_annotation_source == "online"
+        else:
+            assert scene.annotations is None
+
+
 def test_generated_scene_ids():
     from t4scene import SceneMetadata
 

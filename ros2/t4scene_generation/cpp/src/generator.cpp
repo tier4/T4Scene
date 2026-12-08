@@ -400,8 +400,7 @@ struct ReceiptCutoffs {
   }
 };
 template <class Msg, class Project>
-auto
-select_rows(const T4Scene &scene,
+auto select_rows(const T4Scene &scene,
             const Samples<std::shared_ptr<const Msg>> &rows, const Input &input,
             const Config &config, int64_t anchor, const ReceiptCutoffs &cutoffs,
             Project project, bool measurement_order, const RecordingIndex &index) {
@@ -506,7 +505,7 @@ struct SceneBuilder::Impl {
   Samples<
       std::shared_ptr<const autoware_vehicle_msgs::msg::TurnIndicatorsReport>>
       indicator;
-  Samples<std::shared_ptr<const BufferedAnnotations>> annotations;
+  Samples<std::shared_ptr<const BufferedTracks>> annotations;
   Samples<std::shared_ptr<
       const autoware_perception_msgs::msg::TrafficLightGroupArray>>
       traffic_lights;
@@ -584,7 +583,7 @@ struct SceneBuilder::Impl {
         // returned by open_bag also keeps its prepared order on later arrivals.
         const bool ordered =
             recording_index.sorted ||
-            std::is_same_v<T, std::shared_ptr<const BufferedAnnotations>>;
+            std::is_same_v<T, std::shared_ptr<const BufferedTracks>>;
         if (ordered && !rows.empty() && earlier(sample, rows.back())) {
           const auto pos =
               std::upper_bound(rows.begin(), rows.end(), sample, earlier<T>);
@@ -944,7 +943,7 @@ bool SceneBuilder::ingest(
         if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
           throw std::invalid_argument("unexpected annotations frame");
         const auto stamp = measurement_time(msg.header.stamp);
-        BufferedAnnotations objects;
+        BufferedTracks objects;
         objects.output = read_perception(
             msg, impl_->box_expansion,
             [&](const TrackId &id) {
@@ -953,7 +952,7 @@ bool SceneBuilder::ingest(
               return impl_->previous_track_position(id, stamp, received);
             },
             &objects.source_positions);
-        return std::pair{stamp, std::make_shared<const BufferedAnnotations>(
+        return std::pair{stamp, std::make_shared<const BufferedTracks>(
                                     std::move(objects))};
       });
 }

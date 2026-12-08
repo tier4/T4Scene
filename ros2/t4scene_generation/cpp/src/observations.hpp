@@ -10,7 +10,7 @@ using TrackId = std::array<uint8_t, 16>;
 using TrackPositions = std::vector<std::pair<TrackId, TrackPosition>>;
 using PreviousTrackPosition =
     std::function<std::optional<TrackPosition>(const TrackId &)>;
-struct BufferedAnnotations {
+struct BufferedTracks {
   PerceptionOutput output;
   // Raw XY positions, ordered by track ID and owned by this snapshot.
   TrackPositions source_positions;
