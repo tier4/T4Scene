@@ -552,7 +552,7 @@ Objects convert_tracked_objects(
     const autoware_perception_msgs::msg::TrackedObjects &msg,
     const BoxExpansion &expansion,
     const std::optional<Transform3D> &transform) {
-  return convert_perception_output(msg, expansion, transform).as_objects();
+  return convert_perception_output(msg, expansion, transform).as_objects({});
 }
 
 void pack_tracks(T4Scene &scene,

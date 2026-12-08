@@ -39,7 +39,7 @@ def convert_tracked_objects(msg, *, scene_from_message=None, box_expansion=None)
     """Return geometry and labels for callers that only use object rows."""
     return convert_perception_output(
         msg, scene_from_message=scene_from_message, box_expansion=box_expansion
-    ).as_objects()
+    ).as_objects(source_label_names={})
 
 
 def convert_perception_output(msg, *, scene_from_message=None, box_expansion=None):

@@ -285,7 +285,7 @@ C++ `route_at(scene, row_index)` in
 pointer, or null for an unavailable observation. Public frame views retain
 ownership while providing equivalent lookup.
 
-## Ego plans
+## Planning and perception outputs
 
 `PlanningOutputs` and `PerceptionOutputs` each describe one module's results
 for one Scene. Join either batch to the Scene by its required `meta.scene_id`.
@@ -294,6 +294,8 @@ clock. Records can fall between Scene grid timestamps. A perception record uses
 measurement time and a planning record uses trajectory origin.
 
 `meta.producer` can identify the producing module by name and optional revision.
+
+### Planning trajectories
 
 `poses` is float64 `[K,N,3]`: `K` candidates of `N` poses, each `x`, `y` in
 metres and `yaw` in radians. The axes are the vehicle axes at the

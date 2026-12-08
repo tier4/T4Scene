@@ -50,13 +50,13 @@ class PerceptionOutput:
     cylinders: Detections[CylinderObjects] | None = None
     polygons: Detections[PolygonObjects] | None = None
 
-    def as_objects(self, *, source_label_names: dict[int, str] | None = None) -> Objects:
+    def as_objects(self, *, source_label_names: dict[int, str]) -> Objects:
         return Objects(
             boxes=self.boxes.objects if self.boxes else None,
             cylinders=self.cylinders.objects if self.cylinders else None,
             polygons=self.polygons.objects if self.polygons else None,
             timestamp_ns=as_int64(self.timestamp_ns, "perception timestamp_ns"),
-            source_label_names=dict(source_label_names) if source_label_names is not None else {},
+            source_label_names=dict(source_label_names),
         )
 
     def validate(self):
@@ -65,7 +65,8 @@ class PerceptionOutput:
 
     @validate_snapshot
     def _validate(self, source_label_names):
-        self.as_objects()._validate_groups(source_label_names)
+        # Validate against the batch vocabulary without copying it for every row.
+        self.as_objects(source_label_names={})._validate_groups(source_label_names)
         for group in (self.boxes, self.cylinders, self.polygons):
             if group is not None:
                 group.validate_scores()

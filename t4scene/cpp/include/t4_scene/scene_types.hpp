@@ -193,7 +193,7 @@ struct PerceptionOutput {
   std::optional<Detections<BoxObjects>> boxes{};
   std::optional<Detections<CylinderObjects>> cylinders{};
   std::optional<Detections<PolygonObjects>> polygons{};
-  Objects as_objects(SourceLabelNames source_label_names = {}) const {
+  Objects as_objects(SourceLabelNames source_label_names) const {
     Objects out;
     out.timestamp_ns = timestamp_ns;
     out.source_label_names = std::move(source_label_names);

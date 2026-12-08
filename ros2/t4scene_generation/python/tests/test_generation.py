@@ -114,7 +114,10 @@ def test_tracks_as_annotations_or_output_snapshots():
             assert [row.timestamp_ns for row in outputs.outputs] == (
                 [STEP] if mode == "window" else [STEP, later]
             )
-            assert len(outputs.outputs[0].as_objects()) == 0
+            objects = outputs.outputs[0].as_objects(
+                source_label_names=outputs.meta.source_label_names
+            )
+            assert len(objects) == 0
 
 
 def test_generated_scene_ids():
@@ -659,7 +662,10 @@ class InstalledGenerationTest(unittest.TestCase):
                 path, CONFIGS / "range.yaml"
             ).build_range_with_outputs("sample", include_object_annotations=False)
             self.assertIsNone(output_scene.object_annotations)
-            by_time = {row.timestamp_ns: row.as_objects() for row in outputs.outputs}
+            by_time = {
+                row.timestamp_ns: row.as_objects(source_label_names=outputs.meta.source_label_names)
+                for row in outputs.outputs
+            }
             selected_times = np.ma.asarray(scene.object_annotations.timestamps_ns).compressed()
             self.assertEqual(set(by_time), set(selected_times.tolist()))
             for i in range(len(scene.timestamps_ns)):

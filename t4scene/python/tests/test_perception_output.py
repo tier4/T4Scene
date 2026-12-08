@@ -106,7 +106,7 @@ def test_output_metadata_identity(kind, scene_id):
 @pytest.mark.parametrize("dtype", [np.uint32, np.uint64])
 def test_perception_accepts_representable_numpy_timestamp(dtype):
     row = PerceptionOutput(dtype(7))
-    row.as_objects().validate()
+    row.as_objects(source_label_names={}).validate()
     batch = PerceptionOutputs(PerceptionOutputMetadata("scene"), [row])
     assert PerceptionOutputs.from_proto(batch.to_proto()).outputs[0].timestamp_ns == 7
 
@@ -118,3 +118,39 @@ def test_perception_rejects_invalid_unmasked_source_ids(ids):
     row = PerceptionOutput(7, boxes=Detections(BoxObjects(np.zeros((1, 3)), source_label=ids)))
     with pytest.raises(ValueError, match="source_label"):
         row.to_proto()
+
+
+@pytest.mark.parametrize("names", [{}, {7: "car", 42: "pedestrian"}])
+def test_only_batch_validation_requires_source_ids_to_be_in_its_map(names):
+    row = PerceptionOutput(
+        7, boxes=Detections(BoxObjects(np.zeros((1, 3)), source_label=np.array([-7])))
+    )
+    row.validate()
+    batch = PerceptionOutputs(PerceptionOutputMetadata("scene", source_label_names=names), [row])
+    wire = batch.to_proto(validate=False)
+    unchecked = PerceptionOutputs.from_proto(wire, validate=False)
+    assert unchecked.outputs[0].boxes.objects.source_label.tolist() == [-7]
+    assert unchecked.to_proto(validate=False) == wire
+    for check in (batch.validate, batch.to_proto, lambda: PerceptionOutputs.from_proto(wire)):
+        with pytest.raises(ValueError, match="source_label ID missing"):
+            check()
+
+
+def test_extract_objects_with_batch_vocabulary():
+    row = PerceptionOutput(
+        7, boxes=Detections(BoxObjects(np.zeros((1, 3)), source_label=np.array([-7])))
+    )
+    batch = PerceptionOutputs(
+        PerceptionOutputMetadata("scene", source_label_names={-7: "car"}), [row]
+    )
+    with pytest.raises(TypeError, match="source_label_names"):
+        row.as_objects()
+    objects = row.as_objects(source_label_names=batch.meta.source_label_names)
+    objects.validate()
+    assert objects.source_label_names[objects.boxes.source_label[0]] == "car"
+
+
+def test_source_vocabulary_accepts_distinct_ids_with_the_same_name():
+    names = dict.fromkeys(range(1, 32770), "car")
+    batch = PerceptionOutputs(PerceptionOutputMetadata("scene", source_label_names=names))
+    assert PerceptionOutputs.from_proto(batch.to_proto()).meta.source_label_names == names

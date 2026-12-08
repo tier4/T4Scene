@@ -13,9 +13,9 @@ from t4scene import PlanningOutputMetadata, PerceptionOutputMetadata, OutputProd
 from t4scene.data.camera import Camera, Cameras
 from t4scene.data.lidar import Lidar
 from t4scene.data.map import MapReference
-from t4scene.data.objects import CylinderObjects, Objects
+from t4scene.data.objects import BoxObjects, CylinderObjects, Objects
 from t4scene import PerceptionOutputs, PlanningOutputs, PlanningOutput
-from t4scene.data.perception import PerceptionOutput
+from t4scene.data.perception import Detections, PerceptionOutput
 from t4scene.data.route import RouteData, RouteSegment, RouteSequence
 from t4scene.data.ego import EgoShape
 from t4scene.protobuf import common_pb2, planning_output_pb2, perception_output_pb2
@@ -577,10 +577,64 @@ def test_both_decoders_reject_invalid_module_outputs(cpp_exchange, rich_scene, t
     assert result.returncode != 0 and result.stderr
 
 
+@pytest.mark.parametrize(
+    "case",
+    [
+        "no_meta",
+        "scene_id",
+        "producer_name",
+        "revision",
+        "duplicate_time",
+        "missing_time",
+        "probability",
+        "public_label",
+        "duplicate_track",
+    ],
+)
+def test_both_decoders_reject_invalid_perception_outputs(cpp_exchange, tmp_path, case):
+    row = PerceptionOutput(
+        10,
+        boxes=Detections(
+            BoxObjects(np.zeros((1, 3)), labels=np.array([2]), track_ids=["box"]),
+            label_probabilities=np.array([0.75]),
+        ),
+        cylinders=Detections(CylinderObjects(np.zeros((1, 3)), track_ids=["cylinder"])),
+    )
+    batch = PerceptionOutputs(
+        PerceptionOutputMetadata("scene", OutputProducer("tracker", "v1")), [row]
+    )
+    wire = batch.to_proto()
+    observation = wire.outputs[0]
+    if case == "no_meta":
+        wire.ClearField("meta")
+    elif case == "scene_id":
+        wire.meta.scene_id = ""
+    elif case == "producer_name":
+        wire.meta.producer.name = ""
+    elif case == "revision":
+        wire.meta.producer.revision = ""
+    elif case == "duplicate_time":
+        wire.outputs.add().CopyFrom(observation)
+    elif case == "missing_time":
+        observation.ClearField("timestamp_ns")
+    elif case == "probability":
+        observation.boxes.label_probabilities.data = np.array([1.5], dtype="<f8").tobytes()
+    elif case == "public_label":
+        observation.boxes.objects.labels.data = np.array([99], dtype="<i8").tobytes()
+    elif case == "duplicate_track":
+        observation.cylinders.objects.track_ids.values[0].value = "box"
+    with pytest.raises(ValueError):
+        PerceptionOutputs.from_proto(wire)
+    source = tmp_path / "perception.pb"
+    source.write_bytes(wire.SerializeToString())
+    result = subprocess.run(
+        [cpp_exchange, "--perception", source, tmp_path / "out"], capture_output=True
+    )
+    assert result.returncode != 0 and result.stderr
+
+
 @pytest.mark.parametrize("empty", [True, False])
 def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
-    from t4scene.data.perception import Detections
-
     objects = rich_scene.object_annotations.at(rich_scene.current_index)
 
     def group(geometry):
@@ -588,21 +642,26 @@ def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
         return Detections(geometry, np.ma.array(np.full(n, 0.75), mask=np.arange(n) == 1))
 
     source_id = -(2**40)
-    objects.source_label_names = {source_id: "pedestrian.child"}
-    objects.boxes.source_label = np.full(len(objects.boxes), source_id, dtype=">i8")
+    names = {source_id: "pedestrian.child", 13: "barrel", -7: "cone"}
+    objects.boxes.source_label = np.ma.array(
+        np.full(len(objects.boxes), source_id, dtype=">i8"), mask=np.arange(len(objects.boxes)) == 1
+    )
+    objects.polygons.source_label = np.full(len(objects.polygons), -7)
+    cylinders = CylinderObjects(np.zeros((1, 3)), source_label=np.array([13]))
     objects.boxes.labels = np.ma.array(
         np.zeros(len(objects.boxes), dtype=np.int64), mask=np.arange(len(objects.boxes)) == 0
     )
     detection = PerceptionOutput(
         7,
         boxes=group(objects.boxes),
+        cylinders=group(cylinders),
         polygons=group(objects.polygons),
     )
     batch = PerceptionOutputs(
         PerceptionOutputMetadata(
             rich_scene.scene_metadata.scene_id,
             OutputProducer("tracker"),
-            objects.source_label_names,
+            names,
         ),
         [] if empty else [replace(detection, timestamp_ns=0), detection],
     )
@@ -613,12 +672,12 @@ def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
         perception_output_pb2.PerceptionOutputs.FromString(target.read_bytes())
     )
     assert decoded.to_proto() == batch.to_proto()
-    assert decoded.meta.source_label_names == {source_id: "pedestrian.child"}
+    assert decoded.meta.source_label_names == names
     for row in decoded.outputs:
         assert row.boxes.objects.labels.tolist()[:2] == [None, 0]
-        assert (
-            decoded.meta.source_label_names[row.boxes.objects.source_label[0]] == "pedestrian.child"
-        )
+        assert row.boxes.objects.source_label.tolist()[:2] == [source_id, None]
+        assert row.cylinders.objects.source_label.tolist() == [13]
+        assert row.polygons.objects.source_label.tolist() == [-7] * len(objects.polygons)
     assert "outputs" not in rich_scene.to_proto().DESCRIPTOR.fields_by_name
 
 
@@ -627,9 +686,6 @@ def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
     [({5: ""}, []), ({}, [0]), ({0: "a"}, []), ({1: "car"}, [0]), ({7: "car"}, [8])],
 )
 def test_invalid_perception_vocabulary(cpp_exchange, tmp_path, names, ids):
-    from t4scene.data.objects import BoxObjects
-    from t4scene.data.perception import Detections
-
     rows = [
         PerceptionOutput(
             i,

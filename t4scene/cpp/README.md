@@ -113,7 +113,8 @@ Create a `t4scene::PlanningOutputs batch{{scene.scene_metadata.scene_id}}`
 and append decisions to `batch.outputs`. For observations, use
 `t4scene::PerceptionOutputs` and populate `batch.meta.source_label_names`
 once when the detections carry source-specific IDs. Each known ID is a nonzero
-`int64_t`. Mask a row when its source ID is missing. Each record carries its
+`int64_t`. Mask a row when its source ID is missing. Use
+`row.as_objects(batch.meta.source_label_names)` to extract standalone objects. Each record carries its
 own timestamp. Encode a batch with
 `t4scene::protobuf::to_proto(batch)`.
 
@@ -125,7 +126,7 @@ own timestamp. Encode a batch with
 | Work in ego or local coordinates | `scene.reanchor()` uses the current ego pose when available. Supply `scene.reanchor(t4scene::Pose2D{x, y, yaw})` for an explicit origin in metres and radians. The result retains the same timestamps and current row. |
 | Align map geometry, find a lane's lights, or send maps between workers | Follow the [C++ map guide](maps.md) for the headers, encoding choice and resource lifetime. |
 | Validate Scene data | Call `scene.validate()` for structural checks. Use [consumer requirements](#declare-the-scene-inputs-a-consumer-needs) for required blocks and frame counts. |
-| Return or read a planner's trajectories | Append a `PlanningOutput` with a trajectory origin to `batch.outputs`. Include `<t4_scene/protobuf/scene.hpp>` for the codecs. See the [plan contract](../proto/README.md#ego-plans). |
+| Return or read a planner's trajectories | Append a `PlanningOutput` with a trajectory origin to `batch.outputs`. Include `<t4_scene/protobuf/scene.hpp>` for the codecs. See the [plan contract](../proto/README.md#planning-trajectories). |
 | Work with xtensor | Include `<t4_scene/xtensor.hpp>` in a consumer with xtensor installed. See [borrowing, copying and adapting arrays](tests/xtensor_test.cpp). |
 | Generate a Scene from ROS2 | Use the [ROS2 Scene generator](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/cpp/README.md) for bags and live message buffers. |
 
