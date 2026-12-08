@@ -4,7 +4,9 @@
 #include <iostream>
 #include <iterator>
 #include <t4_scene/protobuf/messages.hpp>
+#include <t4_scene/protobuf/plans.hpp>
 #include <t4_scene/protobuf/scene.hpp>
+#include <t4_scene/protobuf/tag_sets.hpp>
 #include <t4_scene/requirements.hpp>
 
 namespace codec = t4scene::protobuf;
@@ -31,22 +33,91 @@ T4Scene native_scene() {
   return edited;
 }
 
+std::string read_file(const char *path) {
+  std::ifstream input(path, std::ios::binary);
+  if (!input)
+    throw std::runtime_error("cannot open input");
+  return std::string(std::istreambuf_iterator<char>(input), {});
+}
+
+void write_file(const char *path, const std::string &bytes) {
+  std::ofstream output(path, std::ios::binary);
+  output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+  if (!output)
+    throw std::runtime_error("cannot write output");
+}
+
+// Decode the plans in INPUT.pb, or make one natively, and encode them again.
+void exchange_plans(const std::string &input, const char *output) {
+  EgoPlans plans;
+  if (input == "--make") {
+    T4Scene scene = native_scene();
+    plans.source = PlanSource{"native-planner"};
+    plans.plans.push_back(EgoPlan::for_scene(
+        scene, Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3}),
+        100));
+    if (plans.find(scene)->timestamps_ns().at(1) != 400)
+      throw std::runtime_error("plan pose times do not follow its anchor");
+  } else {
+    auto message = codec::parse<wire::EgoPlans>(read_file(input.c_str()));
+    plans = codec::from_proto(message);
+    message.Clear(); // Decoded arrays must not depend on the message lifetime.
+  }
+  write_file(output, codec::serialize(codec::to_proto(plans)));
+}
+
+// --tags IN OUT: decode a tag set and encode it again.
+// --project TAGS SCENE OUT window|anchor: the Scene with the tags the set
+// projects.
+int tag_modes(int argc, char **argv) {
+  const std::string mode = argv[1];
+  if (mode == "--tags" && argc == 4) {
+    auto tags =
+        codec::from_proto(codec::parse<wire::TagSet>(read_file(argv[2])));
+    write_file(argv[3], codec::serialize(codec::to_proto(tags)));
+    return 0;
+  }
+  if (mode == "--project" && argc == 6) {
+    auto tags =
+        codec::from_proto(codec::parse<wire::TagSet>(read_file(argv[2])));
+    auto scene =
+        codec::from_proto(codec::parse<wire::T4Scene>(read_file(argv[3])));
+    const std::string scope = argv[5];
+    if (scope != "window" && scope != "anchor")
+      throw std::invalid_argument("scope must be window or anchor");
+    scene.scene_metadata.tags = tags.scene_tags(
+        scene, scope == "window" ? TagScope::Window : TagScope::Anchor);
+    write_file(argv[4], codec::serialize(codec::to_proto(scene)));
+    return 0;
+  }
+  return -1;
+}
+
 int main(int argc, char **argv) {
   try {
+    if (argc == 4 && std::string(argv[1]) == "--plans") {
+      exchange_plans(argv[2], argv[3]);
+      return 0;
+    }
+    if (argc >= 2 && (std::string(argv[1]) == "--tags" ||
+                      std::string(argv[1]) == "--project")) {
+      const int status = tag_modes(argc, argv);
+      if (status < 0)
+        throw std::invalid_argument(
+            "usage: --tags IN OUT | --project TAGS SCENE OUT SCOPE");
+      return status;
+    }
     const bool check_fields = argc >= 3 && std::string(argv[2]) == "--require";
     if (!check_fields && argc != 3 && argc != 5 && argc != 6)
       throw std::invalid_argument(
           "usage: scene_exchange INPUT.pb|--make "
-          "OUTPUT.pb [START STOP | X Y YAW] or INPUT.pb --require [FIELD ...]");
+          "OUTPUT.pb [START STOP | X Y YAW] or INPUT.pb --require [FIELD ...] "
+          "or --plans INPUT.pb|--make OUTPUT.pb");
     T4Scene scene;
     if (std::string(argv[1]) == "--make") {
       scene = native_scene();
     } else {
-      std::ifstream input(argv[1], std::ios::binary);
-      if (!input)
-        throw std::runtime_error("cannot open input");
-      auto message = codec::parse<wire::T4Scene>(
-          std::string(std::istreambuf_iterator<char>(input), {}));
+      auto message = codec::parse<wire::T4Scene>(read_file(argv[1]));
       scene = codec::from_proto(message);
       message
           .Clear(); // Decoded arrays must not depend on the message lifetime.
@@ -79,11 +150,7 @@ int main(int argc, char **argv) {
       if (map_to_scene(scene) != map_to_scene(scene.current_frame()))
         throw std::runtime_error("inconsistent map registration");
     }
-    const auto bytes = codec::serialize(codec::to_proto(scene));
-    std::ofstream output(argv[2], std::ios::binary);
-    output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    if (!output)
-      throw std::runtime_error("cannot write output");
+    write_file(argv[2], codec::serialize(codec::to_proto(scene)));
     return 0;
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

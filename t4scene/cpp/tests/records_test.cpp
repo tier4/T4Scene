@@ -3,8 +3,10 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <t4_scene/plan.hpp>
 #include <t4_scene/requirements.hpp>
 #include <t4_scene/scene.hpp>
+#include <t4_scene/tag_set.hpp>
 
 using namespace t4scene;
 namespace {
@@ -113,7 +115,8 @@ void consumer_requirements_check_block_and_frame_coverage() {
   scene.goal_poses_3d.emplace(std::vector<uint64_t>{3, 4, 4});
   goal.validate(scene);
   rejects<std::invalid_argument>([] { SceneRequirements{{"routes"}}; });
-  rejects<std::invalid_argument>([] { SceneRequirements{{}, {"goal_poses_3d"}}; });
+  rejects<std::invalid_argument>(
+      [] { SceneRequirements{{}, {"goal_poses_3d"}}; });
   rejects<std::invalid_argument>([] { SceneRequirements{{}, {}, -1, 0}; });
   rejects<std::invalid_argument>([] { SceneRequirements{{}, {}, 0, -1}; });
 }
@@ -257,10 +260,8 @@ void validation_distinguishes_invalid_missing_and_empty() {
 void goals_are_rigid_transforms_or_missing() {
   auto scene = make_scene();
   const auto nan = std::numeric_limits<double>::quiet_NaN();
-  const Transform3D pose{0.6, -0.8, 0, 1,
-                         0.8,  0.6, 0, 2,
-                           0,    0, 1, 0,
-                           0,    0, 0, 1};
+  const Transform3D pose{0.6, -0.8, 0, 1, 0.8, 0.6, 0, 2,
+                         0,   0,    1, 0, 0,   0,   0, 1};
   std::vector<double> goals(pose.begin(), pose.end());
   goals.insert(goals.end(), pose.begin(), pose.end());
   goals.resize(3 * pose.size(), nan);
@@ -353,7 +354,8 @@ void position_covariances_are_symmetric_and_rotate_with_the_scene() {
   // The rule's tolerance is on the smallest eigenvalue, 1e-9 * (1 + trace),
   // as in the Python SDK: -8e-10 passes, -1e-5 beside a unit variance fails.
   auto with_first = [&](std::vector<double> first) {
-    first.insert(first.end(), {1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1});
+    first.insert(first.end(),
+                 {1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1});
     auto edited = scene;
     edited.ego->position_covariances_3d =
         Array<double>::from_values(std::move(first), {3, 3, 3});
@@ -422,6 +424,181 @@ void start_poses_are_rigid_transforms_or_missing() {
   rejects<std::invalid_argument>(
       [&] { SceneRequirements{{"start"}}.validate(scene); });
 }
+
+void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
+  T4Scene scene;
+  scene.scene_metadata.scene_id = "drive/0001";
+  scene.timestamps_ns = Array<int64_t>::from_values({1000, 1100, 1200}, {3});
+  scene.current_index = 1;
+  // Two candidates of two poses: x, y, yaw in the anchor's vehicle axes.
+  auto plan = EgoPlan::for_scene(
+      scene,
+      Array<double>::from_values({1, 0, 0, 2, 0, 0, 1, 0.5, 0.1, 2, 1, 0.2},
+                                 {2, 2, 3}),
+      100, Array<double>::from_values({0.9, 0.1}, {2}));
+  plan.validate();
+  check(plan.scene_id == "drive/0001" && plan.timestamp_ns == 1100,
+        "plan is keyed to the Scene anchor");
+  const auto times = plan.timestamps_ns();
+  check(times.shape() == std::vector<uint64_t>{2} && times.at(0) == 1200 &&
+            times.at(1) == 1300,
+        "the first pose is one interval after the anchor");
+  check(plan.is_for(scene), "plan belongs to its Scene");
+  auto moved = scene;
+  moved.current_index = 2;
+  auto other = scene;
+  other.scene_metadata.scene_id = "drive/0002";
+  check(!plan.is_for(moved) && !plan.is_for(other),
+        "another anchor or Scene has no plan");
+
+  EgoPlans plans{
+      {plan}, PlanSource{"planner", "1.2", std::nullopt, {"ego", "lidar"}, 25}};
+  plans.validate();
+  check(plans.find(scene) == &plans.plans[0] && plans.find(other) == nullptr,
+        "plans are found by Scene anchor");
+  plans.plans.push_back(plan);
+  rejects<std::invalid_argument>([&] { plans.validate(); });
+
+  const auto invalid = [&](auto edit) {
+    auto changed = plan;
+    edit(changed);
+    rejects<std::invalid_argument>([&] { changed.validate(); });
+  };
+  invalid([](EgoPlan &p) { p.scene_id.clear(); });
+  invalid([](EgoPlan &p) { p.turn_indicator = 5; });
+  plan.turn_indicator = 2;
+  plan.validate();
+  invalid([](EgoPlan &p) { p.interval_ns = 0; });
+  invalid([](EgoPlan &p) {
+    p.timestamp_ns = std::numeric_limits<int64_t>::max() - 150;
+  });
+  invalid([](EgoPlan &p) { p.poses = Array<double>({2, 2, 2}); });
+  invalid([](EgoPlan &p) { p.poses = Array<double>({0, 2, 3}); });
+  invalid([](EgoPlan &p) { p.poses = Array<double>({2, 0, 3}); });
+  invalid([](EgoPlan &p) {
+    p.poses = p.poses.clone();
+    p.poses.set(0, std::numeric_limits<double>::quiet_NaN());
+  });
+  invalid([](EgoPlan &p) {
+    p.poses = p.poses.clone();
+    p.poses.set_mask(std::vector<uint8_t>(12, 1));
+  });
+  invalid([](EgoPlan &p) { p.scores = Array<double>({3}); });
+  invalid([](EgoPlan &p) {
+    p.scores = Array<double>::from_values(
+        {1, std::numeric_limits<double>::infinity()}, {2});
+  });
+  invalid([](EgoPlan &p) { p.scene_sha256 = std::string(64, 'A'); });
+  invalid([](EgoPlan &p) { p.scene_sha256 = std::string(63, 'a'); });
+  plan.scene_sha256 = std::string(64, 'a');
+  plan.validate();
+
+  const auto invalid_source = [&](auto edit) {
+    EgoPlans changed{{plan}, PlanSource{"planner"}};
+    edit(*changed.source);
+    rejects<std::invalid_argument>([&] { changed.validate(); });
+  };
+  invalid_source([](PlanSource &s) { s.name.clear(); });
+  invalid_source([](PlanSource &s) { s.revision = ""; });
+  invalid_source([](PlanSource &s) { s.training_data = ""; });
+  invalid_source([](PlanSource &s) { s.inputs = {"radar"}; });
+  invalid_source([](PlanSource &s) { s.inputs = {"map", "map"}; });
+  PlanSource every{"planner"};
+  every.inputs = plan_inputs();
+  every.validate();
+}
+
+void object_probabilities_are_ranged_and_sliced_with_their_objects() {
+  BoxAnnotations boxes;
+  boxes.positions = Array<double>({3, 3});
+  boxes.label_probabilities = Array<double>::from_values({0.9, 0.4, 1.0}, {3});
+  boxes.label_probabilities->set_mask(std::vector<uint8_t>{0, 1, 0});
+  boxes.existence_probabilities =
+      Array<double>::from_values({0.7, 0.7, 0.6}, {3});
+  scene_detail::check_objects(boxes);
+  const auto last = scene_detail::cut_columns(boxes, 2, 1);
+  check(last.label_probabilities->at(0) == 1.0 &&
+            last.existence_probabilities->at(0) == 0.6,
+        "probabilities are sliced with their objects");
+  for (double bad : {1.5, -0.1, std::numeric_limits<double>::quiet_NaN()}) {
+    auto changed = boxes;
+    changed.existence_probabilities =
+        Array<double>::from_values({0.7, bad, 0.6}, {3});
+    rejects<std::invalid_argument>(
+        [&] { scene_detail::check_objects(changed); });
+  }
+  auto short_column = boxes;
+  short_column.label_probabilities = Array<double>({2});
+  rejects<std::invalid_argument>(
+      [&] { scene_detail::check_objects(short_column); });
+}
+
+void scene_provenance_is_checked_and_follows_slices() {
+  BoxAnnotations boxes;
+  boxes.positions = Array<double>({2, 3});
+  boxes.class_names =
+      std::vector<std::optional<std::string>>{"vehicle.car", std::nullopt};
+  scene_detail::check_objects(boxes);
+  const auto second = scene_detail::cut_columns(boxes, 1, 1);
+  check(second.class_names && second.class_names->size() == 1 &&
+            !second.class_names->at(0),
+        "class names are sliced with their objects");
+  auto empty_name = boxes;
+  empty_name.class_names->at(0) = std::string();
+  rejects<std::invalid_argument>(
+      [&] { scene_detail::check_objects(empty_name); });
+  auto short_names = boxes;
+  short_names.class_names->pop_back();
+  rejects<std::invalid_argument>(
+      [&] { scene_detail::check_objects(short_names); });
+
+  auto scene = make_scene();
+  scene.scene_metadata.vehicle_id = "vehicle-7";
+  scene.annotations.emplace();
+  scene.annotations->available =
+      Array<bool>::from_values({true, true, true}, {3});
+  scene.annotations->source = AnnotationSource::Online;
+  scene.validate();
+  const auto sliced = scene.slice_time(0, 2);
+  check(sliced.annotations->source == AnnotationSource::Online &&
+            sliced.scene_metadata.vehicle_id == std::string("vehicle-7"),
+        "the annotation source and vehicle follow a slice");
+}
+
+void tag_sets_project_their_intervals_onto_a_scene() {
+  T4Scene scene;
+  scene.timestamps_ns = Array<int64_t>::from_values({8, 9, 10, 11, 12}, {5});
+  scene.current_index = 2;
+  TagSet tags{AnnotationSource::AutoLabel, "0.1", "vehicle-1", {}, "classifier 2.3"};
+  tags.intervals.push_back(
+      {0, 10, {{"lateral", "follow_lane"}, {"event", "cruising"}}});
+  tags.intervals.push_back({10, 18, {{"lateral", "turn_left"}}, 10});
+  tags.intervals.push_back({11, 11, {{"event", "stopped"}}});
+  tags.intervals.push_back({20, 30, {{"lateral", "follow_lane"}}});
+  tags.validate();
+  const std::vector<std::string> window{"lateral:follow_lane", "event:cruising",
+                                        "lateral:turn_left", "event:stopped"};
+  check(tags.scene_tags(scene) == window,
+        "a window gets every interval it meets");
+  // Half open: the anchor at 10 is in the turn, not the lane before it.
+  check(tags.scene_tags(scene, TagScope::Anchor) ==
+            std::vector<std::string>{"lateral:turn_left"},
+        "the anchor gets the intervals holding it");
+  auto invalid = [&](auto edit) {
+    auto changed = tags;
+    edit(changed);
+    rejects<std::invalid_argument>([&] { changed.validate(); });
+  };
+  invalid([](TagSet &t) { t.intervals[0].end_ns = -1; });
+  invalid([](TagSet &t) { t.intervals[1].key_ns = 99; });
+  invalid([](TagSet &t) { t.intervals[0].tags.clear(); });
+  invalid([](TagSet &t) { t.intervals[0].tags[0].first = "lat:eral"; });
+  invalid([](TagSet &t) { t.intervals[0].tags[0].second = " turn"; });
+  invalid(
+      [](TagSet &t) { t.intervals[0].tags.push_back(t.intervals[0].tags[0]); });
+  invalid([](TagSet &t) { t.vehicle_id.clear(); });
+  invalid([](TagSet &t) { t.source = AnnotationSource::Unspecified; });
+}
 } // namespace
 
 int main() {
@@ -436,6 +613,10 @@ int main() {
     goals_are_rigid_transforms_or_missing();
     position_covariances_are_symmetric_and_rotate_with_the_scene();
     start_poses_are_rigid_transforms_or_missing();
+    a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses();
+    object_probabilities_are_ranged_and_sliced_with_their_objects();
+    scene_provenance_is_checked_and_follows_slices();
+    tag_sets_project_their_intervals_onto_a_scene();
     std::cout
         << "Native data ownership, selection and validation scenarios passed\n";
     return 0;

@@ -1,4 +1,6 @@
 #pragma once
+#include "t4_scene/protobuf/common.pb.h"
+#include "t4_scene/protobuf/ego_plan.pb.h"
 #include "t4_scene/protobuf/t4_scene.pb.h"
 #include <stdexcept>
 #include <string>

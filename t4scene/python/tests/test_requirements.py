@@ -59,3 +59,12 @@ def test_goal_accepts_a_masked_column():
     scene.goal_poses_3d = None
     with pytest.raises(ValueError, match="missing Scene fields: goal, route"):
         SceneRequirements(fields={"goal", "route"}).validate(scene)
+
+
+def test_field_members_name_a_scene_member_for_every_field():
+    from dataclasses import fields as dataclass_fields
+
+    from t4scene.requirements import FIELD_MEMBERS
+
+    members = {field.name for field in dataclass_fields(T4Scene)}
+    assert set(FIELD_MEMBERS.values()) <= members

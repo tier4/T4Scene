@@ -99,6 +99,13 @@ def write_block(source, target, *, exclude=()):
             value = optional_timestamp(value, f"{target.DESCRIPTOR.name} timestamp_ns")
             if value is None:
                 continue
+        if descriptor.enum_type is not None:
+            # An enum travels as its value name in lower case, e.g. "online" for ONLINE.
+            entry = descriptor.enum_type.values_by_name.get(str(value).upper())
+            if entry is None or entry.number == 0:
+                raise ValueError(f"unsupported {target.DESCRIPTOR.name}.{field.name}: {value!r}")
+            setattr(target, field.name, entry.number)
+            continue
         if descriptor.message_type is None:
             setattr(target, field.name, value)
             continue
@@ -123,6 +130,12 @@ def read_fields(message, *, exclude=(), lazy_strings=False):
     values = {}
     for field, value in message.ListFields():
         if field.name in exclude:
+            continue
+        if field.enum_type is not None:
+            entry = field.enum_type.values_by_number.get(value)
+            if entry is None:
+                raise ValueError(f"unknown {message.DESCRIPTOR.name}.{field.name} value {value}")
+            values[field.name] = entry.name.lower()
             continue
         if field.message_type is None:
             values[field.name] = value

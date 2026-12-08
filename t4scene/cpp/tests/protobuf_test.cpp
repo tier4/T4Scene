@@ -1,6 +1,7 @@
 #include "t4_scene/protobuf/arrays.hpp"
 #include "t4_scene/protobuf/messages.hpp"
 #include "t4_scene/protobuf/model_data.hpp"
+#include "t4_scene/protobuf/plans.hpp"
 #include "t4_scene/protobuf/routes.hpp"
 #include "t4_scene/protobuf/scene.hpp"
 #include <algorithm>
@@ -66,8 +67,7 @@ void check_reanchor_roundtrip() {
   scene.timestamps_ns = Array<int64_t>::from_values({0, 1}, {2});
   scene.global_origin_3d =
       Transform3D{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1e-9, 0, 0, 1};
-  const Transform3D goal{1, 0, 0, x, 0, 1, 0, y + 1,
-                        0, 0, 1, 4, 1e-9, 0, 0, 1};
+  const Transform3D goal{1, 0, 0, x, 0, 1, 0, y + 1, 0, 0, 1, 4, 1e-9, 0, 0, 1};
   std::vector<double> goals(goal.begin(), goal.end());
   goals.resize(32);
   scene.goal_poses_3d = Array<double>::from_values(std::move(goals), {2, 4, 4});
@@ -86,7 +86,7 @@ void check_reanchor_roundtrip() {
 
   auto &ego = scene.ego.emplace();
   const Transform3D ego_pose{1, 0, 0, x, 0, 1, 0, y + 1,
-                            0, 0, 1, 0, 0, 0, 0, 1};
+                             0, 0, 1, 0, 0, 0, 0, 1};
   std::vector<double> poses(ego_pose.begin(), ego_pose.end());
   poses.insert(poses.end(), ego_pose.begin(), ego_pose.end());
   ego.poses_3d = Array<double>::from_values(std::move(poses), {2, 4, 4});
@@ -117,7 +117,8 @@ void check_reanchor_roundtrip() {
             "reanchor must preserve the rotated one-metre offset");
   };
   const auto local_frame = local.current_frame();
-  check_offset(local_frame.goal_pose_3d->at(3), local_frame.goal_pose_3d->at(7));
+  check_offset(local_frame.goal_pose_3d->at(3),
+               local_frame.goal_pose_3d->at(7));
   check_offset(local_frame.ego_status->ego_pose_3d->at(3),
                local_frame.ego_status->ego_pose_3d->at(7));
   const auto &local_polygon = *local_frame.annotations->polygons;
@@ -150,6 +151,81 @@ void check_reanchor_roundtrip() {
               restored.ego->position_covariances_3d->masked(9) &&
               restored.ego->position_covariances_3d->masked(17),
           "a position covariance and its missing row must survive Protobuf");
+}
+
+void check_plan_roundtrip() {
+  t4scene::EgoPlans plans;
+  plans.source = t4scene::PlanSource{
+      "planner", "1.2", "lists/2026-12/train", {"ego", "map"}, 25};
+  plans.plans.push_back(
+      {"drive/0001", 1100, 100,
+       t4scene::Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3}),
+       t4scene::Array<double>::from_values({0.9}, {1})});
+  plans.plans.push_back(
+      {"drive/0002", 5000, 250,
+       t4scene::Array<double>::from_values({1, 0, 0}, {1, 1, 3})});
+  plans.plans[0].turn_indicator = 3;
+  plans.plans[0].scene_sha256 = std::string(64, 'b');
+  auto message = parse<wire::EgoPlans>(serialize(to_proto(plans)));
+  const auto restored = from_proto(message);
+  message.Clear(); // Decoded arrays must not depend on the message lifetime.
+  require(restored.plans.size() == 2 && restored.source &&
+              restored.source->name == "planner" &&
+              restored.source->revision == "1.2" &&
+              restored.source->training_data == "lists/2026-12/train" &&
+              restored.source->inputs ==
+                  std::vector<std::string>{"ego", "map"} &&
+              restored.source->parameters == uint64_t{25},
+          "plans keep their source and count");
+  const auto &first = restored.plans[0];
+  require(first.scene_id == "drive/0001" && first.timestamp_ns == 1100 &&
+              first.interval_ns == 100 && first.poses.at(4) == 0.5 &&
+              first.scores && first.scores->at(0) == 0.9,
+          "plan fields round-trip");
+  require(first.turn_indicator == 3, "the turn decision round-trips");
+  require(restored.plans[0].scene_sha256 == std::string(64, 'b'),
+          "the Scene digest round-trips");
+  require(!restored.plans[1].scores && !restored.plans[1].turn_indicator &&
+              !restored.plans[1].scene_sha256,
+          "absent optional plan fields stay absent");
+  require(!from_proto(to_proto(t4scene::EgoPlans{})).source,
+          "an absent source stays absent");
+  const auto named = from_proto(
+      to_proto(t4scene::EgoPlans{{}, t4scene::PlanSource{"planner"}}));
+  require(named.source && !named.source->revision &&
+              !named.source->training_data && named.source->inputs.empty() &&
+              !named.source->parameters,
+          "a source states only what it was given");
+
+  const auto rejected = [](const auto &wire_message) {
+    try {
+      from_proto(wire_message);
+    } catch (const std::invalid_argument &) {
+      return true;
+    }
+    return false;
+  };
+  const auto valid = to_proto(plans.plans[0]);
+  auto missing = valid;
+  missing.clear_poses();
+  auto narrow = valid;
+  *narrow.mutable_poses() = to_array<float>({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3});
+  auto unset = valid;
+  unset.set_interval_ns(0);
+  auto indicator = valid;
+  indicator.set_turn_indicator(5);
+  auto digest = valid;
+  digest.set_scene_sha256("not a digest");
+  wire::EgoPlans twice;
+  *twice.add_plans() = valid;
+  *twice.add_plans() = valid;
+  wire::EgoPlans unknown_input;
+  unknown_input.mutable_source()->set_name("planner");
+  unknown_input.mutable_source()->add_inputs("radar");
+  require(rejected(missing) && rejected(narrow) && rejected(unset) &&
+              rejected(indicator) && rejected(digest) && rejected(twice) &&
+              rejected(unknown_input),
+          "invalid plan wires are rejected");
 }
 
 int main(int argc, char **argv) {
@@ -276,6 +352,7 @@ int main(int argc, char **argv) {
     require(rejected, "out-of-range route indices rejected");
     check_map_alignment_roundtrip();
     check_reanchor_roundtrip();
+    check_plan_roundtrip();
     return 0;
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

@@ -136,6 +136,8 @@ void check_columns(const Group &value, std::size_t count) {
   check_column(value.accelerations, count, {2});
   check_column(value.labels, count);
   check_column(value.orientations, count, {4});
+  check_column(value.label_probabilities, count);
+  check_column(value.existence_probabilities, count);
   if constexpr (std::is_same_v<Group, PolygonAnnotations>) {
     check_column(value.heights, count);
     check_column(value.footprint_available, count);
@@ -152,12 +154,22 @@ Group cut_columns(const Group &value, std::size_t first, std::size_t count) {
   out.accelerations = cut(value.accelerations, first, count);
   out.labels = cut(value.labels, first, count);
   out.orientations = cut(value.orientations, first, count);
+  out.label_probabilities = cut(value.label_probabilities, first, count);
+  out.existence_probabilities =
+      cut(value.existence_probabilities, first, count);
   if (value.track_ids) {
     require(first <= value.track_ids->size() &&
                 count <= value.track_ids->size() - first,
             "track ID slice out of bounds");
     out.track_ids.emplace(value.track_ids->begin() + first,
                           value.track_ids->begin() + first + count);
+  }
+  if (value.class_names) {
+    require(first <= value.class_names->size() &&
+                count <= value.class_names->size() - first,
+            "class name slice out of bounds");
+    out.class_names.emplace(value.class_names->begin() + first,
+                            value.class_names->begin() + first + count);
   }
   if constexpr (std::is_same_v<Group, PolygonAnnotations>) {
     out.heights = cut(value.heights, first, count);
@@ -194,6 +206,8 @@ template <typename Group> void check_objects(const Group &group) {
   const auto n = object_count(group);
   check_columns(group, n);
   check_range<int64_t>(group.labels, 0, 12);
+  check_range<double>(group.label_probabilities, 0.0, 1.0);
+  check_range<double>(group.existence_probabilities, 0.0, 1.0);
   if (group.orientations) {
     for (std::size_t i = 0; i < n; ++i) {
       double squared = 0;
@@ -211,6 +225,12 @@ template <typename Group> void check_objects(const Group &group) {
   }
   if (group.track_ids)
     require(group.track_ids->size() == n, "track ID count mismatch");
+  if (group.class_names) {
+    require(group.class_names->size() == n, "class name count mismatch");
+    for (const auto &name : *group.class_names)
+      require(!name || !name->empty(),
+              "class names must be nonempty when known");
+  }
 }
 using Vertex = std::array<long double, 2>;
 inline long double cross(const Vertex &a, const Vertex &b, const Vertex &c) {
@@ -497,7 +517,8 @@ inline void check_ids(const Annotations &objects,
 }
 } // namespace scene_detail
 
-// Validate the shared physical data contract independently of consumer profiles.
+// Validate the shared physical data contract independently of consumer
+// profiles.
 inline void T4Scene::validate() const {
   using namespace scene_detail;
   const auto count = size();
@@ -556,6 +577,9 @@ inline void T4Scene::validate() const {
     check_column(s.timestamps_ns, count);
     require(!s.values.timestamp_ns,
             "packed annotations cannot have a batch timestamp");
+    require(s.source >= AnnotationSource::Unspecified &&
+                s.source <= AnnotationSource::AutoLabel,
+            "unknown annotation source");
     check_annotations(s.values);
     check_group(s.values.boxes, s.box_offsets, s.available);
     check_group(s.values.cylinders, s.cylinder_offsets, s.available);
@@ -683,6 +707,7 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
       s.cylinder_offsets = rebase(*annotations->cylinder_offsets, start, count);
     if (annotations->polygon_offsets)
       s.polygon_offsets = rebase(*annotations->polygon_offsets, start, count);
+    s.source = annotations->source;
   }
   if (traffic_lights) {
     auto &s = out.traffic_lights.emplace();

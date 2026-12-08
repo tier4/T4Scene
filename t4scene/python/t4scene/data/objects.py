@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from enum import IntEnum
 from typing import TYPE_CHECKING, Sequence
 
@@ -48,6 +48,12 @@ class ObjectCategory(IntEnum):
     UNDER_DRIVABLE = 12  # Safe to drive under, e.g. an overpass.
 
 
+#: Per-object string columns: rows are strings or None, not arrays.
+_STRING_COLUMNS = ("track_ids", "class_names")
+#: AnnotationSequence.source: who made the annotations.
+ANNOTATION_SOURCES = ("human", "online", "auto_label")
+
+
 @dataclass(slots=True)
 class ObjectAttributes:
     """One row per observed object; None fields are absent.
@@ -67,6 +73,12 @@ class ObjectAttributes:
         None  # [N] stable source IDs; None per row if identity is unavailable.
     )
     orientations: Array | None = None  # [N,4]: object -> Frame quaternion, x/y/z/w
+    # [N] in [0,1], masked where unknown: the producer's probability that labels[i] is the
+    # object's class, and that the object exists. None: the producer stated none.
+    label_probabilities: Array | None = field(default=None, kw_only=True)
+    existence_probabilities: Array | None = field(default=None, kw_only=True)
+    # [N]: the source's own class name for each object, verbatim; None per row if unknown.
+    class_names: Sequence[str | None] | None = field(default=None, kw_only=True)
 
     @validate_snapshot
     def validate(self) -> None:
@@ -79,8 +91,20 @@ class ObjectAttributes:
             ("accelerations", (2,)),
             ("labels", ()),
             ("orientations", (4,)),
+            ("label_probabilities", ()),
+            ("existence_probabilities", ()),
         ):
             validate_shape(getattr(self, name), (count, *tail), name)
+        for name in ("label_probabilities", "existence_probabilities"):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            values = np.ma.asarray(value)
+            if values.dtype.kind != "f":
+                raise ValueError(f"{name} must be floating point")
+            known = values.compressed()
+            if not (np.isfinite(known).all() and (known >= 0).all() and (known <= 1).all()):
+                raise ValueError(f"{name} must lie in [0, 1] where known")
         if self.orientations is not None:
             values = np.ma.asarray(self.orientations)
             mask = array_mask(values)
@@ -93,6 +117,11 @@ class ObjectAttributes:
                 raise ValueError("orientations must contain normalized finite quaternions")
         if self.track_ids is not None and len(self.track_ids) != count:
             raise ValueError("track_ids must align with positions")
+        if self.class_names is not None:
+            if len(self.class_names) != count:
+                raise ValueError("class_names must align with positions")
+            if any(not (v is None or (isinstance(v, str) and v)) for v in self.class_names):
+                raise ValueError("class_names must be nonempty strings or None")
         if self.labels is not None:
             labels = np.ma.asarray(self.labels)
             if labels.dtype.kind not in "iu":
@@ -120,7 +149,7 @@ class ObjectAttributes:
                 continue
             if value is None:
                 values[field.name] = None
-            elif field.name == "track_ids" and not isinstance(selection, slice):
+            elif field.name in _STRING_COLUMNS and not isinstance(selection, slice):
                 values[field.name] = tuple(value[int(i)] for i in indices)
             else:
                 values[field.name] = (
@@ -157,12 +186,14 @@ class ObjectAttributes:
             known = [getattr(group, name) for group in groups if getattr(group, name) is not None]
             if not known:
                 values[name] = np.empty((0, 3)) if name == "positions" else None
-            elif name == "track_ids":
+            elif name in _STRING_COLUMNS:
                 values[name] = tuple(
                     item
                     for group in groups
                     for item in (
-                        (None,) * len(group) if group.track_ids is None else group.track_ids
+                        (None,) * len(group)
+                        if getattr(group, name) is None
+                        else getattr(group, name)
                     )
                 )
             else:
@@ -343,6 +374,10 @@ class AnnotationSequence:
     cylinder_offsets: Array | None = None
     polygon_offsets: Array | None = None
     timestamps_ns: Array | None = None  # [T], batch times; mask unknown.
+    # Who made the annotations (ANNOTATION_SOURCES): "human"; "online", the vehicle's own
+    # perception output recorded while driving (causal); "auto_label", an offline
+    # auto-labeling model's output. None: not stated.
+    source: str | None = field(default=None, kw_only=True)
 
     def at(self, index):
         index = range(len(self.available))[index]
@@ -385,6 +420,8 @@ class AnnotationSequence:
 
     @validate_snapshot
     def validate(self, count):
+        if self.source is not None and self.source not in ANNOTATION_SOURCES:
+            raise ValueError(f"annotation source must be one of {', '.join(ANNOTATION_SOURCES)}")
         validate_timestamp(self.timestamps_ns, (count,), "annotation timestamps_ns")
         if self.values.timestamp_ns is not None:
             raise ValueError("packed objects use sequence timestamps, not one batch timestamp")

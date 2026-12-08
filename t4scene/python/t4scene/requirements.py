@@ -7,8 +7,8 @@ from .data.scene import T4Scene
 from .data.timestamps import validate_current_index
 
 
-# Public read names map to Scene members.
-_FIELD_MEMBERS = {
+# The public read name of each Scene block and the T4Scene member that holds it.
+FIELD_MEMBERS = {
     "ego": "ego",
     "annotations": "annotations",
     "map": "map",
@@ -34,7 +34,7 @@ class SceneRequirements:
     def __post_init__(self) -> None:
         fields = frozenset(self.fields)
         optional_fields = frozenset(self.optional_fields)
-        unknown = (fields | optional_fields) - _FIELD_MEMBERS.keys()
+        unknown = (fields | optional_fields) - FIELD_MEMBERS.keys()
         if unknown:
             raise ValueError(f"Unknown scene fields: {sorted(unknown, key=repr)}")
         for count in (self.history_frames, self.future_frames):
@@ -61,7 +61,7 @@ class SceneRequirements:
                 f"future {future}/{self.future_frames} (available/required)"
             )
         missing = sorted(
-            name for name in self.fields if getattr(scene, _FIELD_MEMBERS[name]) is None
+            name for name in self.fields if getattr(scene, FIELD_MEMBERS[name]) is None
         )
         if missing:
             noun = "field" if len(missing) == 1 else "fields"

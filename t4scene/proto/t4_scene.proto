@@ -3,79 +3,19 @@
 syntax = "proto3";
 package t4scene.protobuf;
 
-// Component timestamps identify the time represented by the accompanying data.
-// Raw samples use measurement time; interpolated or motion-compensated results
-// use their target time. Selecting a nearby sample or changing spatial axes alone
-// does not retime it. All times use int64 nanoseconds on a source-established
-// common clock. Missing times stay absent/masked; no implicit Scene-time fallback.
-// Original acquisition history and processing/arrival times are not encoded here.
-
-// Dense C-order, little-endian numeric data. Missing message = absent array.
-// Byte length must equal product(shape) * sizeof(dtype). Empty shape = scalar.
-// Each field fixes its dtype and every dimension but the leading count(s) in
-// its comment, e.g. "float64 [T,3]"; readers reject any other dtype or width.
-// Symbolic dimensions denote variable counts.
-message NumericArray {
-  enum DType {
-    UNSPECIFIED = 0;
-    BOOL = 1; // One byte per value, exactly 0 or 1.
-    INT32 = 2;
-    INT64 = 3;
-    FLOAT32 = 4;
-    FLOAT64 = 5;
-    UINT8 = 6;
-    UINT32 = 7;
-    UINT64 = 8;
-    INT8 = 9;
-    INT16 = 10;
-    UINT16 = 11;
-    FLOAT16 = 12; // IEEE 754 binary16.
-  }
-  DType dtype = 1;
-  repeated uint64 shape = 2;
-  bytes data = 3;
-  // Absent = unmasked ndarray. Present = one byte per element; 1 = missing.
-  // Underlying bytes at missing positions are zeroed by the encoder.
-  optional bytes mask = 4;
-}
-
-// Fixed-size values. Every field is required: absence is the enclosing
-// message field being unset, never a missing element.
-message Vector3 {
-  double x = 1;
-  double y = 2;
-  double z = 3;
-}
-message Matrix3x3 { // Row-major: m<row><column>.
-  double m00 = 1;
-  double m01 = 2;
-  double m02 = 3;
-  double m10 = 4;
-  double m11 = 5;
-  double m12 = 6;
-  double m20 = 7;
-  double m21 = 8;
-  double m22 = 9;
-}
-// Planar pose; (cos_yaw, sin_yaw) is a unit heading.
-message Pose2D {
-  double x = 1; // metres
-  double y = 2; // metres
-  double cos_yaw = 3;
-  double sin_yaw = 4;
-}
-// Rigid transform; the homogeneous [4,4] form has bottom row 0,0,0,1.
-message RigidTransform3D {
-  Matrix3x3 rotation = 1; // Proper rotation (orthonormal, det = +1).
-  Vector3 translation = 2; // metres
-}
+import "common.proto";
 
 message SceneMetadata {
   string scene_id = 1;
   optional string recording_id = 2;
   // Sample-level key:value labels; split at first colon, allow multiple values per key.
   repeated string tags = 3;
+  // Nonempty when set: the vehicle that recorded the Scene, as its source names it.
+  optional string vehicle_id = 4;
 }
+// Vehicle dimensions. Offsets are along the vehicle x axis from base_link, the
+// origin of the ego vehicle frame: on the ground plane, longitudinally at the
+// vehicle's reference point (for an Autoware vehicle, below the rear-axle centre).
 message EgoShape {
   optional double length = 1; // metres
   optional double width = 2;
@@ -104,12 +44,6 @@ message EgoSequence {
   // positive semidefinite; a row is fully known or fully masked.
   NumericArray position_covariances_3d = 15;
 }
-message OptionalString {
-  optional string value = 1;
-}
-message StringColumn {
-  repeated OptionalString values = 1;
-}
 // All geometry groups use the same ObjectCategory integer labels:
 // unknown=0, vehicle=1, car=2, truck=3, bus=4, motorcycle=5, bicycle=6,
 // pedestrian=7, trailer=8, animal=9, hazard=10, over_drivable=11,
@@ -123,6 +57,16 @@ message BoxAnnotations {
   StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
   NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
   NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
+  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // labels[i] is the object's class (a tracker's classification probability, an
+  // auto-labeler's score). Absent: the producer stated none, as for human labels.
+  NumericArray label_probabilities = 9;
+  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // the object exists. Absent: the producer stated none.
+  NumericArray existence_probabilities = 10;
+  // Optional [N]: the source's own class name for each object, verbatim (labels holds
+  // the public category); a missing row means unknown.
+  StringColumn class_names = 11;
 }
 message CylinderAnnotations {
   NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
@@ -133,6 +77,16 @@ message CylinderAnnotations {
   StringColumn track_ids = 6; // [N], known IDs unique across groups within a batch.
   NumericArray orientations = 7; // float64 [N,4], object-to-Frame/Scene xyzw quaternion.
   NumericArray dimensions = 8; // float64 [N,3], width/length/height in object axes, metres.
+  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // labels[i] is the object's class (a tracker's classification probability, an
+  // auto-labeler's score). Absent: the producer stated none, as for human labels.
+  NumericArray label_probabilities = 9;
+  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // the object exists. Absent: the producer stated none.
+  NumericArray existence_probabilities = 10;
+  // Optional [N]: the source's own class name for each object, verbatim (labels holds
+  // the public category); a missing row means unknown.
+  StringColumn class_names = 11;
 }
 message PolygonAnnotations {
   NumericArray positions = 1; // float64 [N,3], metres, Frame/Scene axes.
@@ -146,6 +100,16 @@ message PolygonAnnotations {
   NumericArray offsets = 9; // int64 [N+1], known vertex boundaries.
   NumericArray footprint_available = 10; // bool [N], known; false requires zero vertices.
   NumericArray heights = 11; // float64 [N], object-axis height, metres; not a 3D mesh.
+  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // labels[i] is the object's class (a tracker's classification probability, an
+  // auto-labeler's score). Absent: the producer stated none, as for human labels.
+  NumericArray label_probabilities = 12;
+  // Optional float64 [N] in [0,1]; masked: unknown. The producer's probability that
+  // the object exists. Absent: the producer stated none.
+  NumericArray existence_probabilities = 13;
+  // Optional [N]: the source's own class name for each object, verbatim (labels holds
+  // the public category); a missing row means unknown.
+  StringColumn class_names = 14;
 }
 message Annotations {
   BoxAnnotations boxes = 1;
@@ -160,6 +124,15 @@ message AnnotationSequence {
   NumericArray cylinder_offsets = 4; // int64 [T+1].
   NumericArray polygon_offsets = 5; // int64 [T+1], time-to-object boundaries, not vertex boundaries.
   NumericArray timestamps_ns = 6; // int64 [T], batch times; mask unknown times.
+  // Who made the annotations. They differ in what they may use: online output is
+  // causal, made without later observations; an auto-labeler sees the whole recording.
+  enum Source {
+    SOURCE_UNSPECIFIED = 0; // Not stated.
+    HUMAN = 1; // Annotated by people.
+    ONLINE = 2; // The vehicle's own perception output, recorded while driving.
+    AUTO_LABEL = 3; // An offline auto-labeling model's output.
+  }
+  Source source = 7;
 }
 message T4Scene {
   SceneMetadata scene_metadata = 1;
@@ -260,7 +233,7 @@ message Camera {
   Vector3 camera2ego_translation = 4; // Metres in ego axes.
   Matrix3x3 intrinsics = 5; // Calibrated to image's resolution.
   NumericArray distortion = 6; // float64 [D], source camera-model coefficients.
-  optional int64 timestamp_ns = 7; // Image reference time; may differ from Scene anchor.
+  optional int64 timestamp_ns = 7; // Image reference time; may differ from Scene anchor; absent: unknown.
   // Optional objects corrected to this image's reference time, in ego axes.
   Annotations annotations = 8;
 }
@@ -298,4 +271,27 @@ message ModelDataValue {
 }
 message ModelData {
   map<string, ModelDataValue> entries = 1;
+}
+
+// Time-ranged labels of a drive, kept and exchanged apart from Scenes, so a label
+// update never rewrites a Scene. A reader projects the intervals that meet a Scene
+// onto its SceneMetadata.tags.
+message Tag {
+  string key = 1; // Nonempty, no ':', no surrounding spaces.
+  string value = 2; // Nonempty, no surrounding spaces; its vocabulary is the source's.
+}
+// [start_ns, end_ns) on the recording clock, as Scene timestamps; end_ns == start_ns
+// is one instant.
+message TagInterval {
+  int64 start_ns = 1;
+  int64 end_ns = 2; // >= start_ns.
+  optional int64 key_ns = 3; // The moment that defines the interval, within it.
+  repeated Tag tags = 4; // Nonempty; a (key, value) pair at most once.
+}
+message TagSet {
+  AnnotationSequence.Source source = 1; // Who made the labels; not SOURCE_UNSPECIFIED.
+  string taxonomy_version = 2; // Nonempty: the vocabulary of the values.
+  optional string producer = 3; // The tool and version that wrote the set.
+  string vehicle_id = 4; // Nonempty: the drive whose clock the times use.
+  repeated TagInterval intervals = 5;
 }

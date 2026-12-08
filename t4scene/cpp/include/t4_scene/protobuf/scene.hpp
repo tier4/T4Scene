@@ -2,9 +2,10 @@
 
 #include <algorithm>
 #include <cstring>
-#include <t4_scene/scene.hpp>
 #include <t4_scene/protobuf/arrays.hpp>
 #include <t4_scene/protobuf/model_data.hpp>
+#include <t4_scene/protobuf/t4_scene.pb.h>
+#include <t4_scene/scene.hpp>
 #include <type_traits>
 
 namespace t4scene::protobuf {
@@ -49,7 +50,8 @@ template <typename T>
     out.set_mask({in.mask().begin(), in.mask().end()});
   return out;
 }
-inline void write(const ::t4scene::NumericArray &value, wire::NumericArray &out) {
+inline void write(const ::t4scene::NumericArray &value,
+                  wire::NumericArray &out) {
   std::visit([&](const auto &array) { write(array, out); }, value);
 }
 inline ::t4scene::NumericArray read_numeric(const wire::NumericArray &in) {
@@ -116,11 +118,12 @@ inline ::t4scene::Pose2D read(const wire::Pose2D &in) {
   require(scene_detail::close(c * c + s * s, 1, 1e-8), "invalid planar origin");
   return {in.x(), in.y(), std::atan2(s, c)};
 }
-inline void write(const ::t4scene::Transform3D &in, wire::RigidTransform3D &out) {
+inline void write(const ::t4scene::Transform3D &in,
+                  wire::RigidTransform3D &out) {
   scene_detail::check_pose(in.data());
-  write(::t4scene::Matrix3x3{in[0], in[1], in[2], in[4], in[5], in[6],
-                             in[8], in[9], in[10]},
-      *out.mutable_rotation());
+  write(::t4scene::Matrix3x3{in[0], in[1], in[2], in[4], in[5], in[6], in[8],
+                             in[9], in[10]},
+        *out.mutable_rotation());
   write(::t4scene::Vector3{in[3], in[7], in[11]}, *out.mutable_translation());
 }
 inline ::t4scene::Transform3D read(const wire::RigidTransform3D &in) {
@@ -169,11 +172,15 @@ inline ::t4scene::ModelData read(const wire::ModelData &in) {
   }
   return out;
 }
-inline void write(const ::t4scene::SceneMetadata &in, wire::SceneMetadata &out) {
+inline void write(const ::t4scene::SceneMetadata &in,
+                  wire::SceneMetadata &out) {
   out.Clear();
   out.set_scene_id(in.scene_id);
   if (in.recording_id) {
     out.set_recording_id(*in.recording_id);
+  }
+  if (in.vehicle_id) {
+    out.set_vehicle_id(*in.vehicle_id);
   }
   for (const auto &item : scene_detail::normalized_tags(in.tags))
     out.add_tags(item);
@@ -183,6 +190,9 @@ inline ::t4scene::SceneMetadata read(const wire::SceneMetadata &in) {
   out.scene_id = in.scene_id();
   if (in.has_recording_id()) {
     out.recording_id = in.recording_id();
+  }
+  if (in.has_vehicle_id()) {
+    out.vehicle_id = in.vehicle_id();
   }
   for (const auto &item : in.tags())
     out.tags.push_back(item);
@@ -333,7 +343,8 @@ inline ::t4scene::EgoSequence read(const wire::EgoSequence &in) {
   }
   return out;
 }
-inline void write(const ::t4scene::BoxAnnotations &in, wire::BoxAnnotations &out) {
+inline void write(const ::t4scene::BoxAnnotations &in,
+                  wire::BoxAnnotations &out) {
   out.Clear();
   if (in.positions) {
     write(*in.positions, *out.mutable_positions());
@@ -358,6 +369,15 @@ inline void write(const ::t4scene::BoxAnnotations &in, wire::BoxAnnotations &out
   }
   if (in.dimensions) {
     write(*in.dimensions, *out.mutable_dimensions());
+  }
+  if (in.label_probabilities) {
+    write(*in.label_probabilities, *out.mutable_label_probabilities());
+  }
+  if (in.existence_probabilities) {
+    write(*in.existence_probabilities, *out.mutable_existence_probabilities());
+  }
+  if (in.class_names) {
+    write(*in.class_names, *out.mutable_class_names());
   }
 }
 inline ::t4scene::BoxAnnotations read(const wire::BoxAnnotations &in) {
@@ -385,6 +405,16 @@ inline ::t4scene::BoxAnnotations read(const wire::BoxAnnotations &in) {
   }
   if (in.has_dimensions()) {
     out.dimensions = read_array<double>(in.dimensions());
+  }
+  if (in.has_label_probabilities()) {
+    out.label_probabilities = read_array<double>(in.label_probabilities());
+  }
+  if (in.has_existence_probabilities()) {
+    out.existence_probabilities =
+        read_array<double>(in.existence_probabilities());
+  }
+  if (in.has_class_names()) {
+    out.class_names = read(in.class_names());
   }
   return out;
 }
@@ -415,6 +445,15 @@ inline void write(const ::t4scene::CylinderAnnotations &in,
   if (in.dimensions) {
     write(*in.dimensions, *out.mutable_dimensions());
   }
+  if (in.label_probabilities) {
+    write(*in.label_probabilities, *out.mutable_label_probabilities());
+  }
+  if (in.existence_probabilities) {
+    write(*in.existence_probabilities, *out.mutable_existence_probabilities());
+  }
+  if (in.class_names) {
+    write(*in.class_names, *out.mutable_class_names());
+  }
 }
 inline ::t4scene::CylinderAnnotations
 read(const wire::CylinderAnnotations &in) {
@@ -442,6 +481,16 @@ read(const wire::CylinderAnnotations &in) {
   }
   if (in.has_dimensions()) {
     out.dimensions = read_array<double>(in.dimensions());
+  }
+  if (in.has_label_probabilities()) {
+    out.label_probabilities = read_array<double>(in.label_probabilities());
+  }
+  if (in.has_existence_probabilities()) {
+    out.existence_probabilities =
+        read_array<double>(in.existence_probabilities());
+  }
+  if (in.has_class_names()) {
+    out.class_names = read(in.class_names());
   }
   return out;
 }
@@ -481,6 +530,15 @@ inline void write(const ::t4scene::PolygonAnnotations &in,
   if (in.heights) {
     write(*in.heights, *out.mutable_heights());
   }
+  if (in.label_probabilities) {
+    write(*in.label_probabilities, *out.mutable_label_probabilities());
+  }
+  if (in.existence_probabilities) {
+    write(*in.existence_probabilities, *out.mutable_existence_probabilities());
+  }
+  if (in.class_names) {
+    write(*in.class_names, *out.mutable_class_names());
+  }
 }
 inline ::t4scene::PolygonAnnotations read(const wire::PolygonAnnotations &in) {
   ::t4scene::PolygonAnnotations out;
@@ -516,6 +574,16 @@ inline ::t4scene::PolygonAnnotations read(const wire::PolygonAnnotations &in) {
   }
   if (in.has_heights()) {
     out.heights = read_array<double>(in.heights());
+  }
+  if (in.has_label_probabilities()) {
+    out.label_probabilities = read_array<double>(in.label_probabilities());
+  }
+  if (in.has_existence_probabilities()) {
+    out.existence_probabilities =
+        read_array<double>(in.existence_probabilities());
+  }
+  if (in.has_class_names()) {
+    out.class_names = read(in.class_names());
   }
   return out;
 }
@@ -567,6 +635,7 @@ inline void write(const ::t4scene::AnnotationSequence &in,
   if (in.timestamps_ns) {
     write(*in.timestamps_ns, *out.mutable_timestamps_ns());
   }
+  out.set_source(static_cast<wire::AnnotationSequence::Source>(in.source));
 }
 inline ::t4scene::AnnotationSequence read(const wire::AnnotationSequence &in) {
   ::t4scene::AnnotationSequence out;
@@ -586,12 +655,16 @@ inline ::t4scene::AnnotationSequence read(const wire::AnnotationSequence &in) {
   if (in.has_timestamps_ns()) {
     out.timestamps_ns = read_array<int64_t>(in.timestamps_ns());
   }
+  require(wire::AnnotationSequence::Source_IsValid(in.source()),
+          "unknown annotation source");
+  out.source = static_cast<::t4scene::AnnotationSource>(in.source());
   return out;
 }
 inline void write(const ::t4scene::MapData &in, wire::MapReference &out,
                   const std::string *resource_key) {
   out.Clear();
-  require(!in.lanelet_map || resource_key, "encoding a loaded map requires a MapResourceStore");
+  require(!in.lanelet_map || resource_key,
+          "encoding a loaded map requires a MapResourceStore");
   out.set_sha256(resource_key ? *resource_key : in.sha256);
   if (in.map_id) {
     out.set_map_id(*in.map_id);
@@ -659,7 +732,8 @@ inline ::t4scene::RouteData read(const wire::RouteData &in) {
   }
   return out;
 }
-inline void write(const ::t4scene::RouteSequence &in, wire::RouteSequence &out) {
+inline void write(const ::t4scene::RouteSequence &in,
+                  wire::RouteSequence &out) {
   out.Clear();
   for (const auto &item : in.rows)
     write(item, *out.add_rows());
@@ -673,7 +747,8 @@ inline ::t4scene::RouteSequence read(const wire::RouteSequence &in) {
   out.indices = read_array<int64_t>(in.indices());
   return out;
 }
-inline void write(const ::t4scene::TrafficLights &in, wire::TrafficLights &out) {
+inline void write(const ::t4scene::TrafficLights &in,
+                  wire::TrafficLights &out) {
   out.Clear();
   if (in.group_ids) {
     write(*in.group_ids, *out.mutable_group_ids());
