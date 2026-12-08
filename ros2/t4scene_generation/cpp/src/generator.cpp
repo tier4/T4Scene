@@ -61,12 +61,15 @@ uint64_t distance(int64_t a, int64_t b) {
 // predecessor.
 template <class T> using View = std::vector<const Sample<T> *>;
 using TimeSpan = std::pair<int64_t, int64_t>;
+struct AnyEndpoint {
+  template <class T> bool operator()(const Sample<T> &) const { return true; }
+};
 
-template <class T>
+template <class T, class Endpoint = AnyEndpoint>
 View<T> eligible(const Samples<T> &rows, bool monotonic, Visibility visibility,
                  int64_t anchor, std::optional<int64_t> received_through,
                  bool one_per_stamp = true, bool sorted = false,
-                 std::optional<TimeSpan> span = {}) {
+                 std::optional<TimeSpan> span = {}, Endpoint usable_endpoint = {}) {
   const auto visible = [&](const auto &row) {
     return (!received_through || row.received <= *received_through) &&
            (visibility == Visibility::All ||
@@ -85,16 +88,31 @@ View<T> eligible(const Samples<T> &rows, bool monotonic, Visibility visibility,
     // Keep both interpolation endpoints, even if either lies outside the grid.
     // Include all equally stamped arrivals for the same duplicate resolution.
     for (auto i = first; i != rows.begin();) {
-      if (visible(*--i)) {
-        first = std::lower_bound(rows.begin(), i, i->measured, before);
+      if (!visible(*--i))
+        continue;
+      const auto stamp_begin =
+          std::lower_bound(rows.begin(), i, i->measured, before);
+      if (usable_endpoint(*i)) {
+        first = stamp_begin;
         break;
       }
+      i = stamp_begin;
     }
-    for (auto i = last; i != stop; ++i) {
-      if (visible(*i)) {
-        last = std::upper_bound(i, stop, i->measured, after);
+    for (auto i = last; i != stop;) {
+      if (!visible(*i)) {
+        ++i;
+        continue;
+      }
+      const auto stamp_end = std::upper_bound(i, stop, i->measured, after);
+      // A correction can change acceleration axes at the same stamp. Check
+      // the winning receipt before deciding whether this endpoint is usable.
+      const auto winner = std::find_if(std::make_reverse_iterator(stamp_end),
+                                       std::make_reverse_iterator(i), visible);
+      if (usable_endpoint(*winner)) {
+        last = stamp_end;
         break;
       }
+      i = stamp_end;
     }
   }
 
@@ -729,10 +747,8 @@ struct SceneBuilder::Impl {
       auto aligned = [&](Visibility visibility, const View<Motion> &odometry,
                          std::optional<int64_t> through, int64_t first,
                          int64_t last) {
-        auto samples = eligible(acceleration, config.monotonic, visibility,
-                                anchor, through, true, recording_sorted);
         const auto motion_at = [&](int64_t time) {
-          if (!recording_sorted)
+          if (!recording_sorted || (first <= time && time <= last))
             return select(odometry, time, config.odometry.rule);
           // Body-acceleration selection can need an odometry endpoint outside
           // the Scene grid. Look it up against the same receipt cutoff.
@@ -742,6 +758,12 @@ struct SceneBuilder::Impl {
           return select(support, time, config.odometry.rule);
         };
         const auto span = support_span(first, last, it->second.rule);
+        const auto usable = [&](const Sample<Accel> &sample) {
+          return !sample.value.body || motion_at(sample.measured).has_value();
+        };
+        const auto samples = eligible(acceleration, config.monotonic, visibility,
+                                      anchor, through, true, recording_sorted,
+                                      span, usable);
         return rotate_accelerations(samples, motion_at, span.first, span.second);
       };
       auto past = aligned(visibility, past_motion, cutoffs.inputs, grid.first, past_end);
@@ -995,8 +1017,10 @@ SceneBuilder::convert(const geometry_msgs::msg::AccelWithCovarianceStamped &msg,
   auto accel = read_acceleration(msg, impl_->config);
   if (accel.body) {
     std::lock_guard lock(impl_->mutex);
-    const auto support = eligible(impl_->motion, impl_->config.monotonic,
-                                  impl_->config.visibility, time, {});
+    const auto support = eligible(
+        impl_->motion, impl_->config.monotonic, impl_->config.visibility, time,
+        {}, true, impl_->recording_sorted,
+        support_span(time, time, impl_->config.odometry.rule));
     auto orientation = select(support, time, impl_->config.odometry.rule);
     if (!orientation)
       throw std::invalid_argument(
@@ -1290,8 +1314,9 @@ SceneBuilder::window_anchors(std::optional<int64_t> interval_ns) const {
   const int64_t interval = interval_ns.value_or(impl_->config.interval_ns);
   if (interval <= 0)
     throw std::invalid_argument("anchor interval must be positive");
-  const auto observations =
-      eligible(impl_->motion, impl_->config.monotonic, Visibility::All, 0, {});
+  const auto observations = eligible(impl_->motion, impl_->config.monotonic,
+                                     Visibility::All, 0, {}, true,
+                                     impl_->recording_sorted);
   if (observations.empty())
     return {};
   // A measurement is chosen when at least one request falls between it and
@@ -1315,8 +1340,9 @@ SceneBuilder::observation_timestamps_ns(const std::string &component) const {
   if (topic(component).empty())
     return {};
   std::lock_guard lock(impl_->mutex);
-  const auto times = [](const auto &rows, bool monotonic) {
-    const auto observations = eligible(rows, monotonic, Visibility::All, 0, {});
+  const auto times = [&](const auto &rows, bool monotonic) {
+    const auto observations = eligible(rows, monotonic, Visibility::All, 0, {},
+                                       true, impl_->recording_sorted);
     std::vector<int64_t> stamps;
     stamps.reserve(observations.size());
     for (const auto *row : observations)
@@ -1340,8 +1366,9 @@ SceneBuilder::observation_timestamps_ns(const std::string &component) const {
 }
 std::vector<std::array<double, 3>> SceneBuilder::odometry_positions() const {
   std::lock_guard lock(impl_->mutex);
-  const auto observations =
-      eligible(impl_->motion, impl_->config.monotonic, Visibility::All, 0, {});
+  const auto observations = eligible(impl_->motion, impl_->config.monotonic,
+                                     Visibility::All, 0, {}, true,
+                                     impl_->recording_sorted);
   std::vector<std::array<double, 3>> positions;
   positions.reserve(observations.size());
   for (const auto *row : observations) {

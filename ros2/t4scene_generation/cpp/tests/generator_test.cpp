@@ -543,6 +543,48 @@ resampling:
         "retention needs odometry support for body acceleration at the history edge");
 }
 
+void check_recorded_acceleration_endpoints(const fs::path &work) {
+  const auto config = work / "acceleration.yaml";
+  std::ofstream(config) << R"(mode: window
+grid: {interval_ns: 100000000, history_steps: 0, future_steps: 0}
+frames: {scene: map, body: base_link}
+inputs: {odometry: /odom, acceleration: /accel}
+observations: {visibility: all_observations, timestamp_order: sorted}
+resampling:
+  odometry: {method: interpolate, max_delta_ns: 0}
+  acceleration: {method: interpolate}
+)";
+  const auto bag = work / "acceleration_bag";
+  {
+    rosbag2_cpp::Writer writer;
+    writer.open(bag.string());
+    const auto write = [&](int stamp, int receipt, const char *frame, double x) {
+      geometry_msgs::msg::AccelWithCovarianceStamped msg;
+      msg.header.frame_id = frame;
+      msg.header.stamp = rclcpp::Time(stamp * step);
+      msg.accel.accel.linear.x = x;
+      writer.write(msg, "/accel", rclcpp::Time(receipt * step));
+    };
+    write(2, 2, "map", 2);
+    write(4, 4, "map", 40);
+    writer.write(odom(5 * step, 0), "/odom", rclcpp::Time(5 * step));
+    write(6, 6, "map", 60);
+    write(8, 8, "map", 8);
+    // Each correction needs odometry that is missing at its stamp.
+    write(4, 9, "base_link", 400);
+    write(6, 9, "base_link", 600);
+  }
+  const auto replay = generation::open_bag(bag, config);
+  const auto x_at_cutoff = [&](int receipt) {
+    const auto scene = replay->build_window(5 * step, {"accel"}, receipt * step);
+    const auto &accel = *scene.ego->accelerations_3d;
+    check(!accel.masked(0), "missing recorded acceleration");
+    return accel.at(0);
+  };
+  check(x_at_cutoff(8) == 50, "use the visible scene-axis endpoints");
+  check(x_at_cutoff(9) == 5, "skip unsupported corrections on both sides");
+}
+
 int main(int argc, char **argv) {
   try {
     if (argc != 3)
@@ -552,6 +594,7 @@ int main(int argc, char **argv) {
     if (!mkdtemp(pattern.data()))
       throw std::runtime_error("cannot create test directory");
     fs::path work = pattern, bag = work / "test_bag";
+    check_recorded_acceleration_endpoints(work);
     check_polygon_footprints(configs);
     check_position_covariance_and_start_pose(configs);
     check_annotation_reuse(configs);
