@@ -109,6 +109,10 @@ On ROS2 Humble, when combining xtensor with the maps-enabled SDK, call
 `find_package(t4scene CONFIG REQUIRED)` so xtensor can find the system oneTBB
 configuration.
 
+Include `<t4_scene/perception_labels_v1.hpp>` to use the public category enum,
+for example `t4scene::PerceptionLabelV1::CAR`. The header is available through
+the `t4scene::data` target.
+
 Create a `t4scene::PlanningOutputs batch{{scene.scene_metadata.scene_id}}`
 and append decisions to `batch.outputs`. For observations, use
 `t4scene::PerceptionOutputs` and populate `batch.meta.source_label_names`

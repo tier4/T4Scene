@@ -92,6 +92,9 @@ def test_from_frames_states_no_source():
 
 def test_append_only_label_catalog_preserves_released_ids():
     from t4scene.data.objects import ObjectCategory
+    from t4scene.taxonomy import PerceptionLabelV1
+
+    assert ObjectCategory is PerceptionLabelV1
 
     released_names = (
         "unknown",
@@ -109,7 +112,8 @@ def test_append_only_label_catalog_preserves_released_ids():
         "under_drivable",
     )
     assert (
-        tuple(ObjectCategory(i).name.lower() for i in range(len(released_names))) == released_names
+        tuple(PerceptionLabelV1(i).name.lower() for i in range(len(released_names)))
+        == released_names
     )
 
 

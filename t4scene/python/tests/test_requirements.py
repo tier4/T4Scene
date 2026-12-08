@@ -22,6 +22,7 @@ def test_declaration_snapshots_fields_and_prefers_required_reads():
     "kwargs",
     [
         {"fields": {"routes"}},
+        {"fields": {"object_annotations"}},
         {"optional_fields": {"goal_poses_3d"}},
         {"history_frames": -1},
         {"future_frames": -1},
@@ -68,3 +69,4 @@ def test_field_members_name_a_scene_member_for_every_field():
 
     members = {field.name for field in dataclass_fields(T4Scene)}
     assert set(FIELD_MEMBERS.values()) <= members
+    assert len(FIELD_MEMBERS) == len(set(FIELD_MEMBERS.values()))

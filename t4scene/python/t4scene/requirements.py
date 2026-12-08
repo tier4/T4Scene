@@ -11,7 +11,6 @@ from .data.timestamps import validate_current_index
 FIELD_MEMBERS = {
     "ego": "ego",
     "annotations": "object_annotations",
-    "object_annotations": "object_annotations",
     "map": "map",
     "route": "routes",
     "traffic_lights": "traffic_lights",

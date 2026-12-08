@@ -3,8 +3,11 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <t4_scene/perception_labels_v1.hpp>
 #include <t4_scene/requirements.hpp>
 #include <t4_scene/scene.hpp>
+
+static_assert(static_cast<std::int64_t>(t4scene::PerceptionLabelV1::CAR) == 2);
 
 using namespace t4scene;
 namespace {
@@ -113,6 +116,7 @@ void consumer_requirements_check_block_and_frame_coverage() {
   scene.goal_poses_3d.emplace(std::vector<uint64_t>{3, 4, 4});
   goal.validate(scene);
   rejects<std::invalid_argument>([] { SceneRequirements{{"routes"}}; });
+  rejects<std::invalid_argument>([] { SceneRequirements{{"object_annotations"}}; });
   rejects<std::invalid_argument>(
       [] { SceneRequirements{{}, {"goal_poses_3d"}}; });
   rejects<std::invalid_argument>([] { SceneRequirements{{}, {}, -1, 0}; });

@@ -109,7 +109,7 @@ struct BoxObjects {
   std::optional<Array<double>> velocities{};
   // float64 [N,2], m/s^2, Frame/Scene axes.
   std::optional<Array<double>> accelerations{};
-  // int64 [N], public ObjectCategory values.
+  // int64 [N], public PerceptionLabelV1 values.
   std::optional<Array<int64_t>> labels{};
   // [N], known IDs unique across groups within a batch.
   std::optional<std::vector<std::optional<std::string>>> track_ids{};
@@ -129,7 +129,7 @@ struct CylinderObjects {
   std::optional<Array<double>> velocities{};
   // float64 [N,2], m/s^2, Frame/Scene axes.
   std::optional<Array<double>> accelerations{};
-  // int64 [N], public ObjectCategory values.
+  // int64 [N], public PerceptionLabelV1 values.
   std::optional<Array<int64_t>> labels{};
   // [N], known IDs unique across groups within a batch.
   std::optional<std::vector<std::optional<std::string>>> track_ids{};
@@ -149,7 +149,7 @@ struct PolygonObjects {
   std::optional<Array<double>> velocities{};
   // float64 [N,2], m/s^2, Frame/Scene axes.
   std::optional<Array<double>> accelerations{};
-  // int64 [N], public ObjectCategory values.
+  // int64 [N], public PerceptionLabelV1 values.
   std::optional<Array<int64_t>> labels{};
   // [N], known IDs unique across groups within a batch.
   std::optional<std::vector<std::optional<std::string>>> track_ids{};

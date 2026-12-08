@@ -124,7 +124,8 @@ inputs.validate(scene)
 
 Both sets accept `ego`, `annotations`, `map`, `route`, `traffic_lights`, `cameras`,
 `lidar`, `goal`, `start` and `model_data`. Required fields take precedence on
-overlap. `route` checks `scene.routes`. `goal` checks `scene.goal_poses_3d` and
+overlap. Request `annotations` to read `scene.object_annotations`.
+`route` checks `scene.routes`. `goal` checks `scene.goal_poses_3d` and
 `start` checks `scene.start_poses_3d`.
 `t4scene.requirements.FIELD_MEMBERS` is that table: each field name and the `T4Scene` member that holds it.
 The frame minima default to zero and exclude the current row.
@@ -193,6 +194,9 @@ batch = PlanningOutputs.from_proto(planning_output_pb2.PlanningOutputs.FromStrin
 assert batch.meta.scene_id == scene.scene_metadata.scene_id
 assert batch.outputs[0].timestamp_ns == plan.timestamp_ns
 ```
+
+Import `PerceptionLabelV1` from `t4scene.taxonomy` for public object categories
+such as `PerceptionLabelV1.CAR`.
 
 Use `PerceptionOutputs` for detections. Each record carries its measurement time.
 Source IDs are stored as unsigned 32-bit integers, including zero. Torch versions
