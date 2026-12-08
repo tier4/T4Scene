@@ -82,80 +82,70 @@ class SceneBuilder:
         component, payload = _serialize(msg)
         return getattr(self._builder, "ingest_" + component)(payload, received_ns)
 
-    def convert(self, msg, scene_id=None, *, include_object_annotations=True):
+    def convert(self, msg, scene_id=None, *, include_annotations=True):
         """Convert one observation at its measurement time."""
         component, payload = _serialize(msg)
         if component == "annotations":
-            return _scene(
-                self._builder.convert_annotations(payload, scene_id, include_object_annotations)
-            )
+            return _scene(self._builder.convert_annotations(payload, scene_id, include_annotations))
         return _scene(getattr(self._builder, "convert_" + component)(payload, scene_id))
 
-    def convert_with_outputs(self, msg, scene_id=None, *, include_object_annotations=True):
+    def convert_with_outputs(self, msg, scene_id=None, *, include_annotations=True):
         """Convert one tracked-object message and return both independent records."""
         component, payload = _serialize(msg)
         if component != "annotations":
             raise TypeError("convert_with_outputs expects TrackedObjects")
         return _outputs(
-            self._builder.convert_annotations_with_outputs(
-                payload, scene_id, include_object_annotations
-            )
+            self._builder.convert_annotations_with_outputs(payload, scene_id, include_annotations)
         )
 
     def build_window(
-        self, anchor_ns, scene_id=None, *, received_through_ns=None, include_object_annotations=True
+        self, anchor_ns, scene_id=None, *, received_through_ns=None, include_annotations=True
     ):
         return _scene(
-            self._builder.window(
-                anchor_ns, scene_id, received_through_ns, include_object_annotations
-            )
+            self._builder.window(anchor_ns, scene_id, received_through_ns, include_annotations)
         )
 
     def build_window_with_outputs(
-        self, anchor_ns, scene_id=None, *, received_through_ns=None, include_object_annotations=True
+        self, anchor_ns, scene_id=None, *, received_through_ns=None, include_annotations=True
     ):
         return _outputs(
             self._builder.window_with_outputs(
-                anchor_ns, scene_id, received_through_ns, include_object_annotations
+                anchor_ns, scene_id, received_through_ns, include_annotations
             )
         )
 
     def build_recorded_window(
-        self, anchor_ns, scene_id=None, *, received_through_ns=None, include_object_annotations=True
+        self, anchor_ns, scene_id=None, *, received_through_ns=None, include_annotations=True
     ):
         return _scene(
             self._builder.recorded_window(
-                anchor_ns, scene_id, received_through_ns, include_object_annotations
+                anchor_ns, scene_id, received_through_ns, include_annotations
             )
         )
 
     def build_recorded_window_with_outputs(
-        self, anchor_ns, scene_id=None, *, received_through_ns=None, include_object_annotations=True
+        self, anchor_ns, scene_id=None, *, received_through_ns=None, include_annotations=True
     ):
         return _outputs(
             self._builder.recorded_window_with_outputs(
-                anchor_ns, scene_id, received_through_ns, include_object_annotations
+                anchor_ns, scene_id, received_through_ns, include_annotations
             )
         )
 
-    def build_latest_window(self, scene_id=None, *, include_object_annotations=True):
-        return _scene(self._builder.latest_window(scene_id, include_object_annotations))
+    def build_latest_window(self, scene_id=None, *, include_annotations=True):
+        return _scene(self._builder.latest_window(scene_id, include_annotations))
 
-    def build_latest_window_with_outputs(self, scene_id=None, *, include_object_annotations=True):
-        return _outputs(
-            self._builder.latest_window_with_outputs(scene_id, include_object_annotations)
-        )
+    def build_latest_window_with_outputs(self, scene_id=None, *, include_annotations=True):
+        return _outputs(self._builder.latest_window_with_outputs(scene_id, include_annotations))
 
-    def build_range(
-        self, scene_id=None, *, start_ns=None, end_ns=None, include_object_annotations=True
-    ):
-        return _scene(self._builder.range(scene_id, start_ns, end_ns, include_object_annotations))
+    def build_range(self, scene_id=None, *, start_ns=None, end_ns=None, include_annotations=True):
+        return _scene(self._builder.range(scene_id, start_ns, end_ns, include_annotations))
 
     def build_range_with_outputs(
-        self, scene_id=None, *, start_ns=None, end_ns=None, include_object_annotations=True
+        self, scene_id=None, *, start_ns=None, end_ns=None, include_annotations=True
     ):
         return _outputs(
-            self._builder.range_with_outputs(scene_id, start_ns, end_ns, include_object_annotations)
+            self._builder.range_with_outputs(scene_id, start_ns, end_ns, include_annotations)
         )
 
     def discard_before(self, measurement_ns):

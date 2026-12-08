@@ -91,25 +91,25 @@ def test_tracks_as_annotations_or_output_snapshots():
         args = (STEP, "drive") if mode == "window" else ("drive",)
         default_scene = getattr(builder, f"build_{mode}")(*args)
         default_pair, _ = getattr(builder, f"build_{mode}_with_outputs")(*args)
-        assert default_pair.object_annotations is not None
+        assert default_pair.annotations is not None
         assert default_pair.to_proto() == default_scene.to_proto()
         for include in (True, False):
-            scene = getattr(builder, f"build_{mode}")(*args, include_object_annotations=include)
+            scene = getattr(builder, f"build_{mode}")(*args, include_annotations=include)
             paired, outputs = getattr(builder, f"build_{mode}_with_outputs")(
-                *args, include_object_annotations=include
+                *args, include_annotations=include
             )
             assert scene.to_proto() == paired.to_proto()
             assert "outputs" not in scene.to_proto().DESCRIPTOR.fields_by_name
             if include:
                 sample_rows = (scene.timestamps_ns >= 0) & (scene.timestamps_ns <= 2 * STEP)
-                assert scene.object_annotations.available[sample_rows].tolist() == [
+                assert scene.annotations.available[sample_rows].tolist() == [
                     False,
                     True,
                     True,
                 ]
                 assert scene.scene_metadata.object_annotation_source == "online"
             else:
-                assert scene.object_annotations is None
+                assert scene.annotations is None
             assert outputs.meta.scene_id == "drive"
             assert [row.timestamp_ns for row in outputs.outputs] == (
                 [STEP] if mode == "window" else [STEP, later]
@@ -168,7 +168,7 @@ def test_simulator_ground_truth_preserves_explicit_source():
     meta = SceneMetadata("sim-scene", object_annotation_source="simulator")
     scene = builder.build_range(meta)
     assert scene.scene_metadata.object_annotation_source == "simulator"
-    assert scene.object_annotations.available.tolist() == [True]
+    assert scene.annotations.available.tolist() == [True]
 
 
 class InstalledGenerationTest(unittest.TestCase):
@@ -660,13 +660,13 @@ class InstalledGenerationTest(unittest.TestCase):
             scene = builder.build_range("sample")
             output_scene, outputs = SceneBuilder.open_bag(
                 path, CONFIGS / "range.yaml"
-            ).build_range_with_outputs("sample", include_object_annotations=False)
-            self.assertIsNone(output_scene.object_annotations)
+            ).build_range_with_outputs("sample", include_annotations=False)
+            self.assertIsNone(output_scene.annotations)
             by_time = {
                 row.timestamp_ns: row.as_objects(source_label_names=outputs.meta.source_label_names)
                 for row in outputs.outputs
             }
-            selected_times = np.ma.asarray(scene.object_annotations.timestamps_ns).compressed()
+            selected_times = np.ma.asarray(scene.annotations.timestamps_ns).compressed()
             self.assertEqual(set(by_time), set(selected_times.tolist()))
             for i in range(len(scene.timestamps_ns)):
                 annotated = scene.frame_at(i).annotations
@@ -1032,13 +1032,11 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertTrue(builder.ingest(odometry(0), 0))
         self.assertTrue(builder.ingest(msg, 0))
         for scene, outputs in (
-            builder.convert_with_outputs(msg, "categories", include_object_annotations=False),
-            builder.build_latest_window_with_outputs(
-                "categories", include_object_annotations=False
-            ),
+            builder.convert_with_outputs(msg, "categories", include_annotations=False),
+            builder.build_latest_window_with_outputs("categories", include_annotations=False),
         ):
             frame = scene.current_frame
-            self.assertIsNone(scene.object_annotations)
+            self.assertIsNone(scene.annotations)
             self.assertEqual(len(outputs.outputs), 1)
             self.assertIsNone(frame.annotations)
             self.assertEqual(

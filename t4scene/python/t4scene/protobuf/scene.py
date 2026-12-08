@@ -48,7 +48,7 @@ def to_proto(
         "scene_metadata",
         "current_index",
         "ego",
-        "object_annotations",
+        "annotations",
         "map",
         "routes",
         "traffic_lights",
@@ -73,8 +73,8 @@ def to_proto(
     write_block(scene, result, exclude=excluded)
     if scene.ego is not None:
         write_block(scene.ego, result.ego)
-    if scene.object_annotations is not None:
-        write_block(scene.object_annotations, result.object_annotations)
+    if scene.annotations is not None:
+        write_block(scene.annotations, result.annotations)
     write_blocks(scene, result, map_resources)
     if model_data is not None:
         result.model_data.CopyFrom(model_data_to_proto(model_data))
@@ -117,7 +117,7 @@ def _check_window_offsets(scene, start, stop):
     count = len(scene.timestamps_ns)
     if not 0 <= start < stop <= count:
         raise ValueError("window rows must be in bounds")
-    annotations = scene.object_annotations
+    annotations = scene.annotations
     if annotations is not None:
         for kind, group in annotations.values.iter_groups():
             name = {"boxes": "box", "cylinders": "cylinder", "polygons": "polygon"}[kind]
@@ -199,7 +199,7 @@ def from_proto(
             "scene_metadata",
             "current_index",
             "ego",
-            "object_annotations",
+            "annotations",
             "map",
             "routes",
             "traffic_lights",
@@ -209,8 +209,8 @@ def from_proto(
         ),
     )
     annotations = None
-    if message.HasField("object_annotations"):
-        block = message.object_annotations
+    if message.HasField("annotations"):
+        block = message.annotations
         for name in ("values", "available"):
             if not block.HasField(name):
                 raise ValueError(f"missing required annotations field: {name}")
@@ -232,7 +232,7 @@ def from_proto(
         if message.HasField("model_data")
         else None,
         ego=read_block(message.ego, EgoSequence) if message.HasField("ego") else None,
-        object_annotations=annotations,
+        annotations=annotations,
         **read_blocks(
             message, map_resources, timestamps_ns=columns["timestamps_ns"], sensors=not window
         ),

@@ -10,7 +10,7 @@ from .data.timestamps import validate_current_index
 # The public read name of each Scene block and the T4Scene member that holds it.
 FIELD_MEMBERS = {
     "ego": "ego",
-    "annotations": "object_annotations",
+    "annotations": "annotations",
     "map": "map",
     "route": "routes",
     "traffic_lights": "traffic_lights",

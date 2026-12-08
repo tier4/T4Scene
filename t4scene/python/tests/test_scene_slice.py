@@ -33,9 +33,9 @@ def test_slice_rebases_both_packing_levels_and_preserves_views(monkeypatch, pack
     sliced.validate()
     assert sliced.current_index == 2
     np.testing.assert_array_equal(sliced.frame_indices, [21, 22, 23])
-    np.testing.assert_array_equal(sliced.object_annotations.box_offsets, [0, 2, 2, 6])
-    np.testing.assert_array_equal(sliced.object_annotations.polygon_offsets, [0, 1, 1, 2])
-    np.testing.assert_array_equal(sliced.object_annotations.values.polygons.offsets, [0, 3, 6])
+    np.testing.assert_array_equal(sliced.annotations.box_offsets, [0, 2, 2, 6])
+    np.testing.assert_array_equal(sliced.annotations.polygon_offsets, [0, 1, 1, 2])
+    np.testing.assert_array_equal(sliced.annotations.values.polygons.offsets, [0, 3, 6])
     np.testing.assert_array_equal(sliced.traffic_lights.group_offsets, [0, 1, 1, 2])
     np.testing.assert_array_equal(sliced.traffic_lights.values.element_offsets, [0, 2, 4])
     for i, before in enumerate(expected):
@@ -54,12 +54,10 @@ def test_slice_rebases_both_packing_levels_and_preserves_views(monkeypatch, pack
             )
     assert np.shares_memory(sliced.ego.poses_3d, original.ego.poses_3d)
     assert np.shares_memory(
-        sliced.object_annotations.values.polygons.vertices,
-        original.object_annotations.values.polygons.vertices,
+        sliced.annotations.values.polygons.vertices,
+        original.annotations.values.polygons.vertices,
     )
-    np.testing.assert_array_equal(
-        original.object_annotations.values.polygons.offsets, [0, 3, 6, 9, 12]
-    )
+    np.testing.assert_array_equal(original.annotations.values.polygons.offsets, [0, 3, 6, 9, 12])
 
 
 @pytest.mark.parametrize("bounds", [(-1, 4), (0, 3), (4, 5), (0, 6), (3, 3)])
@@ -161,7 +159,7 @@ def test_packing_unavailable_polygon_footprints_retains_empty_geometry():
     frames = [T4Frame(i, i * 100_000_000, annotations=Objects(polygons=polygon)) for i in range(2)]
     scene = T4Scene.from_frames(SceneMetadata("empty-footprints"), frames)
     scene.validate()
-    packed = scene.object_annotations.values.polygons
+    packed = scene.annotations.values.polygons
     assert packed.vertices.shape == (0, 2)
     np.testing.assert_array_equal(packed.offsets, [0, 0, 0])
     np.testing.assert_array_equal(packed.footprint_available, [False, False])

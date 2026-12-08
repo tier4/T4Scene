@@ -124,8 +124,7 @@ inputs.validate(scene)
 
 Both sets accept `ego`, `annotations`, `map`, `route`, `traffic_lights`, `cameras`,
 `lidar`, `goal`, `start` and `model_data`. Required fields take precedence on
-overlap. Request `annotations` to read `scene.object_annotations`.
-`route` checks `scene.routes`. `goal` checks `scene.goal_poses_3d` and
+overlap. `route` checks `scene.routes`. `goal` checks `scene.goal_poses_3d` and
 `start` checks `scene.start_poses_3d`.
 `t4scene.requirements.FIELD_MEMBERS` is that table: each field name and the `T4Scene` member that holds it.
 The frame minima default to zero and exclude the current row.

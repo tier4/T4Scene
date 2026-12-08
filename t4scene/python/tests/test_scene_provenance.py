@@ -43,10 +43,10 @@ def test_source_label_names_and_vehicle_round_trip_and_follow_slices():
     assert message.scene_metadata.vehicle_id == "vehicle-7"
     restored = from_proto(message)
     restored.validate()
-    seq = restored.object_annotations
-    assert dict(message.object_annotations.source_label_names) == {0: "vehicle.emergency"}
-    assert not message.object_annotations.values.source_label_names
-    column = message.object_annotations.values.boxes.source_label
+    seq = restored.annotations
+    assert dict(message.annotations.source_label_names) == {0: "vehicle.emergency"}
+    assert not message.annotations.values.source_label_names
+    column = message.annotations.values.boxes.source_label
     assert column.dtype == column.UINT32 and len(column.data) == 12
     assert seq.values.boxes.source_label.tolist() == [0, None, None]
     assert seq.at(0).boxes.take([1, 0]).source_label.tolist() == [None, 0]
@@ -55,9 +55,9 @@ def test_source_label_names_and_vehicle_round_trip_and_follow_slices():
     assert restored.scene_metadata.vehicle_id == "vehicle-7"
     sliced = restored.slice_time(1, 2)
     assert sliced.scene_metadata.object_annotation_source == "human"
-    assert sliced.object_annotations.source_label_names == {0: "vehicle.emergency"}
+    assert sliced.annotations.source_label_names == {0: "vehicle.emergency"}
     window = from_proto(message, rows=(0, 1), current_index=0)
-    assert window.object_annotations.at(0).source_label_names == seq.source_label_names
+    assert window.annotations.at(0).source_label_names == seq.source_label_names
 
 
 def test_absent_facts_stay_absent():
@@ -74,7 +74,7 @@ def test_absent_facts_stay_absent():
 
 def test_default_vocabulary_rejects_unmapped_ids():
     scene = _scene()
-    scene.object_annotations.values.boxes.labels[0] = 81
+    scene.annotations.values.boxes.labels[0] = 81
     with pytest.raises(ValueError, match="category index"):
         scene.validate()
 

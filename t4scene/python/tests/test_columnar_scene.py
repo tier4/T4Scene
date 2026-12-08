@@ -123,8 +123,8 @@ def test_time_varying_goals_survive_frame_roundtrip():
         ("scene", "timestamps_ns"),
         ("scene", "frame_indices"),
         ("ego", "available"),
-        ("object_annotations", "box_offsets"),
-        ("object_annotations", "available"),
+        ("annotations", "box_offsets"),
+        ("annotations", "available"),
         ("traffic_lights", "group_offsets"),
         ("traffic_lights", "available"),
     ],
@@ -136,9 +136,7 @@ def test_validation_rejects_missing_structural_values(owner, field):
         1,
         frame_indices=np.array([0, 1]),
         ego=EgoSequence(available=np.array([True, True])),
-        object_annotations=ObjectSequence.from_frames(
-            [Objects(boxes=BoxObjects(np.zeros((1, 3))))] * 2
-        ),
+        annotations=ObjectSequence.from_frames([Objects(boxes=BoxObjects(np.zeros((1, 3))))] * 2),
         traffic_lights=TrafficLightSequence.from_frames(
             [
                 TrafficLights(

@@ -557,7 +557,7 @@ Objects convert_tracked_objects(
 
 void pack_tracks(T4Scene &scene,
                  const std::vector<const PerceptionOutput *> &rows,
-                 bool include_object_annotations, bool current_only,
+                 bool include_annotations, bool current_only,
                  PerceptionOutputs *outputs) {
   const bool observed = std::any_of(
       rows.begin(), rows.end(), [](const auto *row) { return row != nullptr; });
@@ -574,9 +574,9 @@ void pack_tracks(T4Scene &scene,
       detach_group(out.polygons);
     }
   }
-  if (!include_object_annotations)
+  if (!include_annotations)
     return;
-  auto &batch = scene.object_annotations.emplace();
+  auto &batch = scene.annotations.emplace();
   batch.available = availability(rows);
   batch.timestamps_ns =
       timestamps(rows, [](const auto &row) { return row.timestamp_ns; });

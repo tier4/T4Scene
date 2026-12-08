@@ -291,7 +291,7 @@ def reanchor(scene, origin, reanchor_model_data):
     def transform_objects(objects):
         return replace(objects, **{k: change.objects(v) for k, v in objects.iter_groups()})
 
-    annotations = scene.object_annotations
+    annotations = scene.annotations
     if annotations is not None:
         annotations = replace(
             annotations,
@@ -305,7 +305,7 @@ def reanchor(scene, origin, reanchor_model_data):
         scene,
         scene_metadata=replace(scene.scene_metadata),
         ego=ego,
-        object_annotations=annotations,
+        annotations=annotations,
         goal_poses_3d=change.poses(scene.goal_poses_3d),
         start_poses_3d=change.poses(scene.start_poses_3d),
         global_origin_3d=registration,

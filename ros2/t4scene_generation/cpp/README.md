@@ -184,7 +184,7 @@ auto builder = gen::SceneBuilder::from_yaml(profile_yaml, expansion);
 The Scene-only builders and their `_with_outputs` counterparts both write
 per-frame tracked-object annotations with source `ONLINE` by default. For a
 simulator ground-truth object stream, pass Scene metadata with source `SIMULATOR`. Set
-`include_object_annotations` to false to omit them. The paired builder returns
+`include_annotations` to false to omit them. The paired builder returns
 the same Scene and a separate `PerceptionOutputs`. A window exports the observation
 selected at its current frame. A range collects distinct observations selected
 across its grid, each at the original measurement time. A held measurement

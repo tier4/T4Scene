@@ -84,7 +84,7 @@ void check_position_covariance_and_start_pose(const fs::path &configs) {
   check(builder.convert(tracks, {"frame-0"}).scene_metadata.scene_id == "frame-0",
         "a braced caller-supplied ID must survive single-message conversion");
   const auto without_annotations = builder.convert(tracks, false);
-  check(!without_annotations.object_annotations &&
+  check(!without_annotations.annotations &&
             !without_annotations.scene_metadata.scene_id.empty(),
         "the single-message annotation switch must still work without an ID");
   check(!builder.convert(odom(0, 0)).ego->position_covariances_3d,
@@ -229,7 +229,7 @@ void check_polygon_footprints(const fs::path &configs) {
 
   auto check_row = [](const T4Scene &scene, size_t row) {
     scene.validate();
-    const auto &batch = scene.object_annotations.value();
+    const auto &batch = scene.annotations.value();
     const auto &polygons = batch.values.polygons.value();
     const auto &row_offsets = batch.polygon_offsets.value();
     const auto &vertex_offsets = polygons.offsets.value();
@@ -282,7 +282,7 @@ void check_polygon_footprints(const fs::path &configs) {
   pose.orientation.x = pose.orientation.y = pose.orientation.z = -0.5;
   pose.orientation.w = 0.5;
   const auto near_planar = online.convert(msg);
-  const auto &ring = near_planar.object_annotations->values.polygons.value();
+  const auto &ring = near_planar.annotations->values.polygons.value();
   check(ring.footprint_available->at(0) && ring.vertices->shape()[0] == 5,
         "nearly coplanar input must retain its valid projected ring");
 }
@@ -307,22 +307,22 @@ void check_annotation_reuse(const fs::path &configs) {
   const auto earlier = builder.build_window(time, {"earlier"}, time);
   auto later = builder.build_window(time + step, {"later"}, time + step);
   const auto current_object = [](const T4Scene &scene) {
-    return 3 * scene.object_annotations->box_offsets->at(scene.current_index);
+    return 3 * scene.annotations->box_offsets->at(scene.current_index);
   };
-  check(earlier.object_annotations->values.boxes->positions->at(
+  check(earlier.annotations->values.boxes->positions->at(
             current_object(earlier)) == 1,
         "a correction after the receipt cutoff must be invisible");
-  auto &positions = *later.object_annotations->values.boxes->positions;
+  auto &positions = *later.annotations->values.boxes->positions;
   check(positions.at(current_object(later)) == 2,
         "the newer receipt must supply the corrected object");
   positions.set(current_object(later), 3);
   const auto rebuilt = builder.build_window(time + step, {"rebuilt"});
-  check(rebuilt.object_annotations->values.boxes->positions->at(
+  check(rebuilt.annotations->values.boxes->positions->at(
             current_object(rebuilt)) == 2,
         "editing a returned Scene must leave buffered observations intact");
   builder.discard_before(time + step);
   const auto pruned = builder.build_latest_window({"pruned"});
-  check(!pruned.object_annotations->available.at(pruned.current_index),
+  check(!pruned.annotations->available.at(pruned.current_index),
         "discarded object observations must be unavailable");
 }
 

@@ -85,7 +85,7 @@ def test_mixed_scene_and_camera_protobuf_roundtrip():
         assert value.timestamp_ns == 100
     np.testing.assert_array_equal(restored.frame_at(3).annotations.polygons.offsets, [0, 3])
     # Packed polygons have two object rings, independently of time offsets.
-    np.testing.assert_array_equal(restored.object_annotations.values.polygons.offsets, [0, 3, 6])
+    np.testing.assert_array_equal(restored.annotations.values.polygons.offsets, [0, 3, 6])
 
 
 def test_missing_polygon_geometry_keeps_identity_and_partial_height():
@@ -159,11 +159,11 @@ def test_malformed_sequence_offsets_and_cross_group_ids_are_rejected_on_decode()
 
     scene = T4Scene.from_frames(SceneMetadata("bad"), [T4Frame(0, 100, annotations=mixed())])
     wire = to_proto(scene)
-    wire.object_annotations.ClearField("polygon_offsets")
+    wire.annotations.ClearField("polygon_offsets")
     with pytest.raises(ValueError, match="requires time offsets"):
         from_proto(wire)
     wire = to_proto(scene)
-    wire.object_annotations.values.polygons.track_ids.values[0].value = "box"
+    wire.annotations.values.polygons.track_ids.values[0].value = "box"
     with pytest.raises(ValueError, match="unique"):
         from_proto(wire)
 

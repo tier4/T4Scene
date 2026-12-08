@@ -109,7 +109,7 @@ extents, which can differ.
 ## Object labels and perception output
 
 `ObjectSequence` stores a time sequence of object batches. The field
-`T4Scene.object_annotations` uses it for reference annotations. Its `values` store
+`T4Scene.annotations` uses it for reference annotations. Its `values` store
 grouped geometry and integer labels. It stores the group offsets, frame availability
 and observation times. `SceneMetadata.object_annotation_source` describes the
 origin of the reference objects when known. Use `SIMULATOR` for ground truth
@@ -120,10 +120,9 @@ means the Scene has no object annotations. In a present sequence,
 `available[i] = false` means frame i has no object annotation. A known frame
 can contain zero objects.
 
-Object annotations use the same binary field number (6) and nested layout as
-v0.1.0. Generated bindings now expose `object_annotations`, with ProtoJSON
-name `objectAnnotations`. In Python use `scene.object_annotations` for the full
-sequence and `scene.frame_at(i).annotations` for the objects at one frame.
+As in v0.1.0, the protobuf field and ProtoJSON key are both `annotations`,
+and the field number is 6. Use `scene.annotations` for the full sequence and
+`scene.frame_at(i).annotations` for the objects at one frame.
 
 A present `PerceptionOutput` represents an observation, including an observed
 empty batch. A missing observation produces no record. Its required

@@ -23,7 +23,7 @@ message SceneMetadata {
   repeated string tags = 3; // Whole-Scene key:value labels.
   // Nonempty when set: the vehicle that recorded the Scene, as its source names it.
   optional string vehicle_id = 4;
-  // Origin of T4Scene.object_annotations only. Omit when unknown.
+  // Origin of T4Scene.annotations only. Omit when unknown.
   ObjectAnnotationSource object_annotation_source = 5;
 }
 // Vehicle dimensions. Offsets are along the vehicle x axis from base_link, the
@@ -67,7 +67,7 @@ message T4Scene {
   uint64 current_index = 3; // Decision anchor on the grid; recorded future starts at current_index + 1.
   NumericArray frame_indices = 4; // int64 [T], original source indices; no masked elements.
   EgoSequence ego = 5;
-  ObjectSequence object_annotations = 6; // Optional reference objects on the Scene grid.
+  ObjectSequence annotations = 6; // Optional reference objects on the Scene grid.
   RigidTransform3D global_origin_3d = 7; // Scene-to-world.
   NumericArray goal_poses_3d = 8; // float64 [T,4,4] goal-to-Scene transforms; whole rows may be masked.
   MapReference map = 9; // One static map for the interval; no map bytes in a Scene.

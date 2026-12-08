@@ -8,13 +8,13 @@ compatibility.
 ### Standalone SDK
 
 - Breaking change (`breaking-change`): `ObjectSequence` represents packed object batches over time.
-  `T4Scene.object_annotations` uses it for reference objects, their offsets,
+  `T4Scene.annotations` uses it for reference objects, their offsets,
   availability and observation times. When known, their origin is recorded once
   in `SceneMetadata.object_annotation_source`. Use `SIMULATOR` for ground
   truth exported from simulated world state. The v0.1.0 binary layout and Scene
-  field number 6 are preserved. Update Scene field access and JSON keys to the
-  new name. For v0.1.0 Scenes with an empty ID, assign and persist a stable
-  Scene ID before decoding, as shown in the [migration example](t4scene/proto/README.md#scene-representation).
+  field name `annotations` (number 6) are preserved. For v0.1.0 Scenes with an
+  empty ID, assign and persist a stable Scene ID before decoding, as shown in
+  the [migration example](t4scene/proto/README.md#scene-representation).
 - Perception and planning exchange separate batches. Each batch requires
   `meta.scene_id` and can carry producer information.
   Perception uses measurement time and planning
@@ -27,7 +27,7 @@ compatibility.
 - Whole-Scene tags retain the released `SceneMetadata.tags` field 3.
 - ROS builders write per-frame tracked-object annotations by default. Each
   `build_*_with_outputs` entry point also returns a separate result batch.
-  Both APIs accept `include_object_annotations`. A window exports the measurement selected at its
+  Both APIs accept `include_annotations`. A window exports the measurement selected at its
   current row. A range exports each distinct selected measurement once.
 - The generated protobuf definitions are split across `common.proto`,
   `objects.proto`, `perception_output.proto`, `planning_output.proto`, and `t4_scene.proto`.

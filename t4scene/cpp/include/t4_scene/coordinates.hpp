@@ -259,8 +259,8 @@ T4Scene::reanchor(std::optional<Pose2D> origin,
     change.transform(out.ego->angular_velocities_3d, Geometry::vector);
     change.covariances(out.ego->position_covariances_3d);
   }
-  if (out.object_annotations) {
-    auto &groups = out.object_annotations->values;
+  if (out.annotations) {
+    auto &groups = out.annotations->values;
     change.objects(groups.boxes);
     change.objects(groups.cylinders);
     change.objects(groups.polygons);

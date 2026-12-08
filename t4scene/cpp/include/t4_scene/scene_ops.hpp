@@ -632,8 +632,8 @@ inline void T4Scene::validate() const {
     }
   }
   std::vector<std::string_view> ids;
-  if (object_annotations) {
-    const auto &s = *object_annotations;
+  if (annotations) {
+    const auto &s = *annotations;
     shape(s.available, {count});
     known(s.available);
     check_column(s.timestamps_ns, count);
@@ -758,20 +758,20 @@ T4Scene::slice_time(std::size_t start, std::size_t stop,
   out.start_poses_3d = cut(start_poses_3d, start, count);
   if (ego)
     out.ego = cut_columns(*ego, start, count);
-  if (object_annotations) {
-    auto &s = out.object_annotations.emplace();
-    s.source_label_names = object_annotations->source_label_names;
-    s.values = cut_annotations(*object_annotations, start, count);
-    s.available = object_annotations->available.slice_rows(start, count);
-    s.timestamps_ns = cut(object_annotations->timestamps_ns, start, count);
-    if (object_annotations->box_offsets)
-      s.box_offsets = rebase(*object_annotations->box_offsets, start, count);
-    if (object_annotations->cylinder_offsets)
+  if (annotations) {
+    auto &s = out.annotations.emplace();
+    s.source_label_names = annotations->source_label_names;
+    s.values = cut_annotations(*annotations, start, count);
+    s.available = annotations->available.slice_rows(start, count);
+    s.timestamps_ns = cut(annotations->timestamps_ns, start, count);
+    if (annotations->box_offsets)
+      s.box_offsets = rebase(*annotations->box_offsets, start, count);
+    if (annotations->cylinder_offsets)
       s.cylinder_offsets =
-          rebase(*object_annotations->cylinder_offsets, start, count);
-    if (object_annotations->polygon_offsets)
+          rebase(*annotations->cylinder_offsets, start, count);
+    if (annotations->polygon_offsets)
       s.polygon_offsets =
-          rebase(*object_annotations->polygon_offsets, start, count);
+          rebase(*annotations->polygon_offsets, start, count);
   }
   if (traffic_lights) {
     auto &s = out.traffic_lights.emplace();
@@ -853,12 +853,12 @@ inline T4Frame T4Scene::frame_at(std::size_t index) const {
     e.turn_indicator_timestamp_ns =
         scalar(ego->turn_indicator_timestamps_ns, index);
   }
-  if (object_annotations && object_annotations->available.at(index)) {
-    out.annotations = cut_annotations(*object_annotations, index, 1);
+  if (annotations && annotations->available.at(index)) {
+    out.annotations = cut_annotations(*annotations, index, 1);
     out.annotations->source_label_names =
-        object_annotations->source_label_names;
+        annotations->source_label_names;
     out.annotations->timestamp_ns =
-        scalar(object_annotations->timestamps_ns, index);
+        scalar(annotations->timestamps_ns, index);
   }
   if (traffic_lights && traffic_lights->available.at(index)) {
     const auto begin = traffic_lights->group_offsets.at(index);

@@ -1010,8 +1010,8 @@ inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
   if (in.ego) {
     write(*in.ego, *out.mutable_ego());
   }
-  if (in.object_annotations) {
-    write(*in.object_annotations, *out.mutable_object_annotations());
+  if (in.annotations) {
+    write(*in.annotations, *out.mutable_annotations());
   }
 
   if (in.global_origin_3d) {
@@ -1065,8 +1065,8 @@ inline ::t4scene::T4Scene read(const wire::T4Scene &in) {
   if (in.has_ego()) {
     out.ego = read(in.ego());
   }
-  if (in.has_object_annotations()) {
-    out.object_annotations = read(in.object_annotations());
+  if (in.has_annotations()) {
+    out.annotations = read(in.annotations());
   }
 
   if (in.has_global_origin_3d()) {

@@ -452,7 +452,7 @@ struct SceneBuilder::Impl {
     validate_box_expansion(box_expansion);
   }
   T4Scene range(std::optional<int64_t> start, std::optional<int64_t> end,
-                SceneMetadata meta, bool include_object_annotations,
+                SceneMetadata meta, bool include_annotations,
                 PerceptionOutputs *outputs) const {
     if (config.window)
       throw std::invalid_argument("range generation requires a range profile");
@@ -473,12 +473,12 @@ struct SceneBuilder::Impl {
     if (steps >= uint64_t(std::numeric_limits<int64_t>::max()))
       throw std::length_error("range too large");
     return build({*first, step, size_t(steps + 1), 0}, std::move(meta), {},
-                 nullptr, include_object_annotations, outputs);
+                 nullptr, include_annotations, outputs);
   }
   T4Scene build(Grid grid, SceneMetadata metadata, ReceiptCutoffs cutoffs = {},
                 autoware_planning_msgs::msg::LaneletRoute::ConstSharedPtr
                     *active_route = nullptr,
-                bool include_object_annotations = true,
+                bool include_annotations = true,
                 PerceptionOutputs *outputs = nullptr) const {
     T4Scene scene;
     scene.scene_metadata = assign_scene_id(std::move(metadata));
@@ -560,10 +560,10 @@ struct SceneBuilder::Impl {
       pack_selected(scene, indicator, it->second, config, anchor, cutoffs);
     if (auto it = config.additional.find("annotations");
         it != config.additional.end() &&
-        (include_object_annotations || outputs)) {
+        (include_annotations || outputs)) {
       const auto tracks =
           select_rows(scene, annotations, it->second, config, anchor, cutoffs);
-      pack_tracks(scene, tracks, include_object_annotations, config.window,
+      pack_tracks(scene, tracks, include_annotations, config.window,
                   outputs ? &batch : nullptr);
     }
     if (auto it = config.additional.find("traffic_lights");
@@ -689,14 +689,14 @@ bool SceneBuilder::ingest(
 }
 T4Scene SceneBuilder::convert_impl(
     const autoware_perception_msgs::msg::TrackedObjects &msg,
-    SceneMetadata meta, bool include_object_annotations,
+    SceneMetadata meta, bool include_annotations,
     PerceptionOutputs *outputs) const {
   if (frame_name(msg.header.frame_id) != impl_->config.scene_frame)
     throw std::invalid_argument("unexpected annotations frame");
   auto objects = read_perception(msg, impl_->box_expansion);
   auto scene = observation(objects.timestamp_ns, std::move(meta));
   PerceptionOutputs batch{{scene.scene_metadata.scene_id}};
-  pack_tracks(scene, {&objects}, include_object_annotations, true,
+  pack_tracks(scene, {&objects}, include_annotations, true,
               outputs ? &batch : nullptr);
   scene.validate();
   if (outputs) {
@@ -824,35 +824,35 @@ SceneBuilder::convert(const geometry_msgs::msg::AccelWithCovarianceStamped &msg,
 }
 T4Scene SceneBuilder::build_window_impl(int64_t anchor, SceneMetadata meta,
                                         std::optional<int64_t> received_through,
-                                        bool include_object_annotations,
+                                        bool include_annotations,
                                         PerceptionOutputs *outputs) const {
   std::lock_guard lock(impl_->mutex);
   return impl_->build(window_grid(impl_->config, anchor), std::move(meta),
                       {received_through, received_through}, nullptr,
-                      include_object_annotations, outputs);
+                      include_annotations, outputs);
 }
 WindowWithRoute SceneBuilder::build_window_with_route_impl(
     int64_t anchor, SceneMetadata meta, std::optional<int64_t> received_through,
-    bool include_object_annotations, PerceptionOutputs *outputs) const {
+    bool include_annotations, PerceptionOutputs *outputs) const {
   std::lock_guard lock(impl_->mutex);
   WindowWithRoute window;
   window.scene =
       impl_->build(window_grid(impl_->config, anchor), std::move(meta),
                    {received_through, received_through}, &window.active_route,
-                   include_object_annotations, outputs);
+                   include_annotations, outputs);
   return window;
 }
 T4Scene SceneBuilder::build_recorded_window_impl(
     int64_t anchor, SceneMetadata meta, std::optional<int64_t> received_through,
-    bool include_object_annotations, PerceptionOutputs *outputs) const {
+    bool include_annotations, PerceptionOutputs *outputs) const {
   return build_recorded_window_with_route_impl(
              anchor, std::move(meta), received_through,
-             include_object_annotations, outputs)
+             include_annotations, outputs)
       .scene;
 }
 WindowWithRoute SceneBuilder::build_recorded_window_with_route_impl(
     int64_t anchor, SceneMetadata meta, std::optional<int64_t> received_through,
-    bool include_object_annotations, PerceptionOutputs *outputs) const {
+    bool include_annotations, PerceptionOutputs *outputs) const {
   std::lock_guard lock(impl_->mutex);
   const auto grid = window_grid(impl_->config, anchor);
   if (!received_through) {
@@ -875,12 +875,12 @@ WindowWithRoute SceneBuilder::build_recorded_window_with_route_impl(
   WindowWithRoute window;
   window.scene =
       impl_->build(grid, std::move(meta), {received_through, std::nullopt},
-                   &window.active_route, include_object_annotations, outputs);
+                   &window.active_route, include_annotations, outputs);
   return window;
 }
 T4Scene
 SceneBuilder::build_latest_window_impl(SceneMetadata meta,
-                                       bool include_object_annotations,
+                                       bool include_annotations,
                                        PerceptionOutputs *outputs) const {
   std::lock_guard lock(impl_->mutex);
   if (impl_->motion.empty())
@@ -889,106 +889,106 @@ SceneBuilder::build_latest_window_impl(SceneMetadata meta,
       impl_->motion.begin(), impl_->motion.end(),
       [](const auto &a, const auto &b) { return a.measured < b.measured; });
   return impl_->build(window_grid(impl_->config, latest->measured),
-                      std::move(meta), {}, nullptr, include_object_annotations,
+                      std::move(meta), {}, nullptr, include_annotations,
                       outputs);
 }
 T4Scene SceneBuilder::build_range_impl(SceneMetadata meta,
                                        std::optional<int64_t> start,
                                        std::optional<int64_t> end,
-                                       bool include_object_annotations,
+                                       bool include_annotations,
                                        PerceptionOutputs *outputs) const {
   std::lock_guard lock(impl_->mutex);
   if (start && end && *start >= *end)
     throw std::invalid_argument("build_range requires start < end");
-  return impl_->range(start, end, std::move(meta), include_object_annotations,
+  return impl_->range(start, end, std::move(meta), include_annotations,
                       outputs);
 }
 T4Scene
 SceneBuilder::convert(const autoware_perception_msgs::msg::TrackedObjects &msg,
                       SceneMetadata meta,
-                      bool include_object_annotations) const {
-  return convert_impl(msg, std::move(meta), include_object_annotations,
+                      bool include_annotations) const {
+  return convert_impl(msg, std::move(meta), include_annotations,
                       nullptr);
 }
 SceneWithOutputs SceneBuilder::convert_with_outputs(
     const autoware_perception_msgs::msg::TrackedObjects &msg,
-    SceneMetadata meta, bool include_object_annotations) const {
+    SceneMetadata meta, bool include_annotations) const {
   SceneWithOutputs result;
-  result.scene = convert_impl(msg, std::move(meta), include_object_annotations,
+  result.scene = convert_impl(msg, std::move(meta), include_annotations,
                               &result.outputs);
   return result;
 }
 T4Scene SceneBuilder::build_window(int64_t anchor, SceneMetadata meta,
                                    std::optional<int64_t> received_through,
-                                   bool include_object_annotations) const {
+                                   bool include_annotations) const {
   return build_window_impl(anchor, std::move(meta), received_through,
-                           include_object_annotations, nullptr);
+                           include_annotations, nullptr);
 }
 SceneWithOutputs
 SceneBuilder::build_window_with_outputs(int64_t anchor, SceneMetadata meta,
                                         std::optional<int64_t> received_through,
-                                        bool include_object_annotations) const {
+                                        bool include_annotations) const {
   SceneWithOutputs result;
   result.scene = build_window_impl(anchor, std::move(meta), received_through,
-                                   include_object_annotations, &result.outputs);
+                                   include_annotations, &result.outputs);
   return result;
 }
 WindowWithRoute
 SceneBuilder::build_window_with_route(int64_t anchor, SceneMetadata meta,
                                       std::optional<int64_t> received_through,
-                                      bool include_object_annotations) const {
+                                      bool include_annotations) const {
   return build_window_with_route_impl(anchor, std::move(meta), received_through,
-                                      include_object_annotations, nullptr);
+                                      include_annotations, nullptr);
 }
 T4Scene
 SceneBuilder::build_recorded_window(int64_t anchor, SceneMetadata meta,
                                     std::optional<int64_t> received_through,
-                                    bool include_object_annotations) const {
+                                    bool include_annotations) const {
   return build_recorded_window_impl(anchor, std::move(meta), received_through,
-                                    include_object_annotations, nullptr);
+                                    include_annotations, nullptr);
 }
 SceneWithOutputs SceneBuilder::build_recorded_window_with_outputs(
     int64_t anchor, SceneMetadata meta, std::optional<int64_t> received_through,
-    bool include_object_annotations) const {
+    bool include_annotations) const {
   SceneWithOutputs result;
   result.scene =
       build_recorded_window_impl(anchor, std::move(meta), received_through,
-                                 include_object_annotations, &result.outputs);
+                                 include_annotations, &result.outputs);
   return result;
 }
 WindowWithRoute SceneBuilder::build_recorded_window_with_route(
     int64_t anchor, SceneMetadata meta, std::optional<int64_t> received_through,
-    bool include_object_annotations) const {
+    bool include_annotations) const {
   return build_recorded_window_with_route_impl(
-      anchor, std::move(meta), received_through, include_object_annotations,
+      anchor, std::move(meta), received_through, include_annotations,
       nullptr);
 }
 T4Scene
 SceneBuilder::build_latest_window(SceneMetadata meta,
-                                  bool include_object_annotations) const {
-  return build_latest_window_impl(std::move(meta), include_object_annotations,
+                                  bool include_annotations) const {
+  return build_latest_window_impl(std::move(meta), include_annotations,
                                   nullptr);
 }
 SceneWithOutputs SceneBuilder::build_latest_window_with_outputs(
-    SceneMetadata meta, bool include_object_annotations) const {
+    SceneMetadata meta, bool include_annotations) const {
   SceneWithOutputs result;
   result.scene = build_latest_window_impl(
-      std::move(meta), include_object_annotations, &result.outputs);
+      std::move(meta), include_annotations, &result.outputs);
   return result;
 }
 T4Scene SceneBuilder::build_range(SceneMetadata meta,
                                   std::optional<int64_t> start,
                                   std::optional<int64_t> end,
-                                  bool include_object_annotations) const {
+                                  bool include_annotations) const {
   return build_range_impl(std::move(meta), start, end,
-                          include_object_annotations, nullptr);
+                          include_annotations, nullptr);
 }
 SceneWithOutputs SceneBuilder::build_range_with_outputs(
     SceneMetadata meta, std::optional<int64_t> start,
-    std::optional<int64_t> end, bool include_object_annotations) const {
+    std::optional<int64_t> end, bool include_annotations) const {
   SceneWithOutputs result;
   result.scene = build_range_impl(std::move(meta), start, end,
-                                  include_object_annotations, &result.outputs);
+                                  include_annotations, &result.outputs);
   return result;
 }
 int64_t SceneBuilder::window_retention_ns() const {

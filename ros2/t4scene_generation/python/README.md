@@ -151,7 +151,7 @@ measurement time and leaves the buffer untouched.
 The Scene-only builders and their `_with_outputs` counterparts both write
 per-frame tracked-object annotations with source `ONLINE` by default. For a
 simulator ground-truth object stream, pass `SceneMetadata(scene_id, object_annotation_source="simulator")`. Set
-`include_object_annotations` to false to omit them. The paired builder returns
+`include_annotations` to false to omit them. The paired builder returns
 the same Scene and a separate `PerceptionOutputs`. A window exports the observation
 selected at its current frame. A range collects distinct observations selected
 across its grid, each at the original measurement time. A held measurement
@@ -160,7 +160,7 @@ list produces a timestamped entry with no detections.
 
 ```python
 scene = builder.build_range("drive-01")
-scene, outputs = builder.build_range_with_outputs("drive-01", include_object_annotations=False)
+scene, outputs = builder.build_range_with_outputs("drive-01", include_annotations=False)
 payload = outputs.to_proto().SerializeToString()
 ```
 

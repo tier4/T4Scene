@@ -94,9 +94,7 @@ class T4Scene:
     current_index: int  # Index in [0,T); range reads use the first row.
     frame_indices: Array | None = None  # [T] original source row indices; None when unavailable.
     ego: EgoSequence | None = None  # Ego rows may have independent reference times.
-    object_annotations: ObjectSequence | None = (
-        None  # Packed object columns and per-time row boundaries.
-    )
+    annotations: ObjectSequence | None = None  # Packed object columns and per-time row boundaries.
     map: MapData | MapReference | None = None  # Shared static map for the entire interval.
     routes: RouteSequence | None = None  # Shared observations; routes[i] selects one Scene frame.
     traffic_lights: TrafficLightSequence | None = (
@@ -234,7 +232,7 @@ class T4Scene:
                     if field.name != "shape"
                 },
             )
-        annotations = self.object_annotations
+        annotations = self.annotations
         if annotations is not None:
             groups, offsets = {}, {}
             for name, group in annotations.values.iter_groups():
@@ -294,7 +292,7 @@ class T4Scene:
             model_data=model_data,
             frame_indices=cut(self.frame_indices),
             ego=ego,
-            object_annotations=annotations,
+            annotations=annotations,
             traffic_lights=signals,
             routes=routes,
             cameras=cut(self.cameras),
@@ -311,9 +309,7 @@ class T4Scene:
             frame_index=int(self.frame_indices[index]) if self.frame_indices is not None else index,
             timestamp_ns=int(self.timestamps_ns[index]),
             ego_status=None if self.ego is None else self.ego.at(index),
-            annotations=None
-            if self.object_annotations is None
-            else self.object_annotations.at(index),
+            annotations=None if self.annotations is None else self.annotations.at(index),
             map=self.map,
             route=None if self.routes is None else self.routes[index],
             traffic_lights=None if self.traffic_lights is None else self.traffic_lights.at(index),
@@ -411,7 +407,7 @@ class T4Scene:
             ego=EgoSequence.from_statuses(statuses)
             if any(s is not None for s in statuses)
             else None,
-            object_annotations=ObjectSequence.from_frames(annotations)
+            annotations=ObjectSequence.from_frames(annotations)
             if any(a is not None for a in annotations)
             else None,
             map=current.map,
@@ -449,8 +445,8 @@ class T4Scene:
         validate_transforms(self.start_poses_3d, "start_poses_3d")
         if self.ego is not None:
             self.ego.validate(count)
-        if self.object_annotations is not None:
-            self.object_annotations.validate(count)
+        if self.annotations is not None:
+            self.annotations.validate(count)
         if self.map is not None:
             self.map.validate()
         for name in ("cameras", "lidar"):

@@ -79,17 +79,17 @@ public:
                   SceneMetadata meta = {}) const;
   T4Scene convert(const autoware_perception_msgs::msg::TrackedObjects &msg,
                   SceneMetadata meta = {},
-                  bool include_object_annotations = true) const;
+                  bool include_annotations = true) const;
   // Keep convert(msg, false) without letting a braced scene ID bind to bool.
   template <class B, std::enable_if_t<std::is_same_v<B, bool>, int> = 0>
   T4Scene convert(const autoware_perception_msgs::msg::TrackedObjects &msg,
-                  B include_object_annotations) const {
-    return convert(msg, SceneMetadata{}, include_object_annotations);
+                  B include_annotations) const {
+    return convert(msg, SceneMetadata{}, include_annotations);
   }
   SceneWithOutputs
   convert_with_outputs(const autoware_perception_msgs::msg::TrackedObjects &msg,
                        SceneMetadata meta = {},
-                       bool include_object_annotations = true) const;
+                       bool include_annotations = true) const;
   T4Scene convert(const autoware_perception_msgs::msg::TrafficLightGroupArray &,
                   SceneMetadata meta = {}) const;
   T4Scene convert(const autoware_planning_msgs::msg::LaneletRoute &,
@@ -99,16 +99,16 @@ public:
 
   T4Scene build_window(int64_t anchor, SceneMetadata meta = {},
                        std::optional<int64_t> received_through = std::nullopt,
-                       bool include_object_annotations = true) const;
+                       bool include_annotations = true) const;
   SceneWithOutputs build_window_with_outputs(
       int64_t anchor, SceneMetadata meta = {},
       std::optional<int64_t> received_through = std::nullopt,
-      bool include_object_annotations = true) const;
+      bool include_annotations = true) const;
   // Return the source route selected at the current row of this same window.
   WindowWithRoute build_window_with_route(
       int64_t anchor, SceneMetadata meta = {},
       std::optional<int64_t> received_through = std::nullopt,
-      bool include_object_annotations = true) const;
+      bool include_annotations = true) const;
   // Apply the receipt cutoff only to history and current rows, in addition
   // to the profile's visibility rules. If omitted, use the receipt of the
   // exact odometry anchor, choosing the latest receipt among accepted
@@ -116,30 +116,30 @@ public:
   T4Scene
   build_recorded_window(int64_t anchor, SceneMetadata meta = {},
                         std::optional<int64_t> received_through = std::nullopt,
-                        bool include_object_annotations = true) const;
+                        bool include_annotations = true) const;
   SceneWithOutputs build_recorded_window_with_outputs(
       int64_t anchor, SceneMetadata meta = {},
       std::optional<int64_t> received_through = std::nullopt,
-      bool include_object_annotations = true) const;
+      bool include_annotations = true) const;
   // Also return the original ROS route selected at the recorded current row.
   WindowWithRoute build_recorded_window_with_route(
       int64_t anchor, SceneMetadata meta = {},
       std::optional<int64_t> received_through = std::nullopt,
-      bool include_object_annotations = true) const;
+      bool include_annotations = true) const;
   T4Scene build_latest_window(SceneMetadata meta = {},
-                              bool include_object_annotations = true) const;
+                              bool include_annotations = true) const;
   SceneWithOutputs build_latest_window_with_outputs(
-      SceneMetadata meta = {}, bool include_object_annotations = true) const;
+      SceneMetadata meta = {}, bool include_annotations = true) const;
   // An omitted bound uses the extent of the reference measurements.
   T4Scene build_range(SceneMetadata meta = {},
                       std::optional<int64_t> start = std::nullopt,
                       std::optional<int64_t> end = std::nullopt,
-                      bool include_object_annotations = true) const;
+                      bool include_annotations = true) const;
   SceneWithOutputs
   build_range_with_outputs(SceneMetadata meta = {},
                            std::optional<int64_t> start = std::nullopt,
                            std::optional<int64_t> end = std::nullopt,
-                           bool include_object_annotations = true) const;
+                           bool include_annotations = true) const;
   // Window history span plus the largest bounded resampling lookback.
   // Unbounded rules depend on the observations the caller keeps.
   int64_t window_retention_ns() const;
@@ -162,32 +162,32 @@ public:
 
 private:
   T4Scene convert_impl(const autoware_perception_msgs::msg::TrackedObjects &msg,
-                       SceneMetadata meta, bool include_object_annotations,
+                       SceneMetadata meta, bool include_annotations,
                        PerceptionOutputs *outputs) const;
   T4Scene build_window_impl(int64_t anchor, SceneMetadata meta,
                             std::optional<int64_t> received_through,
-                            bool include_object_annotations,
+                            bool include_annotations,
                             PerceptionOutputs *outputs) const;
   WindowWithRoute
   build_window_with_route_impl(int64_t anchor, SceneMetadata meta,
                                std::optional<int64_t> received_through,
-                               bool include_object_annotations,
+                               bool include_annotations,
                                PerceptionOutputs *outputs) const;
   T4Scene build_recorded_window_impl(int64_t anchor, SceneMetadata meta,
                                      std::optional<int64_t> received_through,
-                                     bool include_object_annotations,
+                                     bool include_annotations,
                                      PerceptionOutputs *outputs) const;
   WindowWithRoute
   build_recorded_window_with_route_impl(int64_t anchor, SceneMetadata meta,
                                         std::optional<int64_t> received_through,
-                                        bool include_object_annotations,
+                                        bool include_annotations,
                                         PerceptionOutputs *outputs) const;
   T4Scene build_latest_window_impl(SceneMetadata meta,
-                                   bool include_object_annotations,
+                                   bool include_annotations,
                                    PerceptionOutputs *outputs) const;
   T4Scene build_range_impl(SceneMetadata meta, std::optional<int64_t> start,
                            std::optional<int64_t> end,
-                           bool include_object_annotations,
+                           bool include_annotations,
                            PerceptionOutputs *outputs) const;
   struct Impl;
   explicit SceneBuilder(std::unique_ptr<Impl> impl);
