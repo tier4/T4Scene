@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = ROOT / ".github/scripts/check_breaking.py"
-RELEASED = 'syntax = "proto3";\npackage sample;\nmessage Sample {\n  int32 a = 1;\n}\n'
+RELEASED = 'syntax = "proto3";\npackage sample;\nmessage Sample {\n  int32 a = 1;\n  int32 stable = 4;\n}\n'
 RENUMBERED = RELEASED.replace("a = 1", "a = 2")
 NOT_COMPILING = RENUMBERED + "message Broken {\n  int32 b = ;\n}\n"
 GIT = {
@@ -81,6 +81,25 @@ class CheckBreakingTest(unittest.TestCase):
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("Compatible with v0.1.0.", result.stdout)
+
+    def test_only_new_breaks_relative_to_the_base_require_approval(self):
+        self.commit(schema=RENUMBERED)
+        self.base = self.git("rev-parse", "HEAD")
+        self.commit(changelog="Unrelated change.")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("No new incompatibilities", result.stdout)
+
+        # A compatible addition also moves the existing diagnostic's source line.
+        self.commit(schema=RENUMBERED.replace("int32 a", "int32 b = 3;\n  int32 a"))
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+        # Changing a second released field introduces a distinct FILE violation.
+        self.commit(schema=RENUMBERED.replace("int32 stable", "string stable"))
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("FIELD_SAME_TYPE", result.stdout)
 
     def test_a_break_fails_without_the_label_or_the_changelog(self):
         self.commit(schema=RENUMBERED)

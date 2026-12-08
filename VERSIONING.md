@@ -25,7 +25,9 @@ For a wire break, record which versions can read existing Scenes and how
 to migrate them.
 
 CI checks every pull request against the latest release with buf's `FILE`
-rules ([buf.yaml](buf.yaml)). The check fails when a released field, message or
+rules ([buf.yaml](buf.yaml)). CI compares both the PR and its base with that
+release so that only newly introduced incompatibilities require a label and
+changelog entry. The check flags when a released field, message or
 enum value changes number, name or type, or is removed, even when its number
 and name are reserved: generated Python and C++ code loses the field. A pull
 request that intends such a change carries the `breaking-change` label and
