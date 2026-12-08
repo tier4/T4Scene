@@ -34,6 +34,14 @@ compatibility.
   The geometry messages are now `Objects`, `BoxObjects`, `CylinderObjects` and
   `PolygonObjects`. Their wire field numbers are preserved. The Python and C++
   record APIs retain the earlier annotation names as aliases.
+- The optional `t4scene.autoware` module's `load_autoware_map(osm, projector_info)`
+  loads an original Autoware Lanelet2 map, projected as Autoware does (MGRS,
+  TransverseMercator with `scale_factor`, LocalCartesianUTM, LocalCartesian, or
+  `local_x`/`local_y` for a local map), into `MapData`. `MapResourceStore.export_map`
+  then produces the `MapResource`. A process receiving a resource that uses Autoware
+  regulatory elements calls `t4scene.autoware.register_regulatory_elements()` first;
+  the generic map and Protobuf modules no longer import the Autoware extension. See
+  the [Python map guide](t4scene/python/maps.md#load-an-autoware-lanelet2-map).
 
 ## 0.1.0 - 2026-12-02
 
