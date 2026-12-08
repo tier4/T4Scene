@@ -340,12 +340,17 @@ bool same_track_entry(const TrackedObject &a, const TrackedObject &b) {
     return false;
   // ROS field equality considers even identical NaN payloads unequal. Compare
   // the serialized fields with zero-initialized CDR padding for exact copies.
-  const rclcpp::Serialization<TrackedObject> serializer;
+  static const rclcpp::Serialization<TrackedObject> serializer;
   const auto encode = [&](const TrackedObject &object) {
-    rclcpp::SerializedMessage bytes;
+    rclcpp::SerializedMessage bytes(sizeof(TrackedObject));
+    const auto capacity = bytes.capacity();
+    std::fill_n(bytes.get_rcl_serialized_message().buffer, capacity, 0);
     serializer.serialize_message(&object, &bytes);
-    std::fill_n(bytes.get_rcl_serialized_message().buffer, bytes.capacity(), 0);
-    serializer.serialize_message(&object, &bytes);
+    // Variable-length classifications and footprints may grow the buffer.
+    if (bytes.capacity() > capacity) {
+      std::fill_n(bytes.get_rcl_serialized_message().buffer, bytes.capacity(), 0);
+      serializer.serialize_message(&object, &bytes);
+    }
     return bytes;
   };
   const auto left = encode(a);

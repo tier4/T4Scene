@@ -436,13 +436,17 @@ void check_duplicate_track_references(const fs::path &configs) {
   auto nan_copy = object(1, 12);
   nan_copy.kinematics.twist_with_covariance.twist.linear.x =
       std::numeric_limits<double>::quiet_NaN();
+  auto long_copy = nan_copy;
+  long_copy.object_id.uuid[0] = 5;
+  long_copy.shape.footprint.points.resize(256);
   auto previous = object(2, 0);
   previous.classification.emplace_back().label = ObjectClassification::TRUCK;
   previous.classification.front().probability = 1;
-  ingest_at(time, time, {nan_copy, nan_copy, previous, object(3, 20)});
+  ingest_at(time, time,
+            {nan_copy, nan_copy, previous, object(3, 20), long_copy, long_copy});
   const auto initial = current_positions(time);
-  check(initial.size() == 3 && initial[0] == 12,
-        "identical masked entries should collapse to one");
+  check(initial.size() == 4 && initial.front() == 12 && initial.back() == 12,
+        "identical masked entries should collapse even when serialization grows");
   // The same-stamp correction removes ID 3 and keeps ID 2.
   ingest_at(time, time + 1, {previous});
 
@@ -552,7 +556,8 @@ inputs: {odometry: /odom, acceleration: /accel}
 observations: {visibility: all_observations, timestamp_order: sorted}
 resampling:
   odometry: {method: interpolate, max_delta_ns: 0}
-  acceleration: {method: interpolate}
+  acceleration:
+    method: interpolate
 )";
   const auto bag = work / "acceleration_bag";
   {
@@ -583,6 +588,27 @@ resampling:
   };
   check(x_at_cutoff(8) == 50, "use the visible scene-axis endpoints");
   check(x_at_cutoff(9) == 5, "skip unsupported corrections on both sides");
+
+  std::ofstream(config, std::ios::app) << "    options: {axes: body}\n";
+  const auto body = generation::open_bag(bag, config);
+  const auto earliest = std::numeric_limits<int64_t>::min();
+  check(body->ingest(odom(2 * step, 2), earliest), "early odometry rejected");
+  const auto early = body->build_window(2 * step, {"early"}, earliest);
+  check(!early.ego->odometry_timestamps_ns->masked(0) &&
+            early.ego->odometry_timestamps_ns->at(0) == 2 * step,
+        "receipt cutoff must include measurements ahead of the receipt clock");
+  check(body->ingest(odom(8 * step, 8), 12 * step), "late odometry rejected");
+  const auto before = body->build_window(5 * step, {"before"}, 11 * step);
+  check(before.ego->accelerations_3d->masked(0),
+        "late rotation leaked into replay");
+  const auto after = body->build_window(5 * step, {"after"}, 12 * step);
+  const auto &accel = *after.ego->accelerations_3d;
+  check(!accel.masked(1) && std::abs(accel.at(1) - 5) < 1e-9,
+        "retain usable body acceleration at both odometry gap boundaries");
+  body->discard_before(3 * step);
+  check(body->build_window(5 * step, {"pruned"}, 12 * step)
+            .ego->accelerations_3d->masked(0),
+        "discarded endpoint must disappear from the indexed window");
 }
 
 int main(int argc, char **argv) {
