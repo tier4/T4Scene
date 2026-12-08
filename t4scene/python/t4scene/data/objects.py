@@ -25,6 +25,7 @@ from .array_ops import (
     stack_optional,
     to_numpy,
     validate_shape,
+    validate_source_ids,
     validate_snapshot,
 )
 from .array_ops import validate_offsets
@@ -33,23 +34,12 @@ from .timestamps import as_int64, validate_timestamp
 
 def validate_source_label_names(names):
     if not isinstance(names, Mapping):
-        raise ValueError("source_label_names must map uint32 IDs to names")
+        raise ValueError("source_label_names must map nonzero uint32 IDs to names")
     for key, name in names.items():
-        if not 0 <= as_int64(key, "source_label_names key") <= np.iinfo(np.uint32).max:
-            raise ValueError("source_label_names keys must fit in uint32")
+        if not 1 <= as_int64(key, "source_label_names key") <= np.iinfo(np.uint32).max:
+            raise ValueError("source_label_names keys must be nonzero uint32 IDs")
         if not isinstance(name, str) or not name:
             raise ValueError("source_label_names requires nonempty names")
-
-
-def _check_source_ids(column):
-    ids = np.ma.asarray(column)
-    if ids.dtype.kind not in "iu":
-        raise ValueError("source_label must contain integer IDs")
-    if np.can_cast(ids.dtype, np.uint32, casting="safe"):
-        return
-    known = ids.compressed()
-    if known.size and (int(known.min()) < 0 or int(known.max()) > np.iinfo(np.uint32).max):
-        raise ValueError("source_label IDs must fit in uint32")
 
 
 # Compatibility name for consumers of the original numeric vocabulary.
@@ -63,7 +53,7 @@ class ObjectAttributes:
 
     Numeric components may be masked independently, including z/height and vx/vy.
     Orientations mask the entire quaternion. A public label of zero means UNKNOWN.
-    Known source labels span the full uint32 range, including zero.
+    Known source labels are nonzero uint32 IDs.
     """
 
     positions: Array  # [N,3]: x/y/z, m in owning Frame/Scene coordinates.
@@ -104,7 +94,7 @@ class ObjectAttributes:
             ):
                 raise ValueError("orientations must contain normalized finite quaternions")
         if self.source_label is not None:
-            _check_source_ids(self.source_label)
+            validate_source_ids(self.source_label)
         if self.track_ids is not None and len(self.track_ids) != count:
             raise ValueError("track_ids must align with positions")
         if self.labels is not None:
@@ -186,22 +176,15 @@ class ObjectAttributes:
                 columns = [getattr(group, name) for group in groups]
                 if name == "source_label":
                     # A common integer dtype keeps mixed columns out of floating-point arithmetic.
-                    tensor_column = any(is_tensor(ids) for ids in columns)
-                    numpy_dtype = np.uint32
-                    if tensor_column:
-                        tensor_dtype = getattr(torch, "uint32", torch.int64)
-                        if tensor_dtype == torch.int64:
-                            numpy_dtype = np.int64
+                    numpy_dtype = np.int64 if any(is_tensor(ids) for ids in columns) else np.uint32
                     for i, ids in enumerate(columns):
-                        if ids is None:
-                            continue
-                        if is_tensor(ids):
-                            if ids.dtype != getattr(torch, "uint32", None):
-                                _check_source_ids(to_numpy(ids, detach=True, copy_arrays=False))
-                            columns[i] = ids.to(dtype=tensor_dtype)
-                        else:
-                            _check_source_ids(ids)
-                            columns[i] = np.asanyarray(ids).astype(numpy_dtype, copy=False)
+                        if ids is not None:
+                            validate_source_ids(ids)
+                            columns[i] = (
+                                ids.long()
+                                if is_tensor(ids)
+                                else np.asanyarray(ids).astype(numpy_dtype, copy=False)
+                            )
                 values[name] = concatenate_optional(columns, [len(group) for group in groups])
         if issubclass(cls, PolygonObjects) and any(g.vertices is not None for g in groups):
             counts, vertices, available = [], [], []

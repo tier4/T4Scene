@@ -198,8 +198,8 @@ Import `PerceptionLabelV1` from `t4scene.taxonomy` for public object categories
 such as `PerceptionLabelV1.CAR`.
 
 Use `PerceptionOutputs` for detections. Each record carries its measurement time.
-Source IDs are stored as unsigned 32-bit integers, including zero. Torch versions
-without `torch.uint32` use `torch.int64` during computation to preserve the full range. Set
+Source IDs range from 1 to 4,294,967,295. Packed NumPy columns and the wire format
+use uint32. Torch uses int64 for indexing and computation across that full range. Set
 `PerceptionOutputMetadata.source_label_names` to an ID-to-name mapping such as
 `{7: "car", 42: "pedestrian.child"}` once per batch. To extract a standalone object batch with those names, call
 `row.as_objects(source_label_names=batch.meta.source_label_names)`.

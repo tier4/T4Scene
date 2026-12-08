@@ -451,21 +451,28 @@ def test_constant_tensor_acceleration_masks_unknown_or_mismatched_clocks(device)
     assert converted.longitudinal_accelerations.mask.all()
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_source_ids_pack_and_select_through_torch(monkeypatch, legacy):
+def test_source_ids_pack_and_select_through_torch():
     from t4scene.data.objects import BoxObjects, Objects, ObjectSequence
     from t4scene.data.perception import Detections, PerceptionOutput
 
-    if legacy:
-        monkeypatch.delattr(torch, "uint32", raising=False)
-    maximum = 2**32 - 1
-    names = {0: "zero", maximum: "maximum"}
-    boxes = BoxObjects(np.zeros((2, 3)), source_label=np.array([0, maximum], dtype=np.uint32))
+    minimum, maximum = 1, 2**32 - 1
+    names = {minimum: "minimum", maximum: "maximum"}
+    boxes = BoxObjects(np.zeros((2, 3)), source_label=np.array([minimum, maximum], dtype=np.uint32))
     first = to_torch(Objects(boxes=boxes, source_label_names=names))
-    assert first.boxes.source_label.dtype == getattr(torch, "uint32", torch.int64)
+    assert first.boxes.source_label.dtype == torch.int64
     second = Objects(boxes=boxes, source_label_names=names)
     packed = ObjectSequence.from_frames([first, second])
     selected = packed.at(1).boxes.take([1, 0])
-    assert selected.source_label.tolist() == [maximum, 0]
-    wire = PerceptionOutput(0, boxes=Detections(selected)).to_proto()
+    ids = selected.source_label
+    assert ids.dtype == torch.int64
+    assert ids.max().item() == maximum
+    assert torch.isin(ids, torch.tensor([maximum])).tolist() == [True, False]
+    assert ids.masked_fill(ids == minimum, 2).tolist() == [maximum, 2]
+    row = PerceptionOutput(0, boxes=Detections(selected))
+    wire = row.to_proto()
     assert wire.boxes.objects.source_label.dtype == wire.boxes.objects.source_label.UINT32
+    restored = PerceptionOutput.from_proto(wire).boxes.objects.source_label
+    assert restored.dtype == np.uint32 and restored.tolist() == [maximum, minimum]
+    ids[0] = 0
+    with pytest.raises(ValueError, match="source_label IDs must be nonzero"):
+        row.to_proto()

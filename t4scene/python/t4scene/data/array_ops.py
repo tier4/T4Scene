@@ -225,6 +225,17 @@ def array_mask(value):
     return np.ma.getmaskarray(value)
 
 
+def validate_source_ids(column):
+    if is_tensor(column):
+        column = to_numpy(column, detach=True, copy_arrays=False)
+    ids = np.ma.asarray(column)
+    if ids.dtype.kind not in "iu":
+        raise ValueError("source_label must contain integer IDs")
+    known = ids.compressed() if np.ma.isMaskedArray(column) else np.asarray(column)
+    if known.size and (int(known.min()) < 1 or int(known.max()) > np.iinfo(np.uint32).max):
+        raise ValueError("source_label IDs must be nonzero uint32 values")
+
+
 def concatenate_optional(rows, lengths):
     """Pack columns; tensor columns need explicit values for every nonempty row."""
     known = [row for row in rows if row is not None]
@@ -318,6 +329,13 @@ def to_torch(value, *, device=None, dtype=None, masked="preserve"):
                     raise ValueError("masked NumPy entries require an explicit availability policy")
                 return array
             array = array.data
+        if field_name == "source_label":
+            if is_tensor(array):
+                if array.dtype != torch.int64:
+                    validate_source_ids(array)
+                return array.to(device=device, dtype=torch.int64)
+            validate_source_ids(array)
+            array = array.astype(np.int64, copy=False)
         if isinstance(array, np.ndarray):
             if array.dtype.kind not in "biufc":
                 return array
@@ -325,12 +343,6 @@ def to_torch(value, *, device=None, dtype=None, masked="preserve"):
                 array = array.astype(array.dtype.newbyteorder("="))
             elif not array.flags.writeable or any(stride < 0 for stride in array.strides):
                 array = array.copy()
-            if (
-                field_name == "source_label"
-                and array.dtype == np.uint32
-                and not hasattr(torch, "uint32")
-            ):
-                array = array.astype(np.int64)
             array = torch.as_tensor(array)
         target = dtype if dtype is not None and array.is_floating_point() else array.dtype
         return array.to(device=device, dtype=target)

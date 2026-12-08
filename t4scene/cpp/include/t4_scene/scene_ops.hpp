@@ -218,11 +218,14 @@ void check_objects(const Group &group,
       if (const auto label = group.labels->get(i))
         require(perception_label_name_v1(*label) != nullptr,
                 "unknown public category index");
-  if (group.source_label && source_label_names)
+  if (group.source_label)
     for (std::size_t i = 0; i < n; ++i)
-      if (const auto id = group.source_label->get(i))
-        require(source_label_names->count(*id) != 0,
-                "source_label ID missing from source_label_names");
+      if (const auto id = group.source_label->get(i)) {
+        require(*id != 0, "source_label IDs must be nonzero");
+        if (source_label_names)
+          require(source_label_names->count(*id) != 0,
+                  "source_label ID missing from source_label_names");
+      }
   if (group.track_ids)
     require(group.track_ids->size() == n, "track ID count mismatch");
 }
@@ -288,8 +291,10 @@ inline void check_polygon(const PolygonObjects &group) {
                  group.offsets->at(i + 1));
 }
 inline void check_source_vocabulary(const SourceLabelNames &names) {
-  for (const auto &entry : names)
-    require(!entry.second.empty(), "source_label_names requires nonempty names");
+  for (const auto &[id, name] : names) {
+    require(id != 0, "source_label_names keys must be nonzero");
+    require(!name.empty(), "source_label_names requires nonempty names");
+  }
 }
 inline void check_annotations(const Objects &value,
                               const SourceLabelNames &names) {

@@ -642,11 +642,11 @@ def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
         return Detections(geometry, np.ma.array(np.full(n, 0.75), mask=np.arange(n) == 1))
 
     source_id = 2**32 - 1
-    names = {source_id: "pedestrian.child", 13: "barrel", 0: "cone"}
+    names = {source_id: "pedestrian.child", 13: "barrel", 1: "cone"}
     objects.boxes.source_label = np.ma.array(
         np.full(len(objects.boxes), source_id, dtype=">i8"), mask=np.arange(len(objects.boxes)) == 1
     )
-    objects.polygons.source_label = np.full(len(objects.polygons), 0)
+    objects.polygons.source_label = np.full(len(objects.polygons), 1, dtype=np.uint32)
     cylinders = CylinderObjects(np.zeros((1, 3)), source_label=np.array([13]))
     objects.boxes.labels = np.ma.array(
         np.zeros(len(objects.boxes), dtype=np.int64), mask=np.arange(len(objects.boxes)) == 0
@@ -681,13 +681,13 @@ def test_perception_batch_roundtrip(cpp_exchange, rich_scene, tmp_path, empty):
         assert row.boxes.objects.labels.tolist()[:2] == [None, 0]
         assert row.boxes.objects.source_label.tolist()[:2] == [source_id, None]
         assert row.cylinders.objects.source_label.tolist() == [13]
-        assert row.polygons.objects.source_label.tolist() == [0] * len(objects.polygons)
+        assert row.polygons.objects.source_label.tolist() == [1] * len(objects.polygons)
     assert "outputs" not in rich_scene.to_proto().DESCRIPTOR.fields_by_name
 
 
 @pytest.mark.parametrize(
     "names,ids",
-    [({5: ""}, []), ({}, [0]), ({1: "car"}, [0]), ({7: "car"}, [8])],
+    [({5: ""}, []), ({0: "car"}, []), ({}, [0]), ({1: "car"}, [0]), ({7: "car"}, [8])],
 )
 def test_invalid_perception_vocabulary(cpp_exchange, tmp_path, names, ids):
     rows = [
