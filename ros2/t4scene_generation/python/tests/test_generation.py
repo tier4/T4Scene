@@ -11,6 +11,7 @@ from ament_index_python.packages import get_package_share_directory
 from autoware_vehicle_msgs.msg import SteeringReport, TurnIndicatorsReport
 from autoware_perception_msgs.msg import (
     ObjectClassification,
+    Shape,
     TrackedObjects,
     TrackedObject,
     TrafficLightGroupArray,
@@ -21,6 +22,7 @@ from autoware_planning_msgs.msg import LaneletRoute, LaneletSegment, LaneletPrim
 from geometry_msgs.msg import AccelWithCovarianceStamped
 from nav_msgs.msg import Odometry
 import numpy as np
+import pytest
 from rclpy.serialization import serialize_message
 import rosbag2_py
 
@@ -120,7 +122,8 @@ def test_tracks_as_annotations_or_output_snapshots():
             assert len(objects) == 0
 
 
-def test_duplicate_track_keeps_winning_detection_and_scores():
+@pytest.mark.parametrize("previous_shape", [Shape.BOUNDING_BOX, Shape.CYLINDER, Shape.POLYGON])
+def test_duplicate_track_keeps_winning_detection_and_scores(previous_shape):
     builder = SceneBuilder(CONFIGS / "window.yaml")
 
     def track(x, label, score, existence):
@@ -131,7 +134,9 @@ def test_duplicate_track_keeps_winning_detection_and_scores():
         obj.kinematics.pose_with_covariance.pose.position.x = x
         return obj
 
-    msg = TrackedObjects(objects=[track(0.0, ObjectClassification.CAR, 1.0, 1.0)])
+    previous = track(0.0, ObjectClassification.CAR, 1.0, 1.0)
+    previous.shape.type = previous_shape
+    msg = TrackedObjects(objects=[previous])
     msg.header.frame_id = "map"
     assert builder.ingest(msg, 0)
     assert builder.ingest(odometry(1), STEP)

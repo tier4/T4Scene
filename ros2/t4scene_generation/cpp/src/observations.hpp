@@ -6,19 +6,18 @@ namespace t4scene::ros2::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &);
 void validate_box_expansion(const BoxExpansion &);
 using TrackPosition = std::array<double, 2>;
-using TrackId = std::array<uint8_t, 16>;
-using TrackPositions = std::vector<std::pair<TrackId, TrackPosition>>;
 using PreviousTrackPosition =
-    std::function<std::optional<TrackPosition>(const TrackId &)>;
+    std::function<std::optional<TrackPosition>(const std::string &)>;
 struct BufferedTracks {
   PerceptionOutput output;
-  // Raw XY positions, ordered by track ID and owned by this snapshot.
-  TrackPositions source_positions;
+  // Indexed like output.boxes, populated only when expansion shifts a center.
+  std::vector<TrackPosition> raw_box_positions;
+  std::optional<TrackPosition> raw_position(const std::string &id) const;
 };
 PerceptionOutput
 read_perception(const autoware_perception_msgs::msg::TrackedObjects &,
                  const BoxExpansion &, const PreviousTrackPosition & = {},
-                 TrackPositions *source_positions = nullptr);
+                 std::vector<TrackPosition> *raw_box_positions = nullptr);
 void check_observation(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &);
 

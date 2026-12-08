@@ -175,7 +175,8 @@ template <class G>
 void group(
     const std::vector<const autoware_perception_msgs::msg::TrackedObject *> &os,
     G *g, const BoxExpansion &expansion, const Eigen::Isometry3d *frame,
-    std::vector<double> &label_scores, std::vector<double> &existence_scores) {
+    std::vector<double> &label_scores, std::vector<double> &existence_scores,
+    std::vector<TrackPosition> *raw_box_positions) {
   const uint64_t n = os.size();
   auto allocate = [](auto &column, std::vector<uint64_t> shape) {
     return column.emplace(std::move(shape)).mutable_data();
@@ -243,6 +244,13 @@ void group(
               1 - 2 * (local.y() * local.y() + local.z() * local.z()));
           const bool reverse = k.orientation_availability == k.SIGN_UNKNOWN &&
                                k.twist_with_covariance.twist.linear.x < -0.5;
+          if (added_front != 0 && raw_box_positions && raw_box_positions->empty()) {
+            raw_box_positions->reserve(n);
+            for (const auto *box : os) {
+              const auto &p = box->kinematics.pose_with_covariance.pose.position;
+              raw_box_positions->push_back({p.x, p.y});
+            }
+          }
           const double shift = (reverse ? -0.5 : 0.5) * added_front;
           position.x() += shift * std::cos(yaw);
           position.y() += shift * std::sin(yaw);
@@ -542,14 +550,14 @@ perception_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
                      const BoxExpansion &expansion,
                      const Eigen::Isometry3d *frame,
                      const PreviousTrackPosition &previous_position = {},
-                     TrackPositions *source_positions = nullptr) {
+                     std::vector<TrackPosition> *raw_box_positions = nullptr) {
   PerceptionOutput output;
   output.timestamp_ns = measurement_time(msg.header.stamp);
   struct Track {
     size_t index;
     std::vector<const TrackedObject *> conflicts{};
   };
-  std::map<TrackId, Track> tracks;
+  std::map<std::array<uint8_t, 16>, Track> tracks;
   std::vector<const TrackedObject *> selected;
   selected.reserve(msg.objects.size());
   for (const auto &object : msg.objects) {
@@ -565,18 +573,12 @@ perception_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
         it->second.conflicts.push_back(&object);
     }
   }
-  if (source_positions)
-    source_positions->reserve(tracks.size());
   for (const auto &[id, track] : tracks) {
     auto &object = selected[track.index];
     if (!track.conflicts.empty()) {
-      const auto previous = previous_position(id);
+      const auto previous = previous_position(uuid(id));
       object = previous ? closest_track(object, track.conflicts, *previous)
                         : nullptr;
-    }
-    if (source_positions && object) {
-      const auto &p = object->kinematics.pose_with_covariance.pose.position;
-      source_positions->emplace_back(id, TrackPosition{p.x, p.y});
     }
   }
 
@@ -589,7 +591,8 @@ perception_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
       return;
     auto &detected = field.emplace();
     std::vector<double> labels, existence;
-    group(groups[k], &detected.objects, expansion, frame, labels, existence);
+    group(groups[k], &detected.objects, expansion, frame, labels, existence,
+          raw_box_positions);
     detected.label_probabilities = probabilities(std::move(labels));
     detected.existence_probabilities = probabilities(std::move(existence));
   };
@@ -599,6 +602,28 @@ perception_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
   return output;
 }
 } // namespace
+
+std::optional<TrackPosition> BufferedTracks::raw_position(const std::string &id) const {
+  const auto find = [&](const auto &group, bool box) -> std::optional<TrackPosition> {
+    if (!group)
+      return {};
+    const auto &objects = group->objects;
+    const auto &ids = *objects.track_ids;
+    const auto it = std::find(ids.begin(), ids.end(), id);
+    if (it == ids.end())
+      return {};
+    const auto i = static_cast<size_t>(it - ids.begin());
+    if (box && !raw_box_positions.empty())
+      return raw_box_positions[i];
+    const auto *p = objects.positions->data() + 3 * i;
+    return TrackPosition{p[0], p[1]};
+  };
+  if (auto p = find(output.boxes, true))
+    return p;
+  if (auto p = find(output.cylinders, false))
+    return p;
+  return find(output.polygons, false);
+}
 
 void validate_box_expansion(const BoxExpansion &expansion) {
   for (const auto &entry : expansion) {
@@ -614,9 +639,9 @@ PerceptionOutput
 read_perception(const autoware_perception_msgs::msg::TrackedObjects &msg,
                  const BoxExpansion &expansion,
                  const PreviousTrackPosition &previous_position,
-                 TrackPositions *source_positions) {
+                 std::vector<TrackPosition> *raw_box_positions) {
   return perception_in_frame(msg, expansion, nullptr, previous_position,
-                              source_positions);
+                              raw_box_positions);
 }
 
 PerceptionOutput convert_perception_output(

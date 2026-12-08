@@ -529,7 +529,7 @@ struct SceneBuilder::Impl {
   }
 
   // The caller holds mutex. A late arrival can be out of measurement order.
-  std::optional<TrackPosition> previous_track_position(const TrackId &id,
+  std::optional<TrackPosition> previous_track_position(const std::string &id,
                                                        int64_t measured,
                                                        int64_t received) const {
     const auto limit = config.additional.at("annotations").rule.limit_ns;
@@ -546,12 +546,8 @@ struct SceneBuilder::Impl {
       selected_stamp = it->measured;
       // The first visible receipt at a stamp is the winning snapshot. An ID
       // removed by that snapshot cannot come from a superseded version.
-      const auto &positions = it->value->source_positions;
-      const auto position = std::lower_bound(
-          positions.begin(), positions.end(), id,
-          [](const auto &entry, const auto &key) { return entry.first < key; });
-      if (position != positions.end() && position->first == id)
-        return position->second;
+      if (auto position = it->value->raw_position(id))
+        return position;
     }
     return std::nullopt;
   }
@@ -946,12 +942,12 @@ bool SceneBuilder::ingest(
         BufferedTracks objects;
         objects.output = read_perception(
             msg, impl_->box_expansion,
-            [&](const TrackId &id) {
+            [&](const std::string &id) {
               if (!lock.owns_lock())
                 lock.lock();
               return impl_->previous_track_position(id, stamp, received);
             },
-            &objects.source_positions);
+            &objects.raw_box_positions);
         return std::pair{stamp, std::make_shared<const BufferedTracks>(
                                     std::move(objects))};
       });
