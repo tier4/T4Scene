@@ -6,6 +6,8 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <rclcpp/serialization.hpp>
+#include <rclcpp/serialized_message.hpp>
 #include <set>
 #include <t4_scene/scene_ops.hpp>
 namespace t4scene::ros2::generation {
@@ -173,7 +175,8 @@ template <class G>
 void group(
     const std::vector<const autoware_perception_msgs::msg::TrackedObject *> &os,
     G *g, const BoxExpansion &expansion, const Eigen::Isometry3d *frame,
-    std::vector<double> &label_scores, std::vector<double> &existence_scores) {
+    std::vector<double> &label_scores, std::vector<double> &existence_scores,
+    std::vector<TrackPosition> *raw_box_positions) {
   const uint64_t n = os.size();
   auto allocate = [](auto &column, std::vector<uint64_t> shape) {
     return column.emplace(std::move(shape)).mutable_data();
@@ -241,6 +244,13 @@ void group(
               1 - 2 * (local.y() * local.y() + local.z() * local.z()));
           const bool reverse = k.orientation_availability == k.SIGN_UNKNOWN &&
                                k.twist_with_covariance.twist.linear.x < -0.5;
+          if (added_front != 0 && raw_box_positions && raw_box_positions->empty()) {
+            raw_box_positions->reserve(n);
+            for (const auto *box : os) {
+              const auto &p = box->kinematics.pose_with_covariance.pose.position;
+              raw_box_positions->push_back({p.x, p.y});
+            }
+          }
           const double shift = (reverse ? -0.5 : 0.5) * added_front;
           position.x() += shift * std::cos(yaw);
           position.y() += shift * std::sin(yaw);
@@ -329,27 +339,75 @@ void group(
   }
 }
 
-void check_observation(
-    const autoware_perception_msgs::msg::TrackedObjects &msg) {
-  std::set<std::array<uint8_t, 16>> ids;
-  for (const auto &object : msg.objects) {
-    const auto &shape = object.shape;
-    const auto &k = object.kinematics;
-    const auto &pose = k.pose_with_covariance.pose;
-    if (shape.type > shape.POLYGON)
-      throw std::invalid_argument("unknown tracked object shape");
-    if (!ids.insert(object.object_id.uuid).second)
-      throw std::invalid_argument("duplicate tracked object ID");
-    const auto &dimensions = shape.dimensions;
-    const bool finite_dimensions =
-        shape.type == shape.CYLINDER ||
-        (std::isfinite(dimensions.z) &&
-         (shape.type == shape.POLYGON ||
-          (std::isfinite(dimensions.x) && std::isfinite(dimensions.y))));
-    if (!finite_xyz(pose.position) || !finite_dimensions)
-      throw std::invalid_argument(
-          "nonfinite tracked object position or dimensions");
+using TrackedObject = autoware_perception_msgs::msg::TrackedObject;
+
+bool same_track_entry(const TrackedObject &a, const TrackedObject &b) {
+  if (a == b)
+    return true;
+  if (a.kinematics.pose_with_covariance.pose.position !=
+      b.kinematics.pose_with_covariance.pose.position)
+    return false;
+  // ROS field equality considers even identical NaN payloads unequal. Compare
+  // the serialized fields with zero-initialized CDR padding for exact copies.
+  static const rclcpp::Serialization<TrackedObject> serializer;
+  const auto encode = [&](const TrackedObject &object) {
+    rclcpp::SerializedMessage bytes(sizeof(TrackedObject));
+    const auto capacity = bytes.capacity();
+    std::fill_n(bytes.get_rcl_serialized_message().buffer, capacity, 0);
+    serializer.serialize_message(&object, &bytes);
+    // Variable-length classifications and footprints may grow the buffer.
+    if (bytes.capacity() > capacity) {
+      std::fill_n(bytes.get_rcl_serialized_message().buffer, bytes.capacity(), 0);
+      serializer.serialize_message(&object, &bytes);
+    }
+    return bytes;
+  };
+  const auto left = encode(a);
+  const auto right = encode(b);
+  const auto *data = left.get_rcl_serialized_message().buffer;
+  return left.size() == right.size() &&
+         std::equal(data, data + left.size(),
+                    right.get_rcl_serialized_message().buffer);
+}
+
+void check_tracked_object(const TrackedObject &object) {
+  const auto &shape = object.shape;
+  const auto &position = object.kinematics.pose_with_covariance.pose.position;
+  if (shape.type > shape.POLYGON)
+    throw std::invalid_argument("unknown tracked object shape");
+  const auto &dimensions = shape.dimensions;
+  const bool finite_dimensions =
+      shape.type == shape.CYLINDER ||
+      (std::isfinite(dimensions.z) &&
+       (shape.type == shape.POLYGON ||
+        (std::isfinite(dimensions.x) && std::isfinite(dimensions.y))));
+  if (!finite_xyz(position) || !finite_dimensions)
+    throw std::invalid_argument(
+        "nonfinite tracked object position or dimensions");
+}
+
+const TrackedObject *
+closest_track(const TrackedObject *first,
+              const std::vector<const TrackedObject *> &others,
+              const TrackPosition &previous) {
+  const auto distance = [&](const TrackedObject &object) {
+    const auto &p = object.kinematics.pose_with_covariance.pose.position;
+    return std::hypot(p.x - previous[0], p.y - previous[1]);
+  };
+  const TrackedObject *best = first;
+  double best_distance = distance(*best);
+  bool tied = false;
+  for (const auto *other : others) {
+    const double d = distance(*other);
+    if (d < best_distance) {
+      best = other;
+      best_distance = d;
+      tied = false;
+    } else if (d == best_distance && !same_track_entry(*other, *best)) {
+      tied = true;
+    }
   }
+  return tied ? nullptr : best;
 }
 
 template <class G, class T>
@@ -489,22 +547,51 @@ void check_observation(
 namespace {
 PerceptionOutput
 perception_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
-                    const BoxExpansion &expansion,
-                    const Eigen::Isometry3d *frame) {
-  check_observation(msg);
+                     const BoxExpansion &expansion,
+                     const Eigen::Isometry3d *frame,
+                     const PreviousTrackPosition &previous_position = {},
+                     std::vector<TrackPosition> *raw_box_positions = nullptr) {
   PerceptionOutput output;
   output.timestamp_ns = measurement_time(msg.header.stamp);
-  std::array<std::vector<const autoware_perception_msgs::msg::TrackedObject *>,
-             3>
-      groups;
-  for (const auto &object : msg.objects)
-    groups[object.shape.type].push_back(&object);
+  struct Track {
+    size_t index;
+    std::vector<const TrackedObject *> conflicts{};
+  };
+  std::map<std::array<uint8_t, 16>, Track> tracks;
+  std::vector<const TrackedObject *> selected;
+  selected.reserve(msg.objects.size());
+  for (const auto &object : msg.objects) {
+    check_tracked_object(object);
+    auto [it, inserted] =
+        tracks.try_emplace(object.object_id.uuid, Track{selected.size()});
+    if (inserted) {
+      selected.push_back(&object);
+    } else if (!same_track_entry(object, *selected[it->second.index])) {
+      if (!previous_position)
+        throw std::invalid_argument("duplicate tracked object ID");
+      it->second.conflicts.push_back(&object);
+    }
+  }
+  for (const auto &[id, track] : tracks) {
+    auto &object = selected[track.index];
+    if (!track.conflicts.empty()) {
+      const auto previous = previous_position(uuid(id));
+      object = previous ? closest_track(object, track.conflicts, *previous)
+                        : nullptr;
+    }
+  }
+
+  std::array<std::vector<const TrackedObject *>, 3> groups;
+  for (const auto *object : selected)
+    if (object)
+      groups[object->shape.type].push_back(object);
   auto emit = [&](size_t k, auto &field) {
     if (groups[k].empty())
       return;
     auto &detected = field.emplace();
     std::vector<double> labels, existence;
-    group(groups[k], &detected.objects, expansion, frame, labels, existence);
+    group(groups[k], &detected.objects, expansion, frame, labels, existence,
+          raw_box_positions);
     detected.label_probabilities = probabilities(std::move(labels));
     detected.existence_probabilities = probabilities(std::move(existence));
   };
@@ -514,6 +601,28 @@ perception_in_frame(const autoware_perception_msgs::msg::TrackedObjects &msg,
   return output;
 }
 } // namespace
+
+std::optional<TrackPosition> BufferedTracks::raw_position(const std::string &id) const {
+  const auto find = [&](const auto &group, bool box) -> std::optional<TrackPosition> {
+    if (!group)
+      return {};
+    const auto &objects = group->objects;
+    const auto &ids = *objects.track_ids;
+    const auto it = std::find(ids.begin(), ids.end(), id);
+    if (it == ids.end())
+      return {};
+    const auto i = static_cast<size_t>(it - ids.begin());
+    if (box && !raw_box_positions.empty())
+      return raw_box_positions[i];
+    const auto *p = objects.positions->data() + 3 * i;
+    return TrackPosition{p[0], p[1]};
+  };
+  if (auto p = find(output.boxes, true))
+    return p;
+  if (auto p = find(output.cylinders, false))
+    return p;
+  return find(output.polygons, false);
+}
 
 void validate_box_expansion(const BoxExpansion &expansion) {
   for (const auto &entry : expansion) {
@@ -527,8 +636,11 @@ void validate_box_expansion(const BoxExpansion &expansion) {
 
 PerceptionOutput
 read_perception(const autoware_perception_msgs::msg::TrackedObjects &msg,
-                const BoxExpansion &expansion) {
-  return perception_in_frame(msg, expansion, nullptr);
+                 const BoxExpansion &expansion,
+                 const PreviousTrackPosition &previous_position,
+                 std::vector<TrackPosition> *raw_box_positions) {
+  return perception_in_frame(msg, expansion, nullptr, previous_position,
+                              raw_box_positions);
 }
 
 PerceptionOutput convert_perception_output(

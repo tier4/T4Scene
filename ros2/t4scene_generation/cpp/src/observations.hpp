@@ -1,12 +1,23 @@
 #pragma once
+#include <functional>
 #include <optional>
 #include <t4scene_generation/generator.hpp>
 namespace t4scene::ros2::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &);
 void validate_box_expansion(const BoxExpansion &);
+using TrackPosition = std::array<double, 2>;
+using PreviousTrackPosition =
+    std::function<std::optional<TrackPosition>(const std::string &)>;
+struct BufferedTracks {
+  PerceptionOutput output;
+  // Indexed like output.boxes, populated only when expansion shifts a center.
+  std::vector<TrackPosition> raw_box_positions;
+  std::optional<TrackPosition> raw_position(const std::string &id) const;
+};
 PerceptionOutput
 read_perception(const autoware_perception_msgs::msg::TrackedObjects &,
-                const BoxExpansion &);
+                 const BoxExpansion &, const PreviousTrackPosition & = {},
+                 std::vector<TrackPosition> *raw_box_positions = nullptr);
 void check_observation(
     const autoware_perception_msgs::msg::TrafficLightGroupArray &);
 

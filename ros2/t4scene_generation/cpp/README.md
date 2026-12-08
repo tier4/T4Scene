@@ -92,6 +92,15 @@ the original ROS route, use `build_window_with_route()` with the same
 arguments. Its result contains `scene` and `active_route`, the source ROS
 message for the current row. `active_route` is null if no route was selected.
 
+When a tracked-object message repeats an ID, `ingest()` collapses equal entries.
+For conflicting entries it chooses the one nearest in raw XY to the latest
+earlier observation of the ID available at receipt time. Both positions come
+from the original ROS messages, before box expansion. The reference must still be
+buffered and within the configured annotation age limit, when set. A missing
+reference or an equal-distance conflict omits the ID for this message. The
+other objects and the message timestamp remain available to the window.
+`open_bag()` uses the same ingestion rule.
+
 ### Keep enough history
 
 `window_retention_ns()` adds the history span to the largest bounded
@@ -165,9 +174,10 @@ If the caller already manages an irregular per-topic history, use
 `builder.convert(tracked_objects_msg)` to get a one-row Scene at that
 message's measurement time. Pass a caller-assigned ID with
 `builder.convert(tracked_objects_msg, {"drive-42/frame-17"})`, or omit it to get
-a fresh UUIDv4. The conversion leaves the message buffer
-untouched. Use `ingest()` for observations that should participate in a
-later build.
+a fresh UUIDv4. Single-message conversions collapse exact copies of a tracked
+object and throw `std::invalid_argument` if entries with the same ID differ.
+Use `ingest()` to resolve conflicts using buffered observations and make the
+message available to later windows.
 
 To build from YAML text, pass the profile contents to `SceneBuilder::from_yaml()`.
 An optional `BoxExpansion` maps ROS classification labels to a pair of distances

@@ -46,6 +46,14 @@ compatibility.
   the generic map and Protobuf modules no longer import the Autoware extension. See
   the [Python map guide](t4scene/python/maps.md#load-an-autoware-lanelet2-map).
 
+### ROS2 generation
+
+- A repeated tracked-object ID previously discarded the entire message.
+  Live ingestion and bag replay now collapse exact copies. If entries differ,
+  the one nearest in raw XY to the last eligible observation of the same ID
+  wins. A tie or missing reference omits only that ID. Single-message
+  conversions also collapse exact copies and still reject conflicting entries.
+
 ## 0.1.0 - 2026-12-02
 
 ### Standalone SDK

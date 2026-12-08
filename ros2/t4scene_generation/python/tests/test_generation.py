@@ -11,6 +11,7 @@ from ament_index_python.packages import get_package_share_directory
 from autoware_vehicle_msgs.msg import SteeringReport, TurnIndicatorsReport
 from autoware_perception_msgs.msg import (
     ObjectClassification,
+    Shape,
     TrackedObjects,
     TrackedObject,
     TrafficLightGroupArray,
@@ -21,6 +22,7 @@ from autoware_planning_msgs.msg import LaneletRoute, LaneletSegment, LaneletPrim
 from geometry_msgs.msg import AccelWithCovarianceStamped
 from nav_msgs.msg import Odometry
 import numpy as np
+import pytest
 from rclpy.serialization import serialize_message
 import rosbag2_py
 
@@ -28,6 +30,7 @@ from t4scene_generation import (
     LEGACY_VEHICLE_BOX_EXPANSION,
     SceneBuilder,
     _native,
+    convert_perception_output,
     convert_tracked_objects,
 )
 
@@ -118,6 +121,80 @@ def test_tracks_as_annotations_or_output_snapshots():
                 source_label_names=outputs.meta.source_label_names
             )
             assert len(objects) == 0
+
+
+def test_single_message_conversion_collapses_exact_copies_and_rejects_conflicts():
+    builder = SceneBuilder(CONFIGS / "window.yaml")
+    first = TrackedObject()
+    msg = TrackedObjects(objects=[first])
+    msg.header.frame_id = "map"
+    assert builder.ingest(msg, 0)
+
+    msg.header.stamp.nanosec = STEP
+    msg.objects = [first, TrackedObject()]
+    assert len(builder.convert(msg).current_frame.annotations) == 1
+    scene, outputs = builder.convert_with_outputs(msg)
+    assert len(scene.current_frame.annotations) == 1
+    assert len(outputs.outputs[0].boxes.objects.positions) == 1
+    assert len(convert_perception_output(msg).boxes.objects.positions) == 1
+    assert len(convert_tracked_objects(msg)) == 1
+
+    msg.objects[1].kinematics.pose_with_covariance.pose.position.x = 1.0
+    for convert in (
+        builder.convert,
+        builder.convert_with_outputs,
+        convert_perception_output,
+        convert_tracked_objects,
+    ):
+        with pytest.raises(ValueError, match="duplicate tracked object ID"):
+            convert(msg)
+
+
+@pytest.mark.parametrize("previous_shape", [Shape.BOUNDING_BOX, Shape.CYLINDER, Shape.POLYGON])
+def test_duplicate_track_keeps_winning_detection_and_scores(previous_shape):
+    builder = SceneBuilder(CONFIGS / "window.yaml")
+
+    def track(x, label, score, existence):
+        obj = TrackedObject(
+            classification=[ObjectClassification(label=label, probability=score)],
+            existence_probability=existence,
+        )
+        obj.kinematics.pose_with_covariance.pose.position.x = x
+        return obj
+
+    previous = track(0.0, ObjectClassification.CAR, 1.0, 1.0)
+    previous.shape.type = previous_shape
+    msg = TrackedObjects(objects=[previous])
+    msg.header.frame_id = "map"
+    assert builder.ingest(msg, 0)
+    empty = TrackedObjects()
+    empty.header.frame_id = "map"
+    empty.header.stamp.nanosec = STEP // 2
+    assert builder.ingest(empty, STEP // 2)
+    assert builder.ingest(odometry(1), STEP)
+    msg.header.stamp.nanosec = STEP
+    msg.objects = [
+        track(20.0, ObjectClassification.PEDESTRIAN, 0.25, 0.125),
+        track(1.0, ObjectClassification.CAR, 0.75, 0.875),
+        track(1.0, ObjectClassification.CAR, 0.75, 0.875),
+    ]
+    assert builder.ingest(msg, STEP)
+    for include in (True, False):
+        scene, outputs = builder.build_recorded_window_with_outputs(
+            STEP, "duplicate", include_annotations=include
+        )
+        assert outputs.meta.scene_id == scene.scene_metadata.scene_id == "duplicate"
+        assert [row.timestamp_ns for row in outputs.outputs] == [STEP]
+        boxes = outputs.outputs[0].boxes
+        assert boxes.objects.positions[:, 0].tolist() == [1.0]
+        assert boxes.objects.labels.tolist() == [2]
+        assert boxes.label_probabilities.tolist() == [0.75]
+        assert boxes.existence_probabilities.tolist() == [0.875]
+        if include:
+            assert scene.current_frame.annotations.boxes.labels.tolist() == [2]
+            assert scene.scene_metadata.object_annotation_source == "online"
+        else:
+            assert scene.annotations is None
 
 
 def test_generated_scene_ids():
@@ -679,6 +756,23 @@ class InstalledGenerationTest(unittest.TestCase):
                     np.testing.assert_array_equal(observed.boxes.labels, annotated.boxes.labels)
             replay = SceneBuilder.open_bag(path, CONFIGS / "range.yaml")
             self.assertEqual(scene.to_proto(), replay.build_range("sample").to_proto())
+
+            # The recording has a time index; direct ingestion scans the same observations.
+            indexed = SceneBuilder.open_bag(path, CONFIGS / "window.yaml")
+            scan = SceneBuilder(CONFIGS / "window.yaml")
+            for _, msg, receipt in observations:
+                self.assertTrue(scan.ingest(msg, receipt))
+            for anchor in (0, STEP, 4 * STEP):
+                for cutoff in (0, 2, STEP, 4 * STEP):
+                    with self.subTest(anchor=anchor, cutoff=cutoff):
+                        actual = indexed.build_recorded_window_with_outputs(
+                            anchor, "parity", received_through_ns=cutoff
+                        )
+                        expected = scan.build_recorded_window_with_outputs(
+                            anchor, "parity", received_through_ns=cutoff
+                        )
+                        self.assertEqual(actual[0].to_proto(), expected[0].to_proto())
+                        self.assertEqual(actual[1].to_proto(), expected[1].to_proto())
         self.assertFalse(hasattr(scene, "outputs"))
         self.assertEqual(scene.scene_metadata.object_annotation_source, "online")
         self.assertEqual(len(scene.frame_at(1).annotations), 0)

@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <rclcpp/time.hpp>
 #include <rosbag2_cpp/writer.hpp>
 #include <string_view>
@@ -326,6 +327,145 @@ void check_annotation_reuse(const fs::path &configs) {
         "discarded object observations must be unavailable");
 }
 
+void check_duplicate_track_ids(const fs::path &configs) {
+  using autoware_perception_msgs::msg::TrackedObject;
+  using autoware_perception_msgs::msg::TrackedObjects;
+  const auto object = [](uint8_t id, double x, double y = 0, double z = 0) {
+    TrackedObject out;
+    out.object_id.uuid[0] = id;
+    auto &pose = out.kinematics.pose_with_covariance.pose;
+    pose.orientation.w = 1;
+    pose.position.x = x;
+    pose.position.y = y;
+    pose.position.z = z;
+    return out;
+  };
+  auto message = [](int64_t stamp, std::initializer_list<TrackedObject> rows) {
+    TrackedObjects msg;
+    msg.header.frame_id = "map";
+    msg.header.stamp = rclcpp::Time(stamp);
+    msg.objects = rows;
+    return msg;
+  };
+  // Exercise the same input policy used live and when reading a bag.
+  for (const auto *profile : {"online.yaml", "window.yaml"}) {
+    SceneBuilder builder(configs / profile);
+    const auto time = 36 * step;
+    const auto current_positions = [&](int64_t stamp, int64_t received) {
+      const auto scene = builder.build_window(stamp, {"objects"}, received);
+      const auto &batch = scene.annotations.value();
+      const auto row = scene.current_index;
+      check(batch.available.at(row) && batch.timestamps_ns->at(row) == stamp,
+            "accepted annotation message must keep its timestamp");
+      const auto &positions = *batch.values.boxes->positions;
+      std::vector<double> x;
+      for (auto i = batch.box_offsets->at(row);
+           i < batch.box_offsets->at(row + 1); ++i)
+        x.push_back(positions.at(3 * i));
+      return x;
+    };
+    check(builder.ingest(odom(time, 0), time), "odometry rejected");
+    const auto initial =
+        message(time, {object(1, 5), object(1, 5), object(2, 10), object(2, 11),
+                       object(3, 20)});
+    check(builder.ingest(initial, time), "initial collision rejected");
+    check(current_positions(time, time) == std::vector<double>{5, 20},
+          "equal rows should collapse and unresolved IDs should be omitted");
+
+    const auto next = time + step;
+    check(builder.ingest(odom(next, 0), next), "odometry rejected");
+    if (std::string_view(profile) == "window.yaml") {
+      check(builder.ingest(message(time, {object(1, 100)}), next + 1),
+            "late annotation correction rejected");
+      check(builder.ingest(message(next + step, {object(1, 100)}), next - 1),
+            "annotation with a later measurement stamp rejected");
+    }
+    const auto conflict = message(next, {object(1, 100), object(1, 5, 8),
+                                         object(1, 6, 0, 100), object(3, 21)});
+    check(builder.ingest(conflict, next), "nearest annotation rejected");
+    check(current_positions(next, next) == std::vector<double>{6, 21},
+          "choose by XY distance using only earlier, already received data");
+
+    const auto last = next + step * 2;
+    check(builder.ingest(odom(last, 0), last), "odometry rejected");
+    check(builder.ingest(
+              message(last, {object(1, 5), object(1, 7), object(3, 22)}), last),
+          "tied annotation rejected the whole message");
+    const auto expected = std::string_view(profile) == "online.yaml"
+                              ? std::vector<double>{22}
+                              : std::vector<double>{7, 22};
+    check(current_positions(last, last) == expected,
+          "resolve against the newest eligible reference or omit a tie");
+  }
+}
+
+void check_duplicate_track_references(const fs::path &configs) {
+  using autoware_perception_msgs::msg::ObjectClassification;
+  using autoware_perception_msgs::msg::TrackedObject;
+  using autoware_perception_msgs::msg::TrackedObjects;
+  SceneBuilder builder(configs / "window.yaml",
+                       {{ObjectClassification::TRUCK, {0.4, 0.38}}});
+  const auto object = [](uint8_t id, double x) {
+    TrackedObject result;
+    result.object_id.uuid[0] = id;
+    result.kinematics.pose_with_covariance.pose.position.x = x;
+    result.kinematics.pose_with_covariance.pose.orientation.w = 1;
+    result.kinematics.orientation_availability = result.kinematics.AVAILABLE;
+    return result;
+  };
+  const auto ingest_at = [&](int64_t stamp, int64_t receipt,
+                             std::initializer_list<TrackedObject> tracks) {
+    TrackedObjects msg;
+    msg.header.frame_id = "map";
+    msg.header.stamp = rclcpp::Time(stamp);
+    msg.objects = tracks;
+    check(builder.ingest(msg, receipt), "tracked snapshot rejected");
+  };
+  const auto current_positions = [&](int64_t stamp) {
+    check(builder.ingest(odom(stamp, 0), stamp), "odometry rejected");
+    const auto scene = builder.build_recorded_window(stamp, {"references"});
+    const auto &batch = scene.annotations.value();
+    const auto row = scene.current_index;
+    std::vector<double> x;
+    for (auto i = batch.box_offsets->at(row);
+         i < batch.box_offsets->at(row + 1); ++i)
+      x.push_back(batch.values.boxes->positions->at(3 * i));
+    return x;
+  };
+  const int64_t time = 36 * step;
+  auto nan_copy = object(1, 12);
+  nan_copy.kinematics.twist_with_covariance.twist.linear.x =
+      std::numeric_limits<double>::quiet_NaN();
+  auto long_copy = nan_copy;
+  long_copy.object_id.uuid[0] = 5;
+  long_copy.shape.footprint.points.resize(256);
+  auto previous = object(2, 0);
+  previous.classification.emplace_back().label = ObjectClassification::TRUCK;
+  previous.classification.front().probability = 1;
+  ingest_at(time, time,
+            {nan_copy, nan_copy, previous, object(3, 20), long_copy, long_copy});
+  const auto initial = current_positions(time);
+  check(initial.size() == 4 && initial.front() == 12 && initial.back() == 12,
+        "identical masked entries should collapse even when serialization grows");
+  // The same-stamp correction removes ID 3 and keeps ID 2.
+  ingest_at(time, time + 1, {previous});
+
+  auto near = previous;
+  auto far = previous;
+  near.kinematics.pose_with_covariance.pose.position.x = 0.05;
+  far.kinematics.pose_with_covariance.pose.position.x = 0.18;
+  const auto next = time + step;
+  ingest_at(next, next, {far, near, object(3, 20.1), object(3, 23)});
+  const auto resolved = current_positions(next);
+  check(resolved.size() == 1 && std::abs(resolved[0] - 0.24) < 1e-12,
+        "link by raw XY and ignore superseded snapshots");
+
+  const auto stale = next + 11 * step;
+  ingest_at(stale, stale, {far, near, object(4, 30)});
+  check(current_positions(stale) == std::vector<double>{30},
+        "a stale observation must not resolve a conflicting ID");
+}
+
 void check_window_retention(const fs::path &configs, const fs::path &work) {
   check(SceneBuilder(configs / "online.yaml").window_retention_ns() == 46 * step,
         "online retention must include the 1 s tracked-object lookback");
@@ -407,6 +547,70 @@ resampling:
         "retention needs odometry support for body acceleration at the history edge");
 }
 
+void check_recorded_acceleration_endpoints(const fs::path &work) {
+  const auto config = work / "acceleration.yaml";
+  std::ofstream(config) << R"(mode: window
+grid: {interval_ns: 100000000, history_steps: 0, future_steps: 0}
+frames: {scene: map, body: base_link}
+inputs: {odometry: /odom, acceleration: /accel}
+observations: {visibility: all_observations, timestamp_order: sorted}
+resampling:
+  odometry: {method: interpolate, max_delta_ns: 0}
+  acceleration:
+    method: interpolate
+)";
+  const auto bag = work / "acceleration_bag";
+  {
+    rosbag2_cpp::Writer writer;
+    writer.open(bag.string());
+    const auto write = [&](int stamp, int receipt, const char *frame, double x) {
+      geometry_msgs::msg::AccelWithCovarianceStamped msg;
+      msg.header.frame_id = frame;
+      msg.header.stamp = rclcpp::Time(stamp * step);
+      msg.accel.accel.linear.x = x;
+      writer.write(msg, "/accel", rclcpp::Time(receipt * step));
+    };
+    write(2, 2, "map", 2);
+    write(4, 4, "map", 40);
+    writer.write(odom(5 * step, 0), "/odom", rclcpp::Time(5 * step));
+    write(6, 6, "map", 60);
+    write(8, 8, "map", 8);
+    // Each correction needs odometry that is missing at its stamp.
+    write(4, 9, "base_link", 400);
+    write(6, 9, "base_link", 600);
+  }
+  const auto replay = generation::open_bag(bag, config);
+  const auto x_at_cutoff = [&](int receipt) {
+    const auto scene = replay->build_window(5 * step, {"accel"}, receipt * step);
+    const auto &accel = *scene.ego->accelerations_3d;
+    check(!accel.masked(0), "missing recorded acceleration");
+    return accel.at(0);
+  };
+  check(x_at_cutoff(8) == 50, "use the visible scene-axis endpoints");
+  check(x_at_cutoff(9) == 5, "skip unsupported corrections on both sides");
+
+  std::ofstream(config, std::ios::app) << "    options: {axes: body}\n";
+  const auto body = generation::open_bag(bag, config);
+  const auto earliest = std::numeric_limits<int64_t>::min();
+  check(body->ingest(odom(2 * step, 2), earliest), "early odometry rejected");
+  const auto early = body->build_window(2 * step, {"early"}, earliest);
+  check(!early.ego->odometry_timestamps_ns->masked(0) &&
+            early.ego->odometry_timestamps_ns->at(0) == 2 * step,
+        "receipt cutoff must include measurements ahead of the receipt clock");
+  check(body->ingest(odom(8 * step, 8), 12 * step), "late odometry rejected");
+  const auto before = body->build_window(5 * step, {"before"}, 11 * step);
+  check(before.ego->accelerations_3d->masked(0),
+        "late rotation leaked into replay");
+  const auto after = body->build_window(5 * step, {"after"}, 12 * step);
+  const auto &accel = *after.ego->accelerations_3d;
+  check(!accel.masked(1) && std::abs(accel.at(1) - 5) < 1e-9,
+        "retain usable body acceleration at both odometry gap boundaries");
+  body->discard_before(3 * step);
+  check(body->build_window(5 * step, {"pruned"}, 12 * step)
+            .ego->accelerations_3d->masked(0),
+        "discarded endpoint must disappear from the indexed window");
+}
+
 int main(int argc, char **argv) {
   try {
     if (argc != 3)
@@ -416,9 +620,12 @@ int main(int argc, char **argv) {
     if (!mkdtemp(pattern.data()))
       throw std::runtime_error("cannot create test directory");
     fs::path work = pattern, bag = work / "test_bag";
+    check_recorded_acceleration_endpoints(work);
     check_polygon_footprints(configs);
     check_position_covariance_and_start_pose(configs);
     check_annotation_reuse(configs);
+    check_duplicate_track_ids(configs);
+    check_duplicate_track_references(configs);
     check_window_retention(configs, work);
     SceneBuilder live(configs / "online.yaml");
     {
