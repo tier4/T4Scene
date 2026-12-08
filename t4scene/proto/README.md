@@ -69,6 +69,18 @@ The producer assigns it when publishing the Scene. Consumers carry the same
 opaque string through reads, partial loads, re-encodings and module outputs.
 Publishing a changed input requires a new ID.
 
+A v0.1.0 Scene could have an empty ID. To migrate one, parse the wire message
+first and assign an ID that uniquely identifies this stored Scene. Persist the
+updated message so subsequent reads and outputs use the same ID:
+
+```python
+wire = t4_scene_pb2.T4Scene.FromString(payload)
+if not wire.scene_metadata.scene_id:
+    wire.scene_metadata.scene_id = stable_scene_id  # Assigned by the producer for this Scene.
+scene = T4Scene.from_proto(wire)
+payload = wire.SerializeToString()
+```
+
 `model_data` preserves absence versus an empty dictionary. Key meanings and
 array semantics belong to the consumer. Unsupported Python or wire values are
 rejected, including with `validate=False`.
@@ -125,13 +137,16 @@ Its IDs and meanings are append-only. Producers map source classes to these IDs.
 For example, an adult pedestrian can carry the public label `pedestrian` and
 a source label for `pedestrian.adult`. Each geometry group's optional
 `source_label` is an int16 array with one ID per object and a mask for
-unknown values. ID zero is a valid index. For reference objects, index into
-`ObjectSequence.source_label_names`. All groups and timestamps share that table,
-including when the sequence is sliced. Perception observations across the batch
-index `PerceptionOutputs.meta.source_label_names`. Exchange the batch to carry
-the names with its observations. A standalone `Objects` (such as camera
-annotations) carries its own table. Names must be unique and nonempty, with at
-most 32,768 entries.
+unknown values. The IDs come from the producer and may be sparse or negative.
+For example, `{7: "car", 42: "pedestrian.child"}` gives ID 42 the same meaning
+regardless of entry order. On the wire, `source_label_names` is an int32-to-string
+map with keys restricted to the signed int16 range and nonempty names.
+
+Reference objects use `ObjectSequence.source_label_names` across all times and
+geometry groups. Packing frames merges their maps and preserves their IDs.
+If two frames give one ID different names, packing fails. Standalone `Objects`
+carry their own map. Perception observations share
+`PerceptionOutputs.meta.source_label_names` for the whole batch.
 
 ## Canonical ego motion
 

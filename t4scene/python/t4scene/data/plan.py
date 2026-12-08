@@ -35,23 +35,27 @@ class PlanningOutput:
     scores: Array | None = None
     turn_indicator: TurnIndicator | None = None
 
+    def _validate_time_grid(self) -> None:
+        timestamp_ns = as_int64(self.timestamp_ns, "plan timestamp_ns")
+        interval_ns = as_int64(self.interval_ns, "plan interval_ns")
+        if interval_ns <= 0:
+            raise ValueError("plan interval_ns must be positive")
+        shape = np.shape(self.poses)
+        if len(shape) != 3 or shape[2] != 3 or 0 in shape:
+            raise ValueError("plan poses must have shape [K,N,3] with K >= 1 and N >= 1")
+        if timestamp_ns + shape[1] * interval_ns > _INT64_MAX:
+            raise ValueError("plan pose times must fit in int64")
+
     @validate_snapshot
     def validate(self) -> None:
-        timestamp_ns = as_int64(self.timestamp_ns, "plan timestamp_ns")
+        self._validate_time_grid()
         if self.turn_indicator is not None and (
             isinstance(self.turn_indicator, (bool, np.bool_))
             or not isinstance(self.turn_indicator, (int, np.integer))
             or self.turn_indicator not in list(TurnIndicator)
         ):
             raise ValueError("plan turn_indicator must be a public TurnIndicator value")
-        interval_ns = as_int64(self.interval_ns, "plan interval_ns")
-        if interval_ns <= 0:
-            raise ValueError("plan interval_ns must be positive")
         poses = _known_finite(self.poses, "plan poses")
-        if poses.ndim != 3 or poses.shape[2] != 3 or 0 in poses.shape:
-            raise ValueError("plan poses must have shape [K,N,3] with K >= 1 and N >= 1")
-        if timestamp_ns + poses.shape[1] * interval_ns > _INT64_MAX:
-            raise ValueError("plan pose times must fit in int64")
         if self.scores is not None:
             scores = _known_finite(self.scores, "plan scores")
             if scores.shape != poses.shape[:1]:
@@ -59,7 +63,7 @@ class PlanningOutput:
 
     def timestamps_ns(self) -> np.ndarray:
         """Recording-clock times of poses, starting one interval after the plan reference time."""
-        self.validate()
+        self._validate_time_grid()
         steps = np.arange(1, self.poses.shape[1] + 1, dtype=np.int64)
         return np.int64(self.timestamp_ns) + steps * np.int64(self.interval_ns)
 

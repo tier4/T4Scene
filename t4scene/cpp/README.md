@@ -16,6 +16,10 @@ that prefix in `CMAKE_PREFIX_PATH` when configuring a consumer.
 
 The archives provide the Scene and Protobuf targets. For native map exchange,
 build from source with maps enabled and provide Lanelet2 IO and OpenSSL.
+Source builds also require Python 3 with PyYAML to generate the public label
+header. On Ubuntu, install `python3-yaml` for the system interpreter. If
+CMake uses a virtual environment, install `PyYAML` in that environment or
+select the system interpreter with `-DPython3_EXECUTABLE=/usr/bin/python3`.
 From the **repository root**, build and install to a prefix your downstream
 application can access:
 

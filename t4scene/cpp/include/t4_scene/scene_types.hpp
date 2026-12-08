@@ -167,13 +167,15 @@ struct PolygonObjects {
   std::optional<Array<int16_t>> source_label{};
 };
 
+using SourceLabelNames = std::map<int16_t, std::string>;
+
 struct Objects {
   std::optional<BoxObjects> boxes{};
   std::optional<CylinderObjects> cylinders{};
   std::optional<PolygonObjects> polygons{};
   // Batch reference ns; unset for packed values.
   std::optional<int64_t> timestamp_ns{};
-  std::vector<std::string> source_label_names{};
+  SourceLabelNames source_label_names{};
 };
 
 // SDK names used by v0.1.0 callers.
@@ -191,7 +193,7 @@ struct PerceptionOutput {
   std::optional<Detections<BoxObjects>> boxes{};
   std::optional<Detections<CylinderObjects>> cylinders{};
   std::optional<Detections<PolygonObjects>> polygons{};
-  Objects as_objects(std::vector<std::string> source_label_names = {}) const {
+  Objects as_objects(SourceLabelNames source_label_names = {}) const {
     Objects out;
     out.timestamp_ns = timestamp_ns;
     out.source_label_names = std::move(source_label_names);
@@ -203,8 +205,7 @@ struct PerceptionOutput {
       out.polygons = polygons->objects;
     return out;
   }
-  // Without its batch a row can only check the int16 ID domain.
-  void validate(std::size_t source_label_count = 1u << 15) const;
+  void validate(const SourceLabelNames *source_label_names = nullptr) const;
 };
 
 struct OutputProducer {
@@ -218,7 +219,7 @@ struct PlanningOutputMetadata {
 struct PerceptionOutputMetadata {
   std::string scene_id{};
   std::optional<OutputProducer> producer{};
-  std::vector<std::string> source_label_names{};
+  SourceLabelNames source_label_names{};
 };
 struct PerceptionOutputs {
   PerceptionOutputMetadata meta{};
@@ -244,7 +245,7 @@ struct ObjectSequence {
   std::optional<Array<int64_t>> polygon_offsets{};
   // int64 [T], batch times; mask unknown times.
   std::optional<Array<int64_t>> timestamps_ns{};
-  std::vector<std::string> source_label_names{};
+  SourceLabelNames source_label_names{};
 };
 
 struct MapData {

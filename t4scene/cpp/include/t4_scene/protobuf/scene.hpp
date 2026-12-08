@@ -1,4 +1,5 @@
 #pragma once
+#include <limits>
 #include <t4_scene/protobuf/perception_output.pb.h>
 #include <t4_scene/protobuf/planning_output.pb.h>
 
@@ -553,13 +554,18 @@ inline ::t4scene::PolygonObjects read(const wire::PolygonObjects &in) {
 }
 template <class Record, class Wire>
 inline void write_source_vocabulary(const Record &in, Wire &out) {
-  for (const auto &name : in.source_label_names)
-    out.add_source_label_names(name);
+  auto &names = *out.mutable_source_label_names();
+  for (const auto &[id, name] : in.source_label_names)
+    names[id] = name;
 }
 template <class Wire, class Record>
 inline void read_source_vocabulary(const Wire &in, Record &out) {
-  out.source_label_names.assign(in.source_label_names().begin(),
-                                in.source_label_names().end());
+  for (const auto &[id, name] : in.source_label_names()) {
+    require(id >= std::numeric_limits<int16_t>::min() &&
+                id <= std::numeric_limits<int16_t>::max(),
+            "source_label_names keys must be int16 IDs");
+    out.source_label_names.emplace(static_cast<int16_t>(id), name);
+  }
 }
 inline void write(const ::t4scene::Objects &in, wire::Objects &out) {
   out.Clear();

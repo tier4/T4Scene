@@ -25,7 +25,7 @@ struct PlanningOutput {
   std::optional<Array<double>> scores{};
   std::optional<int64_t> turn_indicator{};
   Array<int64_t> timestamps_ns() const {
-    validate();
+    validate_time_grid();
     Array<int64_t> times({poses.shape()[1]});
     // Unsigned arithmetic: the offset can exceed int64 while the sum fits.
     for (std::size_t n = 0; n < times.size(); ++n)
@@ -35,23 +35,29 @@ struct PlanningOutput {
   }
   void validate() const {
     using namespace plan_detail;
-    require(interval_ns > 0, "plan interval_ns must be positive");
-    const auto &shape = poses.shape();
-    require(shape.size() == 3 && shape[0] > 0 && shape[1] > 0 && shape[2] == 3,
-            "plan poses must have shape [K,N,3] with K >= 1 and N >= 1");
+    validate_time_grid();
     known_finite(poses, "plan poses must be known and finite");
-    const auto limit = std::numeric_limits<int64_t>::max();
-    // limit - timestamp_ns, which can exceed int64 for a negative anchor.
-    const uint64_t headroom = uint64_t(limit) - uint64_t(timestamp_ns);
-    require(shape[1] <= headroom / uint64_t(interval_ns),
-            "plan pose times must fit in int64");
     if (scores) {
-      require(scores->shape() == std::vector<uint64_t>{shape[0]},
+      require(scores->shape() == std::vector<uint64_t>{poses.shape()[0]},
               "plan scores must have one value per candidate");
       known_finite(*scores, "plan scores must be known and finite");
     }
     require(!turn_indicator || (*turn_indicator >= 0 && *turn_indicator <= 4),
             "plan turn_indicator must be a public indicator value");
+  }
+
+private:
+  void validate_time_grid() const {
+    using namespace plan_detail;
+    require(interval_ns > 0, "plan interval_ns must be positive");
+    const auto &shape = poses.shape();
+    require(shape.size() == 3 && shape[0] > 0 && shape[1] > 0 && shape[2] == 3,
+            "plan poses must have shape [K,N,3] with K >= 1 and N >= 1");
+    const auto limit = std::numeric_limits<int64_t>::max();
+    // limit - timestamp_ns, which can exceed int64 for a negative anchor.
+    const uint64_t headroom = uint64_t(limit) - uint64_t(timestamp_ns);
+    require(shape[1] <= headroom / uint64_t(interval_ns),
+            "plan pose times must fit in int64");
   }
 };
 } // namespace t4scene

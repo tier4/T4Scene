@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Sequence
 
@@ -31,13 +32,17 @@ from .timestamps import validate_timestamp
 
 
 def validate_source_label_names(names):
-    if (
-        isinstance(names, str)
-        or len(names) > 32768
-        or any(not isinstance(s, str) or not s for s in names)
-        or len(set(names)) != len(names)
-    ):
-        raise ValueError("source_label_names must contain at most 32768 unique nonempty names")
+    if not isinstance(names, Mapping):
+        raise ValueError("source_label_names must map int16 IDs to names")
+    for key, name in names.items():
+        if (
+            isinstance(key, (bool, np.timedelta64))
+            or not isinstance(key, (int, np.integer))
+            or not -32768 <= int(key) <= 32767
+        ):
+            raise ValueError("source_label_names keys must be int16 IDs")
+        if not isinstance(name, str) or not name:
+            raise ValueError("source_label_names requires nonempty names")
 
 
 # Compatibility name for consumers of the original numeric vocabulary.
@@ -286,7 +291,7 @@ class Objects:
     cylinders: CylinderObjects | None = None
     polygons: PolygonObjects | None = None
     timestamp_ns: int | None = None
-    source_label_names: tuple[str, ...] = ()
+    source_label_names: dict[int, str] = field(default_factory=dict)
 
     def __len__(self):
         return sum(len(group) for _, group in self.iter_groups())
@@ -316,20 +321,20 @@ class Objects:
     @validate_snapshot
     def validate(self, *, unique_ids=True):
         validate_source_label_names(self.source_label_names)
-        self._validate_groups(len(self.source_label_names), unique_ids=unique_ids)
+        self._validate_groups(self.source_label_names, unique_ids=unique_ids)
 
-    def _validate_groups(self, source_label_count, *, unique_ids=True):
+    def _validate_groups(self, source_label_names, *, unique_ids=True):
         validate_timestamp(self.timestamp_ns, (), "object batch timestamp_ns")
         ids = []
         for name, group in self.iter_groups():
             if type(group) is not _GROUP_TYPES[name]:
                 raise ValueError(f"{name} requires {_GROUP_TYPES[name].__name__}")
             group.validate()
-            if group.source_label is not None:
+            if group.source_label is not None and source_label_names is not None:
                 column = group.source_label
                 known = column.compressed() if np.ma.isMaskedArray(column) else column
-                if known.size and (known.min() < 0 or int(known.max()) >= source_label_count):
-                    raise ValueError("source_label index outside source_label_names")
+                if any(int(key) not in source_label_names for key in np.unique(known)):
+                    raise ValueError("source_label ID missing from source_label_names")
             if group.track_ids is not None:
                 if any(
                     value is not None and not isinstance(value, str) for value in group.track_ids
@@ -338,17 +343,6 @@ class Objects:
                 ids.extend(value for value in group.track_ids if value is not None)
         if unique_ids and len(ids) != len(set(ids)):
             raise ValueError("known track IDs must be unique across all geometry groups in a batch")
-
-
-def _remap_source_labels(group, lookup):
-    ids = group.source_label
-    if is_tensor(ids):
-        mapped = torch.as_tensor(lookup, device=ids.device)[ids.long()]
-    elif np.ma.isMaskedArray(ids):
-        mapped = np.ma.array(lookup[ids.filled(0)], mask=ids.mask)
-    else:
-        mapped = lookup[ids]
-    return replace(group, source_label=mapped)
 
 
 def _validate_available(value, count, name):
@@ -367,7 +361,7 @@ class ObjectSequence:
     cylinder_offsets: Array | None = None
     polygon_offsets: Array | None = None
     timestamps_ns: Array | None = None  # [T], batch times; mask unknown.
-    source_label_names: tuple[str, ...] = ()
+    source_label_names: dict[int, str] = field(default_factory=dict)
 
     def at(self, index):
         index = range(len(self.available))[index]
@@ -380,7 +374,7 @@ class ObjectSequence:
         return Objects(
             **groups,
             timestamp_ns=optional_row(self.timestamps_ns, index),
-            source_label_names=self.source_label_names,
+            source_label_names=dict(self.source_label_names),
         )
 
     @classmethod
@@ -392,32 +386,18 @@ class ObjectSequence:
         explicit sequence/Scene validation still checks every packed column.
         """
         values, offsets = {}, {}
-        if validate:
-            for frame in frames:
-                if frame is not None:
-                    frame.validate()
-        named_frames = [frame for frame in frames if frame is not None]
-        tables = dict.fromkeys(
-            tuple(f.source_label_names) for f in named_frames if f.source_label_names
-        )
-        names = tuple(dict.fromkeys(name for table in tables for name in table))
-        if len(names) > 32768:
-            raise ValueError("source_label_names exceeds int16 capacity")
-        index = {name: i for i, name in enumerate(names)}
-        remaps = {
-            table: np.asarray([index[name] for name in table], dtype=np.int16)
-            for table in tables
-            if table != names[: len(table)]
-        }
+        names = {}
+        for frame in frames:
+            if frame is None:
+                continue
+            if validate:
+                frame.validate()
+            for key, label in frame.source_label_names.items():
+                if names.setdefault(key, label) != label:
+                    raise ValueError(f"conflicting source_label_names for ID {key}")
         for name, group_type in _GROUP_TYPES.items():
             groups = [None if frame is None else getattr(frame, name) for frame in frames]
             if any(group is not None for group in groups):
-                if remaps:
-                    for i, group in enumerate(groups):
-                        if group is not None and group.source_label is not None:
-                            lookup = remaps.get(tuple(frames[i].source_label_names))
-                            if lookup is not None:
-                                groups[i] = _remap_source_labels(group, lookup)
                 values[name] = group_type.concatenate(groups)
                 offsets[_offset_name(name)] = np.cumsum(
                     [0, *[0 if group is None else len(group) for group in groups]], dtype=np.int64

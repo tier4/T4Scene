@@ -13,14 +13,16 @@ compatibility.
   in `SceneMetadata.object_annotation_source`. Use `SIMULATOR` for ground
   truth exported from simulated world state. The v0.1.0 binary layout and Scene
   field number 6 are preserved. Update Scene field access and JSON keys to the
-  new name.
+  new name. For v0.1.0 Scenes with an empty ID, assign and persist a stable
+  Scene ID before decoding, as shown in the [migration example](t4scene/proto/README.md#scene-representation).
 - Perception and planning exchange separate batches. Each batch requires
   `meta.scene_id` and can carry producer information.
   Perception uses measurement time and planning
   uses trajectory origin.
 - The public object label catalog is append-only. A geometry group can also
   carry source-specific classes as masked int16 `source_label` IDs. The object
-  annotation sequence stores the corresponding names once in `source_label_names`.
+  annotation sequence stores the ID-to-name map once in `source_label_names`
+  and preserves the producer’s IDs when packing multiple frames.
   Perception results share one vocabulary in `PerceptionOutputMetadata.source_label_names`.
 - Whole-Scene tags retain the released `SceneMetadata.tags` field 3.
 - ROS builders write per-frame tracked-object annotations by default. Each

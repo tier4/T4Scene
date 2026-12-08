@@ -193,7 +193,8 @@ inline bool close(double actual, double expected, double atol = 1e-6) {
   return std::abs(actual - expected) <= atol + 1e-5 * std::abs(expected);
 }
 template <typename Group>
-void check_objects(const Group &group, std::size_t source_label_count) {
+void check_objects(const Group &group,
+                   const SourceLabelNames *source_label_names) {
   const auto n = object_count(group);
   check_columns(group, n);
   if (group.orientations) {
@@ -217,11 +218,11 @@ void check_objects(const Group &group, std::size_t source_label_count) {
       if (const auto label = group.labels->get(i))
         require(perception_label_name_v1(*label) != nullptr,
                 "unknown public category index");
-  if (group.source_label)
+  if (group.source_label && source_label_names)
     for (std::size_t i = 0; i < n; ++i)
       if (const auto id = group.source_label->get(i))
-        require(*id >= 0 && static_cast<std::size_t>(*id) < source_label_count,
-                "source_label index outside source_label_names");
+        require(source_label_names->count(*id) != 0,
+                "source_label ID missing from source_label_names");
   if (group.track_ids)
     require(group.track_ids->size() == n, "track ID count mismatch");
 }
@@ -286,22 +287,20 @@ inline void check_polygon(const PolygonObjects &group) {
       check_ring(*group.vertices, group.offsets->at(i),
                  group.offsets->at(i + 1));
 }
-inline void check_source_vocabulary(const std::vector<std::string> &names) {
-  require(names.size() <= 32768, "source_label_names exceeds int16 capacity");
-  std::set<std::string_view> unique;
-  for (const auto &name : names)
-    require(!name.empty() && unique.insert(name).second,
-            "source_label_names requires unique nonempty names");
+inline void check_source_vocabulary(const SourceLabelNames &names) {
+  for (const auto &entry : names)
+    require(!entry.second.empty(),
+            "source_label_names requires nonempty names");
 }
 inline void check_annotations(const Objects &value,
-                              const std::vector<std::string> &names) {
+                              const SourceLabelNames &names) {
   check_source_vocabulary(names);
   if (value.boxes)
-    check_objects(*value.boxes, names.size());
+    check_objects(*value.boxes, &names);
   if (value.cylinders)
-    check_objects(*value.cylinders, names.size());
+    check_objects(*value.cylinders, &names);
   if (value.polygons) {
-    check_objects(*value.polygons, names.size());
+    check_objects(*value.polygons, &names);
     check_polygon(*value.polygons);
   }
 }
@@ -524,13 +523,14 @@ inline void check_ids(const Objects &objects,
 
 // Validate the shared physical data contract independently of consumer
 // profiles.
-inline void PerceptionOutput::validate(std::size_t source_label_count) const {
+inline void
+PerceptionOutput::validate(const SourceLabelNames *source_label_names) const {
   using namespace scene_detail;
   std::vector<std::string_view> ids;
   auto check = [&](const auto &group) {
     if (!group)
       return;
-    check_objects(group->objects, source_label_count);
+    check_objects(group->objects, source_label_names);
     if (group->objects.track_ids)
       for (const auto &id : *group->objects.track_ids)
         if (id)
@@ -569,8 +569,7 @@ void validate_module_outputs(const std::vector<Output> &records, Args... args) {
 inline void PerceptionOutputs::validate() const {
   scene_detail::check_output_metadata(meta);
   scene_detail::check_source_vocabulary(meta.source_label_names);
-  scene_detail::validate_module_outputs(outputs,
-                                        meta.source_label_names.size());
+  scene_detail::validate_module_outputs(outputs, &meta.source_label_names);
 }
 inline void PlanningOutputs::validate() const {
   scene_detail::check_output_metadata(meta);

@@ -54,9 +54,7 @@ class BuildPyWithProtos(build_py):
         vocabulary = taxonomy_dir / "perception-labels-v1.yaml"
         generate = run_path(str(taxonomy_dir / "generate.py"))["generate"]
         generate(vocabulary, PYTHON_DIR / "t4scene/data/_perception_labels_v1.py")
-        dest = Path(self.build_lib) / "t4scene/taxonomy"
-        dest.mkdir(parents=True, exist_ok=True)
-        self.copy_file(str(vocabulary), str(dest / vocabulary.name))
+        self.copy_file(str(vocabulary), str(PYTHON_DIR / "t4scene/taxonomy" / vocabulary.name))
         package = "t4scene.protobuf._generated"
         if self.packages is not None and package not in self.packages:
             self.packages.append(package)

@@ -250,6 +250,7 @@ class T4Scene:
             annotations = replace(
                 annotations,
                 values=replace(annotations.values, **groups),
+                source_label_names=dict(annotations.source_label_names),
                 available=cut(annotations.available),
                 timestamps_ns=cut(annotations.timestamps_ns),
                 **offsets,
@@ -287,6 +288,7 @@ class T4Scene:
             routes = None
         return replace(
             self,
+            scene_metadata=replace(self.scene_metadata),
             timestamps_ns=cut(self.timestamps_ns),
             current_index=integer_index(self.current_index) - start,
             model_data=model_data,

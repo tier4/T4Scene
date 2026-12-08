@@ -31,6 +31,7 @@ include = ["t4scene*"]
 
 [tool.setuptools.package-data]
 "t4scene" = ["py.typed"]
+"t4scene.taxonomy" = ["*.yaml"]
 "t4scene.protobuf" = ["py.typed"]
 "t4scene.protobuf._generated" = ["*.pyi"]
 

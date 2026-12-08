@@ -21,3 +21,4 @@ t4scene/python/t4scene/protobuf/_generated/
 *.pb
 *.osm
 t4scene/python/t4scene/data/_perception_labels_v1.py
+t4scene/python/t4scene/taxonomy/perception-labels-v1.yaml

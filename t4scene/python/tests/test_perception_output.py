@@ -32,11 +32,48 @@ def test_scores_must_match_the_geometry_group(scores):
         PerceptionOutput(0, boxes=group).validate()
 
 
+@pytest.mark.parametrize("kind", ["planning", "perception"])
+def test_checked_batches_reject_one_shot_iterators_before_consuming_any_records(kind):
+    from t4scene import PlanningOutput, PlanningOutputs
+
+    if kind == "planning":
+        rows = iter([PlanningOutput(i, 1, np.zeros((1, 1, 3))) for i in (1, 2)])
+        batch = PlanningOutputs(PlanningOutputMetadata("sample"), rows)
+    else:
+        rows = iter([PerceptionOutput(i) for i in (1, 2)])
+        batch = PerceptionOutputs(PerceptionOutputMetadata("sample"), rows)
+    with pytest.raises(ValueError, match="sequence"):
+        batch.to_proto()
+    batch.outputs = list(rows)
+    assert [row.timestamp_ns for row in batch.to_proto().outputs] == [1, 2]
+
+
 def test_detection_requires_geometry():
+    row = PerceptionOutput(0, boxes=Detections(None))
+    batch = PerceptionOutputs(PerceptionOutputMetadata("sample"), [row])
+    for check in (batch.validate, batch.to_proto, lambda: batch.to_proto(validate=False)):
+        with pytest.raises(ValueError, match="requires objects"):
+            check()
     wire = perception_output_pb2.PerceptionOutput(timestamp_ns=0)
     wire.boxes.SetInParent()
     with pytest.raises(ValueError, match="requires objects"):
         PerceptionOutput.from_proto(wire, validate=False)
+
+
+def test_perception_labels_preserve_source_ids_independent_of_map_order():
+    for names in ({7: "car", 42: "pedestrian"}, {42: "pedestrian", 7: "car"}):
+        row = PerceptionOutput(
+            0,
+            boxes=Detections(
+                BoxObjects(np.zeros((1, 3)), source_label=np.array([42], dtype=np.int16))
+            ),
+        )
+        batch = PerceptionOutputs(
+            PerceptionOutputMetadata("sample", source_label_names=names), [row]
+        )
+        restored = PerceptionOutputs.from_proto(batch.to_proto())
+        source_id = restored.outputs[0].boxes.objects.source_label[0]
+        assert source_id == 42 and restored.meta.source_label_names[source_id] == "pedestrian"
 
 
 def test_labels_are_public_in_scenes_and_standalone_outputs():

@@ -97,6 +97,8 @@ def write_block(source, target, *, exclude=()):
             continue
         value = getattr(source, field.name)
         if value is None:
+            if isinstance(source, Detections) and field.name == "objects":
+                raise ValueError("detection group requires objects")
             continue
         descriptor = target.DESCRIPTOR.fields_by_name.get(field.name)
         if descriptor is None:
@@ -111,6 +113,9 @@ def write_block(source, target, *, exclude=()):
             if entry is None or entry.number == 0:
                 raise ValueError(f"unsupported {target.DESCRIPTOR.name}.{field.name}: {value!r}")
             setattr(target, field.name, entry.number)
+            continue
+        if field.name == "source_label_names":
+            target.source_label_names.update(value)
             continue
         if descriptor.is_repeated:
             getattr(target, field.name).extend(value)
@@ -145,6 +150,9 @@ def read_fields(message, *, exclude=(), lazy_strings=False):
             if entry is None:
                 raise ValueError(f"unknown {message.DESCRIPTOR.name}.{field.name} value {value}")
             values[field.name] = entry.name.lower()
+            continue
+        if field.name == "source_label_names":
+            values[field.name] = dict(value)
             continue
         if field.message_type is None:
             values[field.name] = tuple(value) if field.is_repeated else value

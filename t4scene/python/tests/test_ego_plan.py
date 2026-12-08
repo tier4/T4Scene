@@ -172,6 +172,16 @@ def test_a_tensor_plan_keeps_its_graph_and_encodes_a_detached_copy(scene):
     ]
 
 
+def test_plan_time_grid_uses_only_tensor_shape():
+    torch = pytest.importorskip("torch")
+    # A meta tensor has shape information and no storage to copy to the CPU.
+    plan = _plan(-1, 2, torch.empty((2, 3, 3), device="meta"))
+    assert plan.timestamps_ns().tolist() == [1, 3, 5]
+    plan.timestamp_ns = (1 << 63) - 2
+    with pytest.raises(ValueError, match="fit in int64"):
+        plan.timestamps_ns()
+
+
 def test_plan_reference_time_is_independent_of_scene_anchor(scene):
     output = _plan_for(scene, _poses(), 100)
     output.timestamp_ns = 0

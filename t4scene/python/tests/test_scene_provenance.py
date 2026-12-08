@@ -23,7 +23,7 @@ def _scene():
         ),
         cylinders=CylinderObjects(np.zeros((1, 3)), dimensions=np.ones((1, 3))),
         timestamp_ns=100,
-        source_label_names=("vehicle.emergency",),
+        source_label_names={0: "vehicle.emergency"},
     )
     second = Objects(boxes=BoxObjects(np.zeros((1, 3))), timestamp_ns=200)
     scene = T4Scene.from_frames(
@@ -44,18 +44,18 @@ def test_source_label_names_and_vehicle_round_trip_and_follow_slices():
     restored = from_proto(message)
     restored.validate()
     seq = restored.object_annotations
-    assert list(message.object_annotations.source_label_names) == ["vehicle.emergency"]
+    assert dict(message.object_annotations.source_label_names) == {0: "vehicle.emergency"}
     assert not message.object_annotations.values.source_label_names
     column = message.object_annotations.values.boxes.source_label
     assert column.dtype == column.INT16 and len(column.data) == 6
     assert seq.values.boxes.source_label.tolist() == [0, None, None]
     assert seq.at(0).boxes.take([1, 0]).source_label.tolist() == [None, 0]
-    assert seq.at(0).source_label_names == ("vehicle.emergency",)
+    assert seq.at(0).source_label_names == {0: "vehicle.emergency"}
     assert restored.scene_metadata.object_annotation_source == "human"
     assert restored.scene_metadata.vehicle_id == "vehicle-7"
     sliced = restored.slice_time(1, 2)
     assert sliced.scene_metadata.object_annotation_source == "human"
-    assert sliced.object_annotations.source_label_names == ("vehicle.emergency",)
+    assert sliced.object_annotations.source_label_names == {0: "vehicle.emergency"}
     window = from_proto(message, rows=(0, 1), current_index=0)
     assert window.object_annotations.at(0).source_label_names == seq.source_label_names
 
@@ -113,19 +113,30 @@ def test_append_only_label_catalog_preserves_released_ids():
     )
 
 
-def test_packing_frames_remaps_source_labels_and_keeps_masked_rows():
+def test_packing_frames_preserves_source_ids_and_keeps_masked_rows():
     def batch(names, indices):
         return Objects(
             boxes=BoxObjects(np.zeros((len(indices), 3)), source_label=indices),
             source_label_names=names,
         )
 
-    first = batch(("car", "adult"), np.array([1], dtype=np.int16))
+    first = batch({7: "car", -32768: "adult"}, np.array([-32768], dtype=np.int16))
     second = batch(
-        ("adult", "child"), np.ma.array([0, 1, 123], dtype=np.int16, mask=[False, False, True])
+        {32767: "child", -32768: "adult"},
+        np.ma.array([-32768, 32767, 123], dtype=np.int16, mask=[False, False, True]),
     )
     packed = ObjectSequence.from_frames([first, second])
     packed.validate(2)
-    assert packed.source_label_names == ("car", "adult", "child")
-    assert packed.values.boxes.source_label.tolist() == [1, 1, 2, None]
-    assert second.boxes.source_label.tolist() == [0, 1, None]
+    assert packed.source_label_names == {7: "car", -32768: "adult", 32767: "child"}
+    assert packed.values.boxes.source_label.tolist() == [-32768, -32768, 32767, None]
+    second.source_label_names[-32768] = "car"
+    with pytest.raises(ValueError, match="conflicting source_label_names for ID -32768"):
+        ObjectSequence.from_frames([first, second])
+
+
+@pytest.mark.parametrize(
+    "names", [{"car", "child"}, ["car"], {"car": 1}, {True: "car"}, {32768: "car"}]
+)
+def test_source_vocabulary_requires_an_int16_to_name_mapping(names):
+    with pytest.raises(ValueError, match="source_label_names"):
+        Objects(source_label_names=names).validate()

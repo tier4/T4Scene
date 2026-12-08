@@ -9,6 +9,17 @@ from t4scene.data.objects import Objects, PolygonObjects
 from t4scene.data.scene import SceneMetadata, T4Scene
 
 
+def test_derived_scene_can_be_published_with_its_own_id():
+    scene = T4Scene(SceneMetadata("original"), np.array([0, 1]), 0)
+    sliced = scene.slice_time(0, 1)
+    local = scene.reanchor((1.0, 2.0, 0.0))
+    assert sliced.scene_metadata.scene_id == local.scene_metadata.scene_id == "original"
+    sliced.scene_metadata.scene_id = "window"
+    local.scene_metadata.scene_id = "local"
+    assert scene.to_proto().scene_metadata.scene_id == "original"
+    assert sliced.to_proto().scene_metadata.scene_id == "window"
+
+
 def test_slice_rebases_both_packing_levels_and_preserves_views(monkeypatch, packed_scene):
     original = packed_scene
     expected = [original.frame_at(i) for i in range(1, 4)]

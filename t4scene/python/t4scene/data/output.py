@@ -1,5 +1,6 @@
 """Validation shared by independently exchanged module results."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .timestamps import as_int64
@@ -47,6 +48,8 @@ class _OutputMetadata:
 
 
 def validate_output_keys(records, record_type):
+    if not isinstance(records, Sequence):
+        raise ValueError("outputs must be a reusable sequence of records")
     stamps = set()
     for record in records:
         if not isinstance(record, record_type):

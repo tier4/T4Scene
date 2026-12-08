@@ -28,6 +28,8 @@ class Detections(Generic[Geometry]):
     existence_probabilities: Array | None = None
 
     def validate_scores(self):
+        if self.objects is None:
+            raise ValueError("detection group requires objects")
         for column in (self.label_probabilities, self.existence_probabilities):
             if column is None:
                 continue
@@ -48,37 +50,37 @@ class PerceptionOutput:
     cylinders: Detections[CylinderObjects] | None = None
     polygons: Detections[PolygonObjects] | None = None
 
-    def as_objects(self, *, source_label_names: tuple[str, ...] = ()) -> Objects:
+    def as_objects(self, *, source_label_names: dict[int, str] | None = None) -> Objects:
         return Objects(
             boxes=self.boxes.objects if self.boxes else None,
             cylinders=self.cylinders.objects if self.cylinders else None,
             polygons=self.polygons.objects if self.polygons else None,
             timestamp_ns=self.timestamp_ns,
-            source_label_names=source_label_names,
+            source_label_names=dict(source_label_names) if source_label_names is not None else {},
         )
 
     def validate(self):
-        # A standalone row has no vocabulary. Its batch checks the upper bound.
-        self._validate(1 << 15)
+        # Its batch owns the ID-to-name map.
+        self._validate(None)
 
     @validate_snapshot
-    def _validate(self, source_label_count):
+    def _validate(self, source_label_names):
         as_int64(self.timestamp_ns, "perception timestamp_ns")
-        self.as_objects()._validate_groups(source_label_count)
+        self.as_objects()._validate_groups(source_label_names)
         for group in (self.boxes, self.cylinders, self.polygons):
             if group is not None:
                 group.validate_scores()
 
     def to_proto(self, *, validate=True):
-        return self._to_proto(validate=validate, source_label_count=1 << 15)
+        return self._to_proto(validate=validate, source_label_names=None)
 
-    def _to_proto(self, *, validate, source_label_count):
+    def _to_proto(self, *, validate, source_label_names):
         from t4scene.protobuf import perception_output_pb2
         from t4scene.protobuf.blocks import write_block
 
         value = to_numpy(self, detach=True, copy_arrays=False) if contains_tensor(self) else self
         if validate:
-            value._validate(source_label_count)
+            value._validate(source_label_names)
         message = perception_output_pb2.PerceptionOutput()
         message.timestamp_ns = as_int64(value.timestamp_ns, "perception timestamp_ns")
         write_block(value, message, exclude=("timestamp_ns",))
@@ -98,7 +100,7 @@ class PerceptionOutput:
 
 @dataclass(slots=True)
 class PerceptionOutputMetadata(_OutputMetadata):
-    source_label_names: tuple[str, ...] = ()
+    source_label_names: dict[int, str] = field(default_factory=dict)
 
     def validate(self):
         _OutputMetadata.validate(self)
@@ -115,7 +117,7 @@ class PerceptionOutputMetadata(_OutputMetadata):
 
     @classmethod
     def from_proto(cls, msg):
-        return cls(msg.scene_id, cls._read_producer(msg), tuple(msg.source_label_names))
+        return cls(msg.scene_id, cls._read_producer(msg), dict(msg.source_label_names))
 
 
 @dataclass(slots=True)
@@ -134,18 +136,18 @@ class PerceptionOutputs:
     def validate(self):
         self._validate_header()
         for row in self.outputs:
-            row._validate(len(self.meta.source_label_names))
+            row._validate(self.meta.source_label_names)
 
     def to_proto(self, *, validate=True):
         from t4scene.protobuf import perception_output_pb2
 
         if validate:
             self._validate_header()
-        count = len(self.meta.source_label_names)
         return perception_output_pb2.PerceptionOutputs(
             meta=self.meta.to_proto(),
             outputs=[
-                row._to_proto(validate=validate, source_label_count=count) for row in self.outputs
+                row._to_proto(validate=validate, source_label_names=self.meta.source_label_names)
+                for row in self.outputs
             ],
         )
 
