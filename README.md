@@ -75,11 +75,13 @@ pre-commit run --all-files
 The Protobuf schema is checked with [buf](https://buf.build/docs/) 1.75.0
 ([buf.yaml](buf.yaml)): lint, formatting and, on pull requests, compatibility
 with the latest release. The pre-commit hooks above build buf for lint and
-formatting. With buf on `PATH`, the same checks are:
+formatting. With buf on `PATH`, run the following commands to lint, format
+and list differences from the release. On a PR, CI filters out compatibility
+findings already present on the target branch.
 
 ```bash
 buf lint
-buf format -w
+buf format --diff --exit-code
 buf breaking --against ".git#tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*'),subdir=t4scene/proto"
 ```
 
