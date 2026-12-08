@@ -136,12 +136,13 @@ class ObjectAttributes:
                 values[field.name] = None
             elif field.name == "track_ids" and not isinstance(selection, slice):
                 values[field.name] = tuple(value[int(i)] for i in indices)
+            elif isinstance(selection, slice):
+                values[field.name] = slice_rows(value, selection)
+            elif is_tensor(value) and value.dtype == getattr(torch, "uint32", None):
+                # Older Torch kernels can gather int32 rows with the same bit layout.
+                values[field.name] = value.view(torch.int32)[selection].view(value.dtype)
             else:
-                values[field.name] = (
-                    slice_rows(value, selection)
-                    if isinstance(selection, slice)
-                    else value[selection]
-                )
+                values[field.name] = value[selection]
         if isinstance(self, PolygonObjects) and self.vertices is not None:
             if isinstance(selection, slice) and selection.step in (None, 1):
                 start, stop, _ = selection.indices(len(self))
@@ -184,17 +185,23 @@ class ObjectAttributes:
             else:
                 columns = [getattr(group, name) for group in groups]
                 if name == "source_label":
-                    # NumPy promotes mixed int64 and uint64 columns to float64.
+                    # A common integer dtype keeps mixed columns out of floating-point arithmetic.
+                    tensor_column = any(is_tensor(ids) for ids in columns)
+                    numpy_dtype = np.uint32
+                    if tensor_column:
+                        tensor_dtype = getattr(torch, "uint32", torch.int64)
+                        if tensor_dtype == torch.int64:
+                            numpy_dtype = np.int64
                     for i, ids in enumerate(columns):
                         if ids is None:
                             continue
                         if is_tensor(ids):
-                            if ids.dtype != torch.uint32:
+                            if ids.dtype != getattr(torch, "uint32", None):
                                 _check_source_ids(to_numpy(ids, detach=True, copy_arrays=False))
-                            columns[i] = ids.to(dtype=torch.uint32)
+                            columns[i] = ids.to(dtype=tensor_dtype)
                         else:
                             _check_source_ids(ids)
-                            columns[i] = np.asanyarray(ids).astype(np.uint32, copy=False)
+                            columns[i] = np.asanyarray(ids).astype(numpy_dtype, copy=False)
                 values[name] = concatenate_optional(columns, [len(group) for group in groups])
         if issubclass(cls, PolygonObjects) and any(g.vertices is not None for g in groups):
             counts, vertices, available = [], [], []

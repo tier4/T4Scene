@@ -451,3 +451,23 @@ def test_constant_tensor_acceleration_masks_unknown_or_mismatched_clocks(device)
     assert result[0] == 2
     converted.acceleration_timestamps_ns = None
     assert converted.longitudinal_accelerations.mask.all()
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_source_ids_pack_and_select_through_torch(monkeypatch, legacy):
+    from t4scene.data.objects import BoxObjects, Objects, ObjectSequence
+    from t4scene.data.perception import Detections, PerceptionOutput
+
+    if legacy:
+        monkeypatch.delattr(torch, "uint32", raising=False)
+    maximum = 2**32 - 1
+    names = {0: "zero", maximum: "maximum"}
+    boxes = BoxObjects(np.zeros((2, 3)), source_label=np.array([0, maximum], dtype=np.uint32))
+    first = to_torch(Objects(boxes=boxes, source_label_names=names))
+    assert first.boxes.source_label.dtype == getattr(torch, "uint32", torch.int64)
+    second = Objects(boxes=boxes, source_label_names=names)
+    packed = ObjectSequence.from_frames([first, second])
+    selected = packed.at(1).boxes.take([1, 0])
+    assert selected.source_label.tolist() == [maximum, 0]
+    wire = PerceptionOutput(0, boxes=Detections(selected)).to_proto()
+    assert wire.boxes.objects.source_label.dtype == wire.boxes.objects.source_label.UINT32

@@ -195,7 +195,8 @@ assert batch.outputs[0].timestamp_ns == plan.timestamp_ns
 ```
 
 Use `PerceptionOutputs` for detections. Each record carries its measurement time.
-Source IDs are integers in the unsigned 32-bit range, including zero. Set
+Source IDs are stored as unsigned 32-bit integers, including zero. Torch versions
+without `torch.uint32` use `torch.int64` during computation to preserve the full range. Set
 `PerceptionOutputMetadata.source_label_names` to an ID-to-name mapping such as
 `{7: "car", 42: "pedestrian.child"}` once per batch. To extract a standalone object batch with those names, call
 `row.as_objects(source_label_names=batch.meta.source_label_names)`.

@@ -221,3 +221,15 @@ def test_complex_rotation_is_rejected_before_computation():
     scene = T4Scene(SceneMetadata("pose"), np.array([0]), 0, global_origin_3d=pose)
     with pytest.raises(ValueError, match="real numeric"):
         scene.validate()
+
+
+def test_numeric_writer_keeps_camera_image_dtype_checks():
+    from t4scene.protobuf import t4_scene_pb2
+    from t4scene.protobuf.arrays import write_numeric
+
+    wire = t4_scene_pb2.Camera()
+    image = np.array([[[17, 0, 255]]], dtype=np.int32)
+    with pytest.raises(ValueError, match="Camera.image.*uint8"):
+        write_numeric(wire, "image", image)
+    write_numeric(wire, "image", image.astype(np.uint8))
+    assert wire.image.dtype == wire.image.UINT8

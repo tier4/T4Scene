@@ -13,8 +13,8 @@ def cast_numeric(data, dtype, name):
         return data
     if not data.size:
         return data.astype(dtype)
-    if data.dtype.kind in "iu" and dtype.kind in "iu":
-        # Integer columns can change width or signedness when every value fits.
+    if data.dtype.kind in "iu" and (dtype.kind == "i" or dtype == np.dtype("<u4")):
+        # Integer IDs may change width or signedness when every value fits.
         limits = np.iinfo(dtype)
         if int(data.min()) < limits.min or int(data.max()) > limits.max:
             raise ValueError(f"{name} has values outside {dtype.name}")
