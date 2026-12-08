@@ -34,10 +34,10 @@ from .timestamps import as_int64, validate_timestamp
 
 def validate_source_label_names(names):
     if not isinstance(names, Mapping):
-        raise ValueError("source_label_names must map nonzero uint32 IDs to names")
+        raise ValueError("source_label_names must map uint32 IDs to names")
     for key, name in names.items():
-        if not 1 <= as_int64(key, "source_label_names key") <= np.iinfo(np.uint32).max:
-            raise ValueError("source_label_names keys must be nonzero uint32 IDs")
+        if not 0 <= as_int64(key, "source_label_names key") <= np.iinfo(np.uint32).max:
+            raise ValueError("source_label_names keys must fit in uint32")
         if not isinstance(name, str) or not name:
             raise ValueError("source_label_names requires nonempty names")
 
@@ -53,7 +53,7 @@ class ObjectAttributes:
 
     Numeric components may be masked independently, including z/height and vx/vy.
     Orientations mask the entire quaternion. A public label of zero means UNKNOWN.
-    Known source labels are nonzero uint32 IDs.
+    Known source labels span the full uint32 range, including zero.
     """
 
     positions: Array  # [N,3]: x/y/z, m in owning Frame/Scene coordinates.

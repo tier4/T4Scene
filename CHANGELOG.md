@@ -20,7 +20,7 @@ compatibility.
   Perception uses measurement time and planning
   uses trajectory origin.
 - The public object label catalog is append-only. A geometry group can also
-  carry source-specific classes as masked uint32 `source_label` columns with nonzero IDs. The object
+  carry source-specific classes as masked uint32 `source_label` columns. The object
   annotation sequence stores the ID-to-name map once in `source_label_names`
   and preserves the producer’s IDs when packing multiple frames.
   Perception results share one vocabulary in `PerceptionOutputMetadata.source_label_names`.

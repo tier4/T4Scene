@@ -455,7 +455,7 @@ def test_source_ids_pack_and_select_through_torch():
     from t4scene.data.objects import BoxObjects, Objects, ObjectSequence
     from t4scene.data.perception import Detections, PerceptionOutput
 
-    minimum, maximum = 1, 2**32 - 1
+    minimum, maximum = 0, 2**32 - 1
     names = {minimum: "minimum", maximum: "maximum"}
     boxes = BoxObjects(np.zeros((2, 3)), source_label=np.array([minimum, maximum], dtype=np.uint32))
     first = to_torch(Objects(boxes=boxes, source_label_names=names))
@@ -473,6 +473,6 @@ def test_source_ids_pack_and_select_through_torch():
     assert wire.boxes.objects.source_label.dtype == wire.boxes.objects.source_label.UINT32
     restored = PerceptionOutput.from_proto(wire).boxes.objects.source_label
     assert restored.dtype == np.uint32 and restored.tolist() == [maximum, minimum]
-    ids[0] = 0
-    with pytest.raises(ValueError, match="source_label IDs must be nonzero"):
+    ids[0] = maximum + 1
+    with pytest.raises(ValueError, match="source_label IDs must fit in uint32"):
         row.to_proto()

@@ -138,9 +138,10 @@ unmasked label 0.
 For example, an adult pedestrian can carry the public label `pedestrian` and
 a source label for `pedestrian.adult`. Each geometry group's optional
 `source_label` is a uint32 array with one ID per object and a mask for
-unknown values. The IDs come from the producer and may be sparse. Known source IDs must be nonzero.
+unknown values. The IDs come from the producer and may be sparse. Producers whose classes start
+at 0 can store those IDs directly. An unmasked 0 identifies the class mapped to 0.
 For example, `{7: "car", 42: "pedestrian.child"}` gives ID 42 the same meaning
-regardless of entry order. On the wire, `source_label_names` maps nonzero uint32 keys to nonempty names.
+regardless of entry order. On the wire, `source_label_names` maps uint32 keys to nonempty names.
 
 Reference objects use `ObjectSequence.source_label_names` across all times and
 geometry groups. Packing frames merges their maps and preserves their IDs.

@@ -231,9 +231,11 @@ def validate_source_ids(column):
     ids = np.ma.asarray(column)
     if ids.dtype.kind not in "iu":
         raise ValueError("source_label must contain integer IDs")
+    if np.can_cast(ids.dtype, np.uint32, casting="safe"):
+        return
     known = ids.compressed() if np.ma.isMaskedArray(column) else np.asarray(column)
-    if known.size and (int(known.min()) < 1 or int(known.max()) > np.iinfo(np.uint32).max):
-        raise ValueError("source_label IDs must be nonzero uint32 values")
+    if known.size and (int(known.min()) < 0 or int(known.max()) > np.iinfo(np.uint32).max):
+        raise ValueError("source_label IDs must fit in uint32")
 
 
 def concatenate_optional(rows, lengths):

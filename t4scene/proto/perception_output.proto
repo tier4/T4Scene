@@ -7,7 +7,7 @@ import "objects.proto";
 message PerceptionOutputMetadata {
   string scene_id = 1; // Required. Matches T4Scene.scene_metadata.scene_id.
   OutputProducer producer = 2;
-  map<uint32, string> source_label_names = 3; // Nonzero source IDs mapped to nonempty names across all times and groups.
+  map<uint32, string> source_label_names = 3; // Source IDs mapped to nonempty names across all times and groups.
 }
 
 // Perception results for one Scene. Module timestamps are unique within this batch.
