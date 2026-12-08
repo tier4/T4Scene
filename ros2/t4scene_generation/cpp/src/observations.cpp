@@ -7,6 +7,7 @@
 #include <limits>
 #include <map>
 #include <rclcpp/serialization.hpp>
+#include <rclcpp/serialized_message.hpp>
 #include <t4_scene/scene_ops.hpp>
 namespace t4scene::ros2::generation {
 int64_t measurement_time(const builtin_interfaces::msg::Time &t) {
