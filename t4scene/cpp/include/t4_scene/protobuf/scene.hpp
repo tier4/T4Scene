@@ -5,8 +5,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <google/protobuf/unknown_field_set.h>
-#include <google/protobuf/wire_format_lite.h>
 #include <t4_scene/protobuf/arrays.hpp>
 #include <t4_scene/protobuf/model_data.hpp>
 #include <t4_scene/protobuf/t4_scene.pb.h>
@@ -21,6 +19,13 @@ void write(const ::t4scene::Array<T> &value, wire::NumericArray &out) {
   out.set_dtype(dtype<T>());
   for (auto dim : value.shape())
     out.add_shape(dim);
+  if constexpr (!std::is_same_v<T, bool>) {
+    if (value.size() && !value.has_mask() && little_endian()) {
+      out.mutable_data()->assign(reinterpret_cast<const char *>(value.data()),
+                                 value.size() * sizeof(T));
+      return;
+    }
+  }
   std::string bytes(value.size() * sizeof(T), '\0');
   std::string mask;
   if (value.has_mask())
@@ -48,6 +53,12 @@ template <typename T>
   ::t4scene::Array<T> out(
       std::vector<uint64_t>(in.shape().begin(), in.shape().end()));
   T *data = out.mutable_data();
+  if constexpr (!std::is_same_v<T, bool>) {
+    if (checked.size() && !in.has_mask() && little_endian()) {
+      std::memcpy(data, in.data().data(), in.data().size());
+      return out;
+    }
+  }
   for (std::size_t i = 0; i < checked.size(); ++i)
     if (!checked.masked(i))
       data[i] = checked.at(i);

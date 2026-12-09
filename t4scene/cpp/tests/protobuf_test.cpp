@@ -297,6 +297,16 @@ int main(int argc, char **argv) {
     require(ArrayView<Float16>(to_array<Float16>({{0x3c00}}, {1})).at(0).bits ==
                 0x3c00,
             "half roundtrip");
+    const auto dense = t4scene::Array<double>::from_values({7., -0., 2.}, {3});
+    wire::NumericArray window;
+    record_io::write(dense.slice_rows(1, 2), window);
+    const auto expected = to_array<double>({-0., 2.}, {2});
+    require(serialize(window) == serialize(expected),
+            "dense row slice retains the exact wire bytes");
+    auto restored = record_io::read_array<double>(window);
+    window.clear_data();
+    require(std::signbit(restored.at(0)) && restored.at(1) == 2.,
+            "the decoded array owns the original values");
     wire::T4Scene routes;
     *routes.mutable_timestamps_ns() = to_array<int64_t>({0, 10, 20}, {3});
     auto *initial = routes.mutable_routes()->add_rows();
