@@ -11,7 +11,7 @@ lint:
     # Released names, which VERSIONING.md keeps: meeting these rules would
     # rename the package or every enum value, which breaks generated bindings
     # and the JSON form. New declarations follow the existing style.
-    - PACKAGE_DIRECTORY_MATCH # `t4scene.protobuf` lives in t4scene/proto
+    - PACKAGE_DIRECTORY_MATCH # Schema paths match installed C++ headers
     - PACKAGE_VERSION_SUFFIX # `t4scene.protobuf`, not `t4scene.protobuf.v1`
     - ENUM_VALUE_PREFIX # `NumericArray.DType.FLOAT32`, not `D_TYPE_FLOAT32`
     - ENUM_ZERO_VALUE_SUFFIX # `UNSPECIFIED` as the zero value

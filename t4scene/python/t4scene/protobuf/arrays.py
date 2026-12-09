@@ -68,8 +68,8 @@ _ANNOTATIONS = {
     "orientations": _spec(_F64, (None, 4)),
 }
 # The wire contract of every NumericArray and ArrayRows field, keyed by the
-# enclosing message. It mirrors the field comments in proto/t4_scene.proto;
-# writers cast losslessly to these dtypes and readers reject anything else.
+# enclosing message. It mirrors the field comments in the Protobuf schema.
+# Writers cast losslessly to these dtypes and readers reject anything else.
 SPECS = {
     "T4Scene": {
         "timestamps_ns": _spec(_I64, (None,), allow_mask=False),

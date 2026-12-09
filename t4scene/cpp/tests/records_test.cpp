@@ -512,6 +512,8 @@ void scene_provenance_is_checked_and_follows_slices() {
                 ObjectAnnotationSource::Online &&
             sliced.scene_metadata.vehicle_id == std::string("vehicle-7"),
         "the annotation source and vehicle follow a slice");
+  scene.scene_metadata.vehicle_id = "";
+  rejects<std::invalid_argument>([&] { scene.validate(); });
 }
 
 } // namespace

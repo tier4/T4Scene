@@ -69,13 +69,14 @@ class SceneMetadata:
                 "object_annotation_source must be human, online, auto_label, or simulator"
             )
 
-    def __post_init__(self):
-        self.tags = normalize_tags(self.tags)
-        self.validate()
         if self.vehicle_id is not None and (
             not isinstance(self.vehicle_id, str) or not self.vehicle_id
         ):
             raise ValueError("scene vehicle_id must be a nonempty string")
+
+    def __post_init__(self):
+        self.tags = normalize_tags(self.tags)
+        self.validate()
 
 
 @dataclass(slots=True)

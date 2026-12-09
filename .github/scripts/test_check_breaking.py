@@ -117,6 +117,23 @@ class CheckBreakingTest(unittest.TestCase):
         self.assertIn("::warning file=t4scene/proto/sample.proto", result.stdout)
         self.assertIn("as labelled", result.stdout)
 
+    def test_moving_a_released_file_reports_a_break_without_a_source_path(self):
+        (self.repo / "t4scene/proto/sample").mkdir()
+        self.git("mv", "t4scene/proto/sample.proto", "t4scene/proto/sample/sample.proto")
+        self.commit(changelog="# Changelog\n\n- Moved the schema under `sample/`.\n")
+        unlabelled = self.check()
+        self.assertEqual(unlabelled.returncode, 1, unlabelled.stdout)
+        self.assertIn("::error::FILE_NO_DELETE", unlabelled.stdout)
+        labelled = self.check(labels=("breaking-change",))
+        self.assertEqual(labelled.returncode, 0, labelled.stdout)
+        self.assertIn("::warning::FILE_NO_DELETE", labelled.stdout)
+
+        self.base = self.git("rev-parse", "HEAD")
+        self.commit(changelog="# Changelog\n\n- Unrelated change.\n")
+        inherited = self.check()
+        self.assertEqual(inherited.returncode, 0, inherited.stdout)
+        self.assertIn("No new incompatibilities", inherited.stdout)
+
     def test_a_release_that_cannot_be_built_fails_even_when_labelled(self):
         self.commit(schema=RENUMBERED, changelog="# Changelog\n\n- Renumbered `a`.\n")
         # buf clones the release into TMPDIR; without one it cannot compare.

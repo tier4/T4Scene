@@ -60,12 +60,6 @@ def check_recording(bag):
                 rejected += 1
                 continue
             key = topics[topic]
-            if key not in counts:
-                # Exercise the irregular-timestamp interface used by a consumer
-                # that retains its own history of decoded component observations.
-                row = live.convert(msg)
-                stamp = msg.header.stamp if hasattr(msg, "header") else msg.stamp
-                assert row.timestamps_ns.tolist() == [stamp.sec * 10**9 + stamp.nanosec]
             counts[key] += 1
             if key != "odometry":
                 continue

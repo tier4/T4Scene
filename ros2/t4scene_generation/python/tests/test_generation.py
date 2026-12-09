@@ -150,6 +150,40 @@ def test_single_message_conversion_collapses_exact_copies_and_rejects_conflicts(
             convert(msg)
 
 
+def test_recording_check_accepts_a_conflicting_first_track_batch(tmp_path):
+    from check_recording import check_recording
+
+    builder = SceneBuilder(CONFIGS / "online.yaml")
+    annotations = TrackedObjects(objects=[TrackedObject(), TrackedObject()])
+    annotations.header.frame_id = "map"
+    annotations.header.stamp.nanosec = STEP
+    annotations.objects[1].kinematics.pose_with_covariance.pose.position.x = 1.0
+    bag = tmp_path / "duplicate_track"
+    writer = rosbag2_py.SequentialWriter()
+    writer.open(
+        rosbag2_py.StorageOptions(uri=str(bag), storage_id="sqlite3"),
+        rosbag2_py.ConverterOptions("", ""),
+    )
+    for component, ros_type in (
+        ("annotations", "autoware_perception_msgs/msg/TrackedObjects"),
+        ("odometry", "nav_msgs/msg/Odometry"),
+    ):
+        writer.create_topic(
+            rosbag2_py.TopicMetadata(
+                name=builder.topic(component),
+                type=ros_type,
+                serialization_format="cdr",
+                **TOPIC_METADATA_ID,
+            )
+        )
+    writer.write(builder.topic("annotations"), serialize_message(annotations), STEP)
+    for i in (1, 2, 3):
+        writer.write(builder.topic("odometry"), serialize_message(odometry(i)), i * STEP)
+    del writer
+
+    check_recording(bag)
+
+
 @pytest.mark.parametrize("previous_shape", [Shape.BOUNDING_BOX, Shape.CYLINDER, Shape.POLYGON])
 def test_duplicate_track_keeps_winning_detection_and_scores(previous_shape):
     builder = SceneBuilder(CONFIGS / "window.yaml")

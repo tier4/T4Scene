@@ -1,26 +1,23 @@
 find_package(Protobuf REQUIRED)
 
 set(t4scene_schema_dir "${CMAKE_CURRENT_SOURCE_DIR}/../proto")
-set(t4scene_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/t4_scene/protobuf")
+set(t4scene_schema_path "t4_scene/protobuf")
+set(t4scene_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(t4scene_schemas common objects perception_output planning_output t4_scene)
 set(schema_files)
 set(generated_sources)
 set(generated_headers)
 foreach(schema IN LISTS t4scene_schemas)
-  list(APPEND schema_files "${t4scene_schema_dir}/${schema}.proto")
-  list(APPEND generated_sources "${t4scene_generated_dir}/${schema}.pb.cc")
-  list(APPEND generated_headers "${t4scene_generated_dir}/${schema}.pb.h")
+  list(APPEND schema_files "${t4scene_schema_dir}/${t4scene_schema_path}/${schema}.proto")
+  list(APPEND generated_sources "${t4scene_generated_dir}/${t4scene_schema_path}/${schema}.pb.cc")
+  list(APPEND generated_headers "${t4scene_generated_dir}/${t4scene_schema_path}/${schema}.pb.h")
 endforeach()
-# protoc includes an imported schema by its import path ("common.pb.h"); name the
-# installed location instead.
 add_custom_command(
   OUTPUT ${generated_sources} ${generated_headers}
   COMMAND ${CMAKE_COMMAND} -E make_directory "${t4scene_generated_dir}"
   COMMAND protobuf::protoc --experimental_allow_proto3_optional
     "--cpp_out=${t4scene_generated_dir}" "-I${t4scene_schema_dir}" ${schema_files}
-  COMMAND ${CMAKE_COMMAND} "-DDIR=${t4scene_generated_dir}" "-DSCHEMAS=${t4scene_schemas}"
-    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/qualify_includes.cmake"
-  DEPENDS ${schema_files} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/qualify_includes.cmake"
+  DEPENDS ${schema_files}
   VERBATIM)
 
 # Protobuf registers the exchange schema once per process. A shared library lets
@@ -41,7 +38,7 @@ install(TARGETS t4scene_protobuf EXPORT t4sceneTargets)
 install(FILES ${generated_headers}
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/t4_scene/protobuf)
 install(FILES ${schema_files}
-  DESTINATION ${CMAKE_INSTALL_DATADIR}/t4scene)
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/t4scene/${t4scene_schema_path})
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(taxonomy_dir "${CMAKE_CURRENT_SOURCE_DIR}/../taxonomy")

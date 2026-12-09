@@ -1,5 +1,8 @@
 """Check the schema identity exposed by the installed Python SDK."""
 
+import subprocess
+import sys
+
 from google.protobuf.descriptor_pb2 import FileDescriptorProto
 
 from t4scene.protobuf import (
@@ -12,8 +15,35 @@ from t4scene.protobuf import (
 
 
 def test_generated_schema_identity():
-    assert t4_scene_pb2.DESCRIPTOR.name == "t4_scene.proto"
+    for module in (
+        common_pb2,
+        objects_pb2,
+        planning_output_pb2,
+        perception_output_pb2,
+        t4_scene_pb2,
+    ):
+        name = module.__name__.rsplit(".", 1)[-1].removesuffix("_pb2")
+        assert module.DESCRIPTOR.name == f"t4_scene/protobuf/{name}.proto"
     assert t4_scene_pb2.T4Scene.DESCRIPTOR.full_name == "t4scene.protobuf.T4Scene"
+
+
+def test_sdk_loads_alongside_an_unrelated_common_schema():
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            """
+from google.protobuf import descriptor_pb2, descriptor_pool
+schema = descriptor_pb2.FileDescriptorProto(name="common.proto", package="another_sdk")
+schema.message_type.add(name="Event")
+descriptor_pool.Default().AddSerializedFile(schema.SerializeToString())
+from t4scene.protobuf import t4_scene_pb2
+assert t4_scene_pb2.DESCRIPTOR.name == "t4_scene/protobuf/t4_scene.proto"
+""",
+        ],
+        check=True,
+    )
 
 
 def test_message_fields_are_numbered_in_declaration_order():

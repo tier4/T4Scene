@@ -2,17 +2,21 @@
 
 The schema defines how Python and C++ exchange Scenes, including units,
 coordinates, timestamps, and missing values. All messages share the package
-`t4scene.protobuf`. The Scene is defined in [t4_scene.proto](t4_scene.proto).
-[common.proto](common.proto) holds arrays, coordinates and producer information, and
-[objects.proto](objects.proto) defines grouped object geometry and the reference object
-sequence carried by a Scene.
-[perception_output.proto](perception_output.proto) defines perception observations
-and [planning_output.proto](planning_output.proto) defines planning decisions.
+`t4scene.protobuf`. The Scene is defined in [t4_scene.proto](t4_scene/protobuf/t4_scene.proto).
+[common.proto](t4_scene/protobuf/common.proto) holds arrays, coordinates and producer information.
+[objects.proto](t4_scene/protobuf/objects.proto) defines grouped object geometry and the reference
+object sequence carried by a Scene.
+[perception_output.proto](t4_scene/protobuf/perception_output.proto) defines perception observations
+and [planning_output.proto](t4_scene/protobuf/planning_output.proto) defines planning decisions.
 Each module exchanges its own batch.
 
 The fully qualified Scene message name is `t4scene.protobuf.T4Scene`.
 
 ## Build and codec entry points
+
+When generating your own bindings, use `t4scene/proto` as the Protobuf include
+root and compile all five `t4_scene/protobuf/*.proto` files. The SDK installs
+the same schema tree under `share/t4scene` in the C++ install prefix.
 
 Python installation from the repository root generates bindings and type stubs:
 
@@ -68,6 +72,10 @@ the SDK record `t4scene::T4Scene` and the generated message
 The producer assigns it when publishing the Scene. Consumers carry the same
 opaque string through reads, partial loads, re-encodings and module outputs.
 Publishing a changed input requires a new ID.
+
+`SceneMetadata.vehicle_id` is the data source's identifier for the vehicle
+that recorded the Scene. Omit it when unknown. A supplied identifier must be a
+nonempty string.
 
 A v0.1.0 Scene could have an empty ID. To migrate one, parse the wire message
 first and assign an ID that uniquely identifies this stored Scene. Persist the

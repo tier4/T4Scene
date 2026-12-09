@@ -82,6 +82,10 @@ def test_default_vocabulary_rejects_unmapped_ids():
 def test_an_empty_vehicle_is_refused():
     with pytest.raises(ValueError, match="vehicle_id"):
         SceneMetadata("drive/0001", vehicle_id="")
+    scene = _scene()
+    scene.scene_metadata.vehicle_id = ""
+    with pytest.raises(ValueError, match="vehicle_id"):
+        scene.to_proto()
 
 
 def test_from_frames_states_no_source():

@@ -148,18 +148,18 @@ restored = T4Scene.from_proto(t4_scene_pb2.T4Scene.FromString(path.read_bytes())
 print(restored.scene_metadata.scene_id)  # drive-01
 ```
 
-To read a window of a long stored Scene, pass its rows to `from_proto`:
+To read two rows from the stored Scene, pass their half-open bounds to `from_proto`:
 
 ```python
 message = t4_scene_pb2.T4Scene.FromString(path.read_bytes())
-window = T4Scene.from_proto(message, rows=(120, 231), current_index=150)
+window = T4Scene.from_proto(message, rows=(0, 2))
+assert window.current_index == 1
 ```
 
-The result equals decoding the whole Scene, setting `current_index` and calling
-`slice_time(120, 231)`. Camera, LiDAR and track-ID rows outside the window are
-not decoded, and only the window is validated, so the cost follows the window
-instead of the file. `current_index` is an index into the stored rows and
-defaults to the stored one. A Scene with nonempty `model_data` needs a
+The result equals `restored.slice_time(0, 2)`. Camera, LiDAR and track-ID rows
+are decoded only for the selected window. Some numeric columns are read in full
+before slicing. `current_index` is an index into the stored rows and defaults
+to the stored one. A Scene with nonempty `model_data` needs a
 `slice_model_data(payload, start, stop)` callback, as `slice_time` does; it gets
 the window's bounds in the stored rows.
 See the [window examples](tests/test_scene_window_decode.py).
