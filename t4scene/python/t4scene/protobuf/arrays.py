@@ -200,16 +200,18 @@ def array_from_proto(value, spec=None, name="array"):
     dtype = _DTYPES[value.dtype]
     shape = tuple(value.shape)
     count = math.prod(shape)
-    if len(value.data) != count * dtype.itemsize:
+    payload = value.data
+    if len(payload) != count * dtype.itemsize:
         raise ValueError("array byte length does not match shape and dtype")
-    if dtype.kind == "b" and np.any(np.frombuffer(value.data, dtype=np.uint8) > 1):
+    if dtype.kind == "b" and np.any(np.frombuffer(payload, dtype=np.uint8) > 1):
         raise ValueError("boolean data must contain only 0 or 1")
-    data = np.frombuffer(value.data, dtype=dtype).reshape(shape)
+    data = np.frombuffer(payload, dtype=dtype).reshape(shape)
     mask = None
     if value.HasField("mask"):
-        if len(value.mask) != count or np.any(np.frombuffer(value.mask, dtype=np.uint8) > 1):
+        mask_bytes = value.mask
+        if len(mask_bytes) != count or np.any(np.frombuffer(mask_bytes, dtype=np.uint8) > 1):
             raise ValueError("mask must have one 0/1 byte per array element")
-        mask = np.frombuffer(value.mask, dtype=np.bool_).reshape(shape)
+        mask = np.frombuffer(mask_bytes, dtype=np.bool_).reshape(shape)
     if spec is not None:
         spec.check(data, name, mask)
     return data if mask is None else np.ma.MaskedArray(data, mask=mask, copy=False)

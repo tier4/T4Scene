@@ -64,6 +64,22 @@ def test_window_keeps_the_stored_current_row_by_default(packed_scene):
     assert window.current_index == message.current_index - 2 == 1
 
 
+def test_window_does_not_retain_full_numeric_column_buffers(packed_scene):
+    packed_scene.ego.velocities_3d = np.ma.array(np.zeros((5, 3)), mask=False)
+    packed_scene.ego.velocities_3d.mask[3, 1] = True
+    message = stored(packed_scene)
+    window = T4Scene.from_proto(message, rows=(3, 4))
+    velocities = window.ego.velocities_3d
+    assert velocities.tolist() == [[0.0, None, 0.0]]
+    for array in (window.timestamps_ns, velocities.data, velocities.mask):
+        assert not array.flags.writeable
+        base = array
+        while isinstance(base, np.ndarray):
+            base = base.base
+        assert isinstance(base, bytes)
+        assert len(base) == array.nbytes
+
+
 def test_window_decodes_no_sensor_row_outside_it(monkeypatch, packed_scene):
     from t4scene.protobuf import blocks
 
