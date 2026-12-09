@@ -38,10 +38,15 @@ void pack_tracks(T4Scene &, const std::vector<const PerceptionOutput *> &,
 void pack(T4Scene &,
           const std::vector<
               const autoware_perception_msgs::msg::TrafficLightGroupArray *> &);
-// Per row, messages newest first. Each group comes from its newest message.
-void pack(T4Scene &,
-          const std::vector<std::vector<
-              const autoware_perception_msgs::msg::TrafficLightGroupArray *>> &);
+struct TimedLightGroup {
+  const autoware_perception_msgs::msg::TrafficLightGroup *group;
+  int64_t timestamp_ns;
+};
+struct SelectedLightRow {
+  const autoware_perception_msgs::msg::TrafficLightGroupArray *newest{};
+  std::vector<TimedLightGroup> groups;
+};
+void pack(T4Scene &, const std::vector<SelectedLightRow> &);
 void pack(
     T4Scene &,
     const std::vector<const RouteObservation *> &);

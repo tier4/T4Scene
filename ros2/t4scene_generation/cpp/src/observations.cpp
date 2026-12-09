@@ -706,23 +706,24 @@ void pack(
     T4Scene &scene,
     const std::vector<
         const autoware_perception_msgs::msg::TrafficLightGroupArray *> &rows) {
-  std::vector<std::vector<
-      const autoware_perception_msgs::msg::TrafficLightGroupArray *>>
-      lists(rows.size());
-  for (size_t i = 0; i < rows.size(); ++i)
-    if (rows[i])
-      lists[i].push_back(rows[i]);
-  pack(scene, lists);
+  std::vector<SelectedLightRow> selected(rows.size());
+  for (size_t i = 0; i < rows.size(); ++i) {
+    const auto *msg = rows[i];
+    selected[i].newest = msg;
+    if (!msg)
+      continue;
+    const auto stamp = measurement_time(msg->stamp);
+    for (const auto &group : msg->traffic_light_groups)
+      selected[i].groups.push_back({&group, stamp});
+  }
+  pack(scene, selected);
 }
-void pack(
-    T4Scene &scene,
-    const std::vector<std::vector<
-        const autoware_perception_msgs::msg::TrafficLightGroupArray *>> &rows) {
+void pack(T4Scene &scene, const std::vector<SelectedLightRow> &rows) {
   // The newest message gives the row its batch time.
   std::vector<const autoware_perception_msgs::msg::TrafficLightGroupArray *>
       newest;
   for (const auto &row : rows)
-    newest.push_back(row.empty() ? nullptr : row.front());
+    newest.push_back(row.newest);
   auto &batch = scene.traffic_lights.emplace();
   batch.available = availability(newest);
   batch.timestamps_ns = timestamps(
@@ -731,24 +732,16 @@ void pack(
       times;
   std::vector<double> confidences;
   for (const auto &row : rows) {
-    const size_t first = ids.size();
-    for (const auto *m : row) {
-      // Skip a group that a newer message of this row already gave.
-      const size_t newer = ids.size();
-      for (const auto &g : m->traffic_light_groups) {
-        if (std::find(ids.begin() + first, ids.begin() + newer,
-                      g.traffic_light_group_id) != ids.begin() + newer)
-          continue;
-        ids.push_back(g.traffic_light_group_id);
-        for (const auto &e : g.elements) {
-          colors.push_back(e.color);
-          shapes.push_back(e.shape);
-          statuses.push_back(e.status);
-          confidences.push_back(e.confidence);
-          times.push_back(measurement_time(m->stamp));
-        }
-        offsets.push_back(colors.size());
+    for (const auto &[group, stamp] : row.groups) {
+      ids.push_back(group->traffic_light_group_id);
+      for (const auto &e : group->elements) {
+        colors.push_back(e.color);
+        shapes.push_back(e.shape);
+        statuses.push_back(e.status);
+        confidences.push_back(e.confidence);
+        times.push_back(stamp);
       }
+      offsets.push_back(colors.size());
     }
     groups.push_back(ids.size());
   }

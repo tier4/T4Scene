@@ -868,10 +868,12 @@ class InstalledGenerationTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             config = Path(directory) / "custom.yaml"
             scenes = {}
-            for method in ("previous_per_group", "previous"):
-                config.write_text(
-                    template.replace(per_group, per_group.replace("previous_per_group", method))
-                )
+            for method, rule in (
+                ("previous_per_group", per_group),
+                ("previous", per_group.replace("previous_per_group", "previous")),
+                ("unbounded", "traffic_lights: {method: previous_per_group}"),
+            ):
+                config.write_text(template.replace(per_group, rule))
                 builder = SceneBuilder(config)
                 for i in range(25):
                     self.assertTrue(builder.ingest(odometry(i), i * STEP))
@@ -938,6 +940,11 @@ class InstalledGenerationTest(unittest.TestCase):
         self.assertIsNone(row(scene, 16))
         empty = scene.frame_at(20).traffic_lights
         self.assertEqual((empty.timestamp_ns, len(empty.group_ids)), (20 * STEP, 0))
+        # An empty update advances the batch time and preserves held groups.
+        self.assertEqual(
+            row(scenes["unbounded"], 20),
+            (20 * STEP, [2, 1], [3, 0], [13 * STEP, 10 * STEP]),
+        )
         scene.validate()
         self.assertEqual(row(same_stamp, 10), (10 * STEP, [3, 1, 2], [2, 0, 1], [10 * STEP] * 3))
         same_stamp.validate()
