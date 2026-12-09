@@ -443,6 +443,8 @@ class ObjectSequence:
             validate_offsets(offsets, len(group))
             if np.any((~self.available) & (np.diff(offsets) != 0)):
                 raise ValueError("unavailable object batches cannot contain object rows")
+        if not any(group.track_ids is not None for _, group in self.values.iter_groups()):
+            return
         for i in np.flatnonzero(self.available):
             # IDs may repeat across time, but never within one batch.
             ids = []
