@@ -7,12 +7,14 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <list>
 #include <mutex>
 #include <optional>
 #include <rclcpp/logging.hpp>
 #include <t4_scene/scene.hpp>
 #include <t4scene_generation/generator.hpp>
 #include <tuple>
+#include <unordered_map>
 #include <uuid/uuid.h>
 #include <type_traits>
 
@@ -453,10 +455,60 @@ pack_selected(T4Scene &scene, const Samples<std::shared_ptr<const Msg>> &rows,
   return selected.at(scene.current_index);
 }
 using Lights = autoware_perception_msgs::msg::TrafficLightGroupArray;
-// A message is a partial update: several recognizers can publish the topic,
-// each with its own groups. previous_per_group therefore hands every message
-// within the limit to pack(), newest first, which keeps each group's latest.
-// Messages with one stamp all stay, the later arrival first.
+// Advance through eligible observations once, keeping one message per group.
+// The list orders groups by newest message first and keeps their order within
+// a message, including repeated IDs in that same message.
+void select_light_groups(
+    const View<std::shared_ptr<const Lights>> &view, const T4Scene &scene,
+    const Rule &rule, size_t first, size_t end,
+    std::vector<SelectedLightRow> &selected) {
+  using ActiveGroups = std::list<TimedLightGroup>;
+  struct GroupUpdate {
+    size_t message{};
+    std::vector<ActiveGroups::iterator> occurrences;
+  };
+  ActiveGroups active;
+  std::unordered_map<int64_t, GroupUpdate> by_id;
+  const auto erase_update = [&](const GroupUpdate &update) {
+    for (auto entry : update.occurrences)
+      active.erase(entry);
+  };
+
+  size_t next = 0;
+  for (size_t i = first; i < end; ++i) {
+    const auto time = scene.timestamps_ns.at(i);
+    const auto latest = latest_tolerated_stamp(time, rule);
+    while (next < view.size() && view[next]->measured <= latest) {
+      const auto &sample = *view[next];
+      const auto &groups = sample.value->traffic_light_groups;
+      for (auto group = groups.rbegin(); group != groups.rend(); ++group) {
+        auto &update = by_id[group->traffic_light_group_id];
+        if (update.message != next) {
+          erase_update(update);
+          update.occurrences.clear();
+          update.message = next;
+        }
+        active.push_front({&*group, sample.measured});
+        update.occurrences.push_back(active.begin());
+      }
+      ++next;
+    }
+    if (rule.limit_ns) {
+      while (!active.empty() &&
+             distance(active.back().timestamp_ns, time) > uint64_t(*rule.limit_ns)) {
+        auto update = by_id.find(active.back().group->traffic_light_group_id);
+        erase_update(update->second);
+        by_id.erase(update);
+      }
+    }
+    auto &row = selected[i];
+    if (next && (!rule.limit_ns ||
+                 distance(view[next - 1]->measured, time) <= uint64_t(*rule.limit_ns)))
+      row.newest = view[next - 1]->value.get();
+    row.groups.assign(active.begin(), active.end());
+  }
+}
+
 void pack_lights(T4Scene &scene,
                  const Samples<std::shared_ptr<const Lights>> &rows,
                  const Input &input, const Config &config, int64_t anchor,
@@ -477,22 +529,11 @@ void pack_lights(T4Scene &scene,
                        support_span(scene.timestamps_ns.at(scene.current_index + 1),
                                     last, input.rule))
             : View<std::shared_ptr<const Lights>>{};
-  std::vector<std::vector<const Lights *>> selected(scene.size());
-  for (size_t i = 0; i < scene.size(); ++i) {
-    const auto &view = split && i > scene.current_index ? future : past;
-    const auto time = scene.timestamps_ns.at(i);
-    const int64_t last = latest_tolerated_stamp(time, input.rule);
-    auto it = std::upper_bound(
-        view.begin(), view.end(), last,
-        [](int64_t t, const auto &s) { return t < s->measured; });
-    while (it != view.begin()) {
-      --it;
-      if (input.rule.limit_ns &&
-          distance((*it)->measured, time) > uint64_t(*input.rule.limit_ns))
-        break;
-      selected[i].push_back((*it)->value.get());
-    }
-  }
+  std::vector<SelectedLightRow> selected(scene.size());
+  const size_t input_end = split ? scene.current_index + 1 : scene.size();
+  select_light_groups(past, scene, input.rule, 0, input_end, selected);
+  if (split)
+    select_light_groups(future, scene, input.rule, input_end, scene.size(), selected);
   pack(scene, selected);
 }
 } // namespace

@@ -702,27 +702,12 @@ void pack_tracks(T4Scene &scene,
   if (observed && source == ObjectAnnotationSource::Unspecified)
     source = ObjectAnnotationSource::Online;
 }
-void pack(
-    T4Scene &scene,
-    const std::vector<
-        const autoware_perception_msgs::msg::TrafficLightGroupArray *> &rows) {
-  std::vector<std::vector<
-      const autoware_perception_msgs::msg::TrafficLightGroupArray *>>
-      lists(rows.size());
-  for (size_t i = 0; i < rows.size(); ++i)
-    if (rows[i])
-      lists[i].push_back(rows[i]);
-  pack(scene, lists);
-}
-void pack(
-    T4Scene &scene,
-    const std::vector<std::vector<
-        const autoware_perception_msgs::msg::TrafficLightGroupArray *>> &rows) {
-  // The newest message gives the row its batch time.
-  std::vector<const autoware_perception_msgs::msg::TrafficLightGroupArray *>
-      newest;
-  for (const auto &row : rows)
-    newest.push_back(row.empty() ? nullptr : row.front());
+namespace {
+using LightMessage = autoware_perception_msgs::msg::TrafficLightGroupArray;
+template <typename VisitGroups>
+void pack_light_rows(T4Scene &scene,
+                     const std::vector<const LightMessage *> &newest,
+                     VisitGroups visit_groups) {
   auto &batch = scene.traffic_lights.emplace();
   batch.available = availability(newest);
   batch.timestamps_ns = timestamps(
@@ -730,26 +715,19 @@ void pack(
   std::vector<int64_t> groups{0}, ids, offsets{0}, colors, shapes, statuses,
       times;
   std::vector<double> confidences;
-  for (const auto &row : rows) {
-    const size_t first = ids.size();
-    for (const auto *m : row) {
-      // Skip a group that a newer message of this row already gave.
-      const size_t newer = ids.size();
-      for (const auto &g : m->traffic_light_groups) {
-        if (std::find(ids.begin() + first, ids.begin() + newer,
-                      g.traffic_light_group_id) != ids.begin() + newer)
-          continue;
-        ids.push_back(g.traffic_light_group_id);
-        for (const auto &e : g.elements) {
-          colors.push_back(e.color);
-          shapes.push_back(e.shape);
-          statuses.push_back(e.status);
-          confidences.push_back(e.confidence);
-          times.push_back(measurement_time(m->stamp));
-        }
-        offsets.push_back(colors.size());
-      }
+  const auto append = [&](const auto &group, int64_t stamp) {
+    ids.push_back(group.traffic_light_group_id);
+    for (const auto &e : group.elements) {
+      colors.push_back(e.color);
+      shapes.push_back(e.shape);
+      statuses.push_back(e.status);
+      confidences.push_back(e.confidence);
+      times.push_back(stamp);
     }
+    offsets.push_back(colors.size());
+  };
+  for (size_t i = 0; i < newest.size(); ++i) {
+    visit_groups(i, append);
     groups.push_back(ids.size());
   }
   auto column = [](auto &v) {
@@ -766,6 +744,28 @@ void pack(
   v.element_statuses = column(statuses);
   v.element_confidences = column(confidences);
   v.element_timestamps_ns = column(times);
+}
+} // namespace
+
+void pack(T4Scene &scene, const std::vector<const LightMessage *> &rows) {
+  pack_light_rows(scene, rows, [&](size_t i, const auto &append) {
+    if (const auto *message = rows[i]) {
+      const auto stamp = measurement_time(message->stamp);
+      for (const auto &group : message->traffic_light_groups)
+        append(group, stamp);
+    }
+  });
+}
+void pack(T4Scene &scene, const std::vector<SelectedLightRow> &rows) {
+  // The newest message gives the row its batch time.
+  std::vector<const LightMessage *> newest;
+  newest.reserve(rows.size());
+  for (const auto &row : rows)
+    newest.push_back(row.newest);
+  pack_light_rows(scene, newest, [&](size_t i, const auto &append) {
+    for (const auto &[group, stamp] : rows[i].groups)
+      append(*group, stamp);
+  });
 }
 void pack(
     T4Scene &scene,
