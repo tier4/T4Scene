@@ -1,8 +1,8 @@
 syntax = "proto3";
 package t4scene.protobuf;
 
-import "common.proto";
-import "objects.proto";
+import "t4_scene/protobuf/common.proto";
+import "t4_scene/protobuf/objects.proto";
 
 message PerceptionOutputMetadata {
   string scene_id = 1; // Required. Matches T4Scene.scene_metadata.scene_id.

@@ -1,7 +1,7 @@
 syntax = "proto3";
 package t4scene.protobuf;
 
-import "common.proto";
+import "t4_scene/protobuf/common.proto";
 
 message PlanningOutputMetadata {
   string scene_id = 1; // Required. Matches T4Scene.scene_metadata.scene_id.

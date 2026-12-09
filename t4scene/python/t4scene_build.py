@@ -1,20 +1,21 @@
 """Generate the Python wire bindings from the same schema used by C++."""
 
-import re
 from runpy import run_path
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from setuptools.command.build_py import build_py
 
 PYTHON_DIR = Path(__file__).resolve().parent
 PROTO_DIR = PYTHON_DIR.parent / "proto"
+PROTO_PACKAGE = Path("t4_scene/protobuf")
 OUT_DIR = PYTHON_DIR / "t4scene/protobuf/_generated"
 
 
 def generate_protos() -> None:
     from grpc_tools import protoc
 
-    schemas = sorted(PROTO_DIR.glob("*.proto"))
+    schemas = sorted((PROTO_DIR / PROTO_PACKAGE).glob("*.proto"))
     bindings = {f"{schema.stem}_pb2.{ext}" for schema in schemas for ext in ("py", "pyi")}
     for path in OUT_DIR.glob("*_pb2.py*"):
         if path.suffix in (".py", ".pyi") and path.name not in bindings:
@@ -22,23 +23,25 @@ def generate_protos() -> None:
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUT_DIR / "__init__.py").write_text('"""Generated Protobuf bindings; do not edit."""\n')
-    status = protoc.main(
-        [
-            "grpc_tools.protoc",
-            f"-I{PROTO_DIR}",
-            f"--python_out={OUT_DIR}",
-            f"--pyi_out={OUT_DIR}",
-            *map(str, schemas),
-        ]
-    )
-    if status:
-        raise RuntimeError(f"Protobuf generation failed with exit code {status}")
-    # protoc imports a schema by its bare import path; make it a package-relative import.
-    for name in sorted(bindings):
-        path = OUT_DIR / name
-        code = re.sub(r"^import (\w+_pb2)\b", r"from . import \1", path.read_text(), flags=re.M)
-        code = re.sub(r"^from (\w+_pb2) import", r"from .\1 import", code, flags=re.M)
-        path.write_text(code)
+    with TemporaryDirectory(prefix="t4scene-protos-") as generated:
+        status = protoc.main(
+            [
+                "grpc_tools.protoc",
+                f"-I{PROTO_DIR}",
+                f"--python_out={generated}",
+                f"--pyi_out={generated}",
+                *map(str, schemas),
+            ]
+        )
+        if status:
+            raise RuntimeError(f"Protobuf generation failed with exit code {status}")
+        # Keep the Python bindings in the SDK package while retaining their
+        # qualified Protobuf descriptor names.
+        for name in sorted(bindings):
+            code = (Path(generated) / PROTO_PACKAGE / name).read_text()
+            code = code.replace("\nfrom t4_scene.protobuf import ", "\nfrom . import ")
+            code = code.replace("\nfrom t4_scene.protobuf.", "\nfrom .")
+            (OUT_DIR / name).write_text(code)
 
 
 class BuildPyWithProtos(build_py):

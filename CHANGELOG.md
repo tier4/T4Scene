@@ -29,10 +29,11 @@ compatibility.
   `build_*_with_outputs` entry point also returns a separate result batch.
   Both APIs accept `include_annotations`. A window exports the measurement selected at its
   current row. A range exports each distinct selected measurement once.
-- The generated protobuf definitions are split across `common.proto`,
-  `objects.proto`, `perception_output.proto`, `planning_output.proto`, and `t4_scene.proto`.
-  Compile the full set when generating your own bindings. In Python import
-  shared arrays from `common_pb2` and object geometry from `objects_pb2`.
+- The Protobuf definitions use import paths under `t4_scene/protobuf/`, so files
+  such as `common.proto` can coexist with other schemas in the same process.
+  When generating bindings, use `t4scene/proto` as the include root and compile
+  the [full set of definitions](t4scene/proto/README.md#build-and-codec-entry-points).
+  In Python, import shared arrays from `common_pb2` and object geometry from `objects_pb2`.
   C++ consumers use the corresponding generated headers in `t4_scene/protobuf/`.
   The geometry messages are now `Objects`, `BoxObjects`, `CylinderObjects` and
   `PolygonObjects`. Their wire field numbers are preserved. The Python and C++
@@ -48,6 +49,14 @@ compatibility.
 
 ### ROS2 generation
 
+- Tracked cylinders retain their observations when one or more dimensions are
+  nonfinite. Each unavailable dimension is masked independently.
+  [#29](https://github.com/tier4/T4Scene/pull/29)
+- The online, window, and range presets use a 1 µs tolerance for tracked-object
+  header timestamps in `resampling.annotations.timestamp_tolerance_ns`. This
+  allows a slightly later observation to match a Scene row where the profile's
+  visibility rules allow it. Regenerating a dataset can select a different
+  observation near the sampling boundary. [#43](https://github.com/tier4/T4Scene/pull/43)
 - A repeated tracked-object ID previously discarded the entire message.
   Live ingestion and bag replay now collapse exact copies. If entries differ,
   the one nearest in raw XY to the last eligible observation of the same ID

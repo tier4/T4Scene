@@ -604,6 +604,8 @@ inline void T4Scene::validate() const {
           "unknown object annotation source");
   require(!scene_metadata.scene_id.empty(),
           "scene_id must be a nonempty string");
+  require(!scene_metadata.vehicle_id || !scene_metadata.vehicle_id->empty(),
+          "scene vehicle_id must be a nonempty string");
   normalized_tags(scene_metadata.tags);
   if (global_origin_3d)
     check_pose(global_origin_3d->data());
