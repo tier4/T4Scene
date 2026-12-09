@@ -289,7 +289,7 @@ def validate_snapshot(method):
     return checked
 
 
-def _map(value, convert, field_name=None):
+def _map_arrays(value, convert, field_name=None):
     if isinstance(value, np.ndarray) or is_tensor(value):
         return convert(value, field_name)
     if is_dataclass(value) and not isinstance(value, type):
@@ -297,15 +297,15 @@ def _map(value, convert, field_name=None):
         result = copy(value)
         for field in fields(value):
             object.__setattr__(
-                result, field.name, _map(getattr(value, field.name), convert, field.name)
+                result, field.name, _map_arrays(getattr(value, field.name), convert, field.name)
             )
         return result
     if isinstance(value, dict):
-        return {key: _map(item, convert) for key, item in value.items()}
+        return {key: _map_arrays(item, convert) for key, item in value.items()}
     if isinstance(value, tuple):
-        return tuple(_map(item, convert) for item in value)
+        return tuple(_map_arrays(item, convert) for item in value)
     if isinstance(value, list):
-        return [_map(item, convert) for item in value]
+        return [_map_arrays(item, convert) for item in value]
     return value
 
 
@@ -349,7 +349,7 @@ def to_torch(value, *, device=None, dtype=None, masked="preserve"):
         target = dtype if dtype is not None and array.is_floating_point() else array.dtype
         return array.to(device=device, dtype=target)
 
-    return _map(value, convert)
+    return _map_arrays(value, convert)
 
 
 def to_numpy(value, *, detach=False, copy_arrays=True):
@@ -370,12 +370,14 @@ def to_numpy(value, *, detach=False, copy_arrays=True):
             array = tensor.cpu().resolve_conj().resolve_neg().numpy()
         return array.copy() if copy_arrays else array
 
-    return _map(value, convert)
+    return _map_arrays(value, convert)
 
 
 def detach(value):
     """Return new wrappers with detached tensors; storage is still shared."""
-    return _map(value, lambda array, _field_name: array.detach() if is_tensor(array) else array)
+    return _map_arrays(
+        value, lambda array, _field_name: array.detach() if is_tensor(array) else array
+    )
 
 
 def contains_tensor(value):
