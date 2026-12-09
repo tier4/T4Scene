@@ -6,6 +6,7 @@ from dataclasses import fields
 from operator import index
 
 import numpy as np
+from t4scene.data.array_ops import _map
 from t4scene.data.tags import normalize_tags
 
 from t4scene.data.ego import EgoSequence
@@ -158,6 +159,38 @@ def _check_window_offsets(scene, start, stop):
             )
 
 
+def _compact_window_storage(scene):
+    """Keep selected columns from pinning the bytes of the full stored Scene."""
+
+    def trim(array):
+        base = array
+        while isinstance(base, np.ndarray):
+            base = base.base
+        if isinstance(base, bytes) and len(base) > array.nbytes:
+            return np.frombuffer(array.tobytes(), dtype=array.dtype).reshape(array.shape)
+        return array
+
+    def compact(array, _field_name):
+        if np.ma.isMaskedArray(array):
+            data, mask = array.data, array.mask
+            trimmed_data, trimmed_mask = trim(data), trim(mask)
+            if trimmed_data is not data or trimmed_mask is not mask:
+                return np.ma.MaskedArray(trimmed_data, mask=trimmed_mask, copy=False)
+            return array
+        return trim(array)
+
+    for name in (
+        "timestamps_ns",
+        "frame_indices",
+        "goal_poses_3d",
+        "start_poses_3d",
+        "ego",
+        "annotations",
+        "traffic_lights",
+    ):
+        setattr(scene, name, _map(getattr(scene, name), compact))
+
+
 def from_proto(
     message: pb.T4Scene,
     *,
@@ -171,9 +204,10 @@ def from_proto(
 
     ``validate=False`` skips Scene semantics. Wire structure checks remain enabled.
 
-    ``rows=(start, stop)`` decodes only that window. The result equals
-    ``from_proto(message).slice_time(start, stop)``, but camera, LiDAR and string
-    rows outside the window are never decoded, and only the window is validated.
+    ``rows=(start, stop)`` returns the selected window. The result equals
+    ``from_proto(message).slice_time(start, stop)``. Camera, LiDAR and string
+    rows are decoded only for the window. Numeric columns are read before
+    slicing, and returned slices retain only their selected bytes.
     The packed offsets that select the window are always checked, so a malformed
     stored offset cannot return another row's observations.
     ``current_index`` then replaces the message's current row, as an index into
@@ -242,6 +276,7 @@ def from_proto(
         start, stop = _window_rows(rows)
         _check_window_offsets(scene, start, stop)
         scene = scene.slice_time(start, stop, slice_model_data=slice_model_data)
+        _compact_window_storage(scene)
         for name, values in read_sensors(message, start, stop).items():
             setattr(scene, name, values)
     if validate:
