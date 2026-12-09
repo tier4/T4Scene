@@ -178,12 +178,6 @@ struct Objects {
   SourceLabelNames source_label_names{};
 };
 
-// SDK names used by v0.1.0 callers.
-using Annotations = Objects;
-using BoxAnnotations = BoxObjects;
-using CylinderAnnotations = CylinderObjects;
-using PolygonAnnotations = PolygonObjects;
-
 template <class G> struct Detections {
   G objects{};
   std::optional<Array<double>> label_probabilities{}, existence_probabilities{};

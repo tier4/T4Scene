@@ -22,6 +22,15 @@ after the migration below.
   field name `annotations` (number 6) are preserved. For v0.1.0 Scenes with an
   empty ID, assign and persist a stable Scene ID before decoding, as shown in
   the [migration example](t4scene/proto/README.md#scene-representation).
+  Update Python imports and C++ type references from v0.1.0 using these names.
+
+  | v0.1.0 | v1.0.0 |
+  | --- | --- |
+  | `Annotations` | `Objects` |
+  | `BoxAnnotations` | `BoxObjects` |
+  | `CylinderAnnotations` | `CylinderObjects` |
+  | `PolygonAnnotations` | `PolygonObjects` |
+  | `AnnotationSequence` | `ObjectSequence` |
 - Perception and planning exchange separate batches. Each batch requires
   `meta.scene_id` and can carry producer information.
   Perception uses measurement time and planning
@@ -42,9 +51,8 @@ after the migration below.
   the [full set of definitions](t4scene/proto/README.md#build-and-codec-entry-points).
   In Python, import shared arrays from `common_pb2` and object geometry from `objects_pb2`.
   C++ consumers use the corresponding generated headers in `t4_scene/protobuf/`.
-  The geometry messages are now `Objects`, `BoxObjects`, `CylinderObjects` and
-  `PolygonObjects`. Their wire field numbers are preserved. The Python and C++
-  record APIs retain the earlier annotation names as aliases.
+  The generated annotation message names follow the same table above. Their
+  wire field numbers are preserved.
 - The optional `t4scene.autoware` module's `load_autoware_map(osm, projector_info)`
   loads an original Autoware Lanelet2 map, projected as Autoware does (MGRS,
   TransverseMercator with `scale_factor`, LocalCartesianUTM, LocalCartesian, or
