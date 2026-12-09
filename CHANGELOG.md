@@ -9,8 +9,7 @@ compatibility.
 
 First stable release. From this version the documented Python and C++ APIs, the
 ROS2 generator and its configuration, and the Protobuf wire contract follow
-[semantic versioning](VERSIONING.md). Scenes written by `0.1.0` remain readable
-after the migration below.
+[semantic versioning](VERSIONING.md).
 
 ### Standalone SDK
 
