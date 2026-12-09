@@ -44,7 +44,7 @@ def main():
 
     # Line numbers can shift while the same released declaration remains broken.
     def key(a):
-        return a["path"], a["type"], a["message"]
+        return a.get("path"), a["type"], a["message"]
 
     remaining = Counter(map(key, inherited))
     introduced = []
@@ -102,10 +102,15 @@ def breaking_changes(source, baseline, release):
 
 def report(annotations, level):
     for a in annotations:
-        print(
-            f"::{level} file={a['path']},line={a['start_line']},col={a['start_column']}"
-            f"::{a['type']}: {a['message']}"
-        )
+        # Buf has no source location to report for a removed file.
+        location = ""
+        if path := a.get("path"):
+            location = f" file={path}"
+            if line := a.get("start_line"):
+                location += f",line={line}"
+            if column := a.get("start_column"):
+                location += f",col={column}"
+        print(f"::{level}{location}::{a['type']}: {a['message']}")
 
 
 if __name__ == "__main__":
