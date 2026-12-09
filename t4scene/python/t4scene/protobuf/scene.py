@@ -1,4 +1,4 @@
-"""Convert the experimental public Scene without silently dropping fields."""
+"""Convert the public Scene without silently dropping fields."""
 
 from collections.abc import Callable
 from copy import copy

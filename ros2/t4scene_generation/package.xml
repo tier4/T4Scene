@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>t4scene_generation</name>
-  <version>0.1.0</version>
+  <version>1.0.0</version>
   <description>Generate T4Scenes from live Autoware messages and recorded ROS2 topics.</description>
   <maintainer email="temkei.kem@tier4.jp">TIER IV, Inc.</maintainer>
   <license>Apache-2.0</license>

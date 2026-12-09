@@ -40,8 +40,8 @@ at the configure step. All targets are exported by `find_package(t4scene CONFIG 
 | `t4scene::protobuf_maps` | Encode, register and share native map resources | `-DT4SCENE_WITH_MAPS=ON`, Lanelet2 IO and OpenSSL development packages. |
 
 To require a release, pass its version, as in
-`find_package(t4scene 0.1.0 CONFIG REQUIRED)`. During the `0.x` series a request
-matches only the same minor version.
+`find_package(t4scene 1.0 CONFIG REQUIRED)`. A request
+matches any compatible `1.x` release.
 
 The SDK installs shared libraries, so every module in a process, such as two
 Python extensions or two ROS2 components, uses one copy of the T4Scene schema.

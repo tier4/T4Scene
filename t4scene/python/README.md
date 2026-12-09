@@ -250,7 +250,7 @@ Install the standalone SDK by version from a Python index that carries the
 release.
 
 ```bash
-python -m pip install 't4scene==0.1.0'
+python -m pip install 't4scene==1.0.0'
 ```
 
 Add `[maps]` for native Lanelet2 maps or `[tensor]` for PyTorch tensors.
@@ -259,7 +259,7 @@ For a source install, pin the release tag. The installer needs read access to
 the repository.
 
 ```bash
-python -m pip install 't4scene @ git+https://github.com/tier4/T4Scene.git@v0.1.0'
+python -m pip install 't4scene @ git+https://github.com/tier4/T4Scene.git@v1.0.0'
 ```
 
 Use the same `t4scene @ git+https://...` requirement in your project's

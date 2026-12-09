@@ -5,6 +5,13 @@ compatibility.
 
 ## Unreleased
 
+## 1.0.0 - 2026-12-09
+
+First stable release. From this version the documented Python and C++ APIs, the
+ROS2 generator and its configuration, and the Protobuf wire contract follow
+[semantic versioning](VERSIONING.md). Scenes written by `0.1.0` remain readable
+after the migration below.
+
 ### Standalone SDK
 
 - Breaking change (`breaking-change`): `ObjectSequence` represents packed object batches over time.
