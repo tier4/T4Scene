@@ -1,4 +1,7 @@
+#include <cmath>
 #include <iostream>
+#include <lanelet2_io/io_handlers/Factory.h>
+#include <lanelet2_io/io_handlers/OsmHandler.h>
 #include <t4_scene/protobuf/maps.hpp>
 
 namespace codec = t4scene::protobuf;
@@ -6,12 +9,15 @@ namespace wire = ::t4scene::protobuf;
 using namespace t4scene;
 
 static void check_map_exchange(wire::MapResource::Encoding encoding) {
+  const double x = std::nextafter(100.0, 101.0);
+  const double y = std::nextafter(-102.0, -103.0);
+  const double z = -1.25e-14;
   wire::MapResource resource;
   wire::T4Scene message;
   codec::MapResourceStore sender(encoding), receiver;
   {
     auto map = std::make_shared<lanelet::LaneletMap>();
-    map->add(lanelet::Point3d(1, 100, 102, 3));
+    map->add(lanelet::Point3d(1, x, y, z));
     T4Scene scene;
     scene.scene_metadata.scene_id = "native-map";
     scene.timestamps_ns = Array<int64_t>::from_values({10, 20}, {2});
@@ -27,7 +33,9 @@ static void check_map_exchange(wire::MapResource::Encoding encoding) {
   receiver.register_resource(resource);
   auto scene = codec::from_proto(message, receiver);
   auto native = scene.map.value().lanelet_map;
-  if (!native || native->pointLayer.get(1).x() != 100 ||
+  if (!native || native->pointLayer.get(1).x() != x ||
+      native->pointLayer.get(1).y() != y ||
+      native->pointLayer.get(1).z() != z ||
       scene.slice_time(0, 1).map->lanelet_map != native ||
       codec::from_proto(message, receiver).map->lanelet_map != native)
     throw std::runtime_error("map geometry or sharing lost");
@@ -127,6 +135,45 @@ static void check_equivalent_native_maps() {
   }
 }
 
+namespace {
+class RegisteredOsmParser final : public lanelet::io_handlers::OsmParser {
+public:
+  using OsmParser::OsmParser;
+  static constexpr const char *name() { return "t4scene_test_registered_osm"; }
+  static bool called;
+
+  std::unique_ptr<lanelet::LaneletMap>
+  parse(const std::string &path,
+        lanelet::ErrorMessages &errors) const override {
+    called = true;
+    auto map = OsmParser::parse(path, errors);
+    for (auto lane : map->laneletLayer) {
+      lane.setLeftBound(lane.leftBound().invert());
+      lane.setRightBound(lane.rightBound().invert());
+    }
+    return map;
+  }
+};
+bool RegisteredOsmParser::called = false;
+} // namespace
+
+static void check_registered_osm_parser() {
+  // The registered parser owns topology policy for OSM resources.
+  lanelet::io_handlers::RegisterParser<RegisteredOsmParser> registration;
+  lanelet::LineString3d left(
+      10, {lanelet::Point3d(1, 1, 2, 3), lanelet::Point3d(2, 5, 2, 3)});
+  lanelet::LineString3d right(
+      11, {lanelet::Point3d(3, 1, 1, 3), lanelet::Point3d(4, 5, 1, 3)});
+  auto map = std::make_shared<lanelet::LaneletMap>();
+  map->add(lanelet::Lanelet(20, left, right));
+  const auto resource = codec::encode_map(*map);
+  const auto decoded = codec::decode_map(resource)->laneletLayer.get(20);
+  if (!RegisteredOsmParser::called || decoded.leftBound().front().id() != 2 ||
+      decoded.rightBound().front().id() != 4)
+    throw std::runtime_error(
+        "OSM decoding lost the registered parser's topology");
+}
+
 int main() {
   try {
     check_equivalent_native_maps();
@@ -135,6 +182,7 @@ int main() {
         codec::MapResourceStore{wire::MapResource::LANELET2_BIN});
     check_map_exchange(wire::MapResource::LANELET2_OSM);
     check_map_exchange(wire::MapResource::LANELET2_BIN);
+    check_registered_osm_parser();
     return 0;
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

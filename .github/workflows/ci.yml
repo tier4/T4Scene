@@ -229,7 +229,7 @@ jobs:
         run: |
           sed -i -E 's#http://((archive|security)\.ubuntu\.com/ubuntu)#https://\1#g' /etc/apt/sources.list
           apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
-          apt-get install -y build-essential cmake python3-yaml libprotobuf-dev protobuf-compiler libssl-dev ros-humble-lanelet2-io python3-venv
+          apt-get install -y build-essential cmake python3-yaml libprotobuf-dev protobuf-compiler libssl-dev libpugixml-dev ros-humble-lanelet2-io python3-venv
       - name: Exchange a Lanelet2 map and Scene through installed C++ and Python packages
         run: |
           source /opt/ros/humble/setup.bash
