@@ -66,6 +66,11 @@ rate of change of the tire angle in rad/s. Presence distinguishes a zero target
 from an unspecified target. The receiving vehicle adapter defines how it
 executes these targets.
 
+A runner may send a `PlanningOutput` and a `ControlOutput` together. The plan
+timestamp identifies the reference pose for its future waypoints. The command
+timestamp identifies when the controller produced its targets on the Scene
+clock. Keep both timestamps when a controller tracks an earlier plan.
+
 Encode and decode with Python `ControlOutput.to_proto()` and
 `ControlOutput.from_proto(message)`. In C++, include
 `<t4_scene/protobuf/control_output.hpp>` and use `to_proto` and `from_proto`.
