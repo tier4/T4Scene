@@ -65,6 +65,12 @@ def scene_interval_ns(timestamps) -> int | None:
     step = int(values[1]) - int(values[0])
     if step > np.iinfo(np.int64).max:
         raise ValueError("scene interval exceeds int64")
-    if any(int(b) - int(a) != step for a, b in zip(values[:-1], values[1:], strict=True)):
-        raise ValueError("scene timestamps must be equally spaced")
+    # A positive gap that exceeds int64 wraps to a negative value, so it
+    # cannot match the known positive step. Bound temporary storage per chunk.
+    chunk_size = 65_536
+    for start in range(1, len(values) - 1, chunk_size):
+        stop = min(start + chunk_size, len(values) - 1)
+        gaps = np.subtract(values[start + 1 : stop + 1], values[start:stop], dtype=np.int64)
+        if np.any(gaps != step):
+            raise ValueError("scene timestamps must be equally spaced")
     return step

@@ -8,6 +8,7 @@ from t4scene.data.frame import T4Frame
 from t4scene.data.map import MapReference
 from t4scene.data.objects import Objects, ObjectSequence, BoxObjects
 from t4scene.data.scene import SceneMetadata, T4Scene
+from t4scene.data.timestamps import scene_interval_ns
 from t4scene.data.traffic_light import TrafficLights, TrafficLightSequence
 
 
@@ -30,6 +31,16 @@ def test_scene_views_share_columns_and_static_map():
     assert len(scene.frames) == 2
     assert len(scene.future_frames) == 1
     assert "frames" not in T4Scene.__dataclass_fields__
+
+
+def test_scene_interval_checks_wide_gaps_without_wrapping():
+    maximum = np.iinfo(np.int64).max
+    assert scene_interval_ns(np.array([-(maximum + 1), -1, maximum - 1])) == maximum
+    assert scene_interval_ns(np.array([-128, 0], dtype=np.int8)) == 128
+    with pytest.raises(ValueError, match="interval exceeds int64"):
+        scene_interval_ns(np.array([-(maximum + 1), 0]))
+    with pytest.raises(ValueError, match="equally spaced"):
+        scene_interval_ns(np.array([-(maximum + 1), -maximum, maximum]))
 
 
 @pytest.mark.parametrize("with_map", [False, True])
