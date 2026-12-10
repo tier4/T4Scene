@@ -5,7 +5,7 @@ compatibility.
 
 ## Unreleased
 
-## 1.0.0 - 2026-12-09
+## 1.0.0 - 2026-12-10
 
 First stable release. From this version the documented Python and C++ APIs, the
 ROS2 generator and its configuration, and the Protobuf wire contract follow
@@ -31,19 +31,17 @@ ROS2 generator and its configuration, and the Protobuf wire contract follow
   | `PolygonAnnotations` | `PolygonObjects` |
   | `AnnotationSequence` | `ObjectSequence` |
 - Perception and planning exchange separate batches. Each batch requires
-  `meta.scene_id` and can carry producer information.
-  Perception uses measurement time and planning
-  uses trajectory origin.
+  `meta.scene_id` and can carry producer information. Perception uses
+  measurement time and planning uses trajectory origin.
 - The public object label catalog is append-only. A geometry group can also
   carry source-specific classes as masked uint32 `source_label` columns. The object
   annotation sequence stores the ID-to-name map once in `source_label_names`
   and preserves the producer’s IDs when packing multiple frames.
   Perception results share one vocabulary in `PerceptionOutputMetadata.source_label_names`.
 - Whole-Scene tags retain the released `SceneMetadata.tags` field 3.
-- ROS builders write per-frame tracked-object annotations by default. Each
-  `build_*_with_outputs` entry point also returns a separate result batch.
-  Both APIs accept `include_annotations`. A window exports the measurement selected at its
-  current row. A range exports each distinct selected measurement once.
+- A supplied `SceneMetadata.vehicle_id` must be nonempty in both SDKs. Omit it
+  when the source does not identify the vehicle.
+  [#52](https://github.com/tier4/T4Scene/pull/52)
 - The Protobuf definitions use import paths under `t4_scene/protobuf/`, so files
   such as `common.proto` can coexist with other schemas in the same process.
   When generating bindings, use `t4scene/proto` as the include root and compile
@@ -51,7 +49,7 @@ ROS2 generator and its configuration, and the Protobuf wire contract follow
   In Python, import shared arrays from `common_pb2` and object geometry from `objects_pb2`.
   C++ consumers use the corresponding generated headers in `t4_scene/protobuf/`.
   The generated annotation message names follow the same table above. Their
-  wire field numbers are preserved.
+  wire field numbers are preserved. [#52](https://github.com/tier4/T4Scene/pull/52)
 - The optional `t4scene.autoware` module's `load_autoware_map(osm, projector_info)`
   loads an original Autoware Lanelet2 map, projected as Autoware does (MGRS,
   TransverseMercator with `scale_factor`, LocalCartesianUTM, LocalCartesian, or
@@ -60,9 +58,27 @@ ROS2 generator and its configuration, and the Protobuf wire contract follow
   regulatory elements calls `t4scene.autoware.register_regulatory_elements()` first;
   the generic map and Protobuf modules no longer import the Autoware extension. See
   the [Python map guide](t4scene/python/maps.md#load-an-autoware-lanelet2-map).
+- Python window decoding keeps only the selected bytes for sliced SDK time
+  columns. Callbacks control the storage of sliced `model_data`.
+  [#53](https://github.com/tier4/T4Scene/pull/53)
+- The C++ Protobuf codec uses bulk copies for contiguous, unmasked,
+  non-boolean numeric arrays on little-endian hosts.
+  [#54](https://github.com/tier4/T4Scene/pull/54)
+- Python's `ObjectSequence.from_frames()` accepts one-shot iterators.
+  [#56](https://github.com/tier4/T4Scene/pull/56)
+- Python validates long timestamp grids in chunks and polygon footprints in
+  batches, and skips track ID uniqueness checks for sequences with no track
+  ID columns. [#57](https://github.com/tier4/T4Scene/pull/57),
+  [#58](https://github.com/tier4/T4Scene/pull/58),
+  [#59](https://github.com/tier4/T4Scene/pull/59)
 
 ### ROS2 generation
 
+- ROS builders write per-frame tracked-object annotations by default. Each
+  `build_*_with_outputs` entry point also returns a separate result batch.
+  Both APIs accept `include_annotations`. A window exports the measurement
+  selected at its current row. A range exports each distinct selected
+  measurement once.
 - Tracked cylinders retain their observations when one or more dimensions are
   nonfinite. Each unavailable dimension is masked independently.
   [#29](https://github.com/tier4/T4Scene/pull/29)
@@ -76,6 +92,10 @@ ROS2 generator and its configuration, and the Protobuf wire contract follow
   the one nearest in raw XY to the last eligible observation of the same ID
   wins. A tie or missing reference omits only that ID. Single-message
   conversions also collapse exact copies and still reject conflicting entries.
+  [#47](https://github.com/tier4/T4Scene/pull/47)
+- The `previous_per_group` traffic-light rule keeps one active update per group
+  while sampling. Long ranges with no maximum age avoid retaining the full
+  message history for each row. [#55](https://github.com/tier4/T4Scene/pull/55)
 
 ## 0.1.0 - 2026-12-02
 
