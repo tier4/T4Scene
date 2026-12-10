@@ -394,6 +394,7 @@ class ObjectSequence:
         separately validated replacements. It does not mark the result valid;
         explicit sequence/Scene validation still checks every packed column.
         """
+        frames = tuple(frames)
         values, offsets = {}, {}
         names = {}
         for frame in frames:

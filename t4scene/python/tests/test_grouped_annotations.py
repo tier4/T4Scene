@@ -41,14 +41,15 @@ def mixed():
     )
 
 
-def test_mixed_groups_pack_independently_and_identity_can_change_shape():
+@pytest.mark.parametrize("frames", [list, iter])
+def test_mixed_groups_pack_independently_and_identity_can_change_shape(frames):
     first = mixed()
     # The same identity may change geometry between observations.
     last = Objects(
         cylinders=CylinderObjects(np.array([[12.0, 24.0, 3.0]]), track_ids=["poly"]),
         timestamp_ns=130,
     )
-    sequence = ObjectSequence.from_frames([first, None, Objects(), last])
+    sequence = ObjectSequence.from_frames(frames([first, None, Objects(), last]))
     sequence.validate(4)
     np.testing.assert_array_equal(sequence.box_offsets, [0, 1, 1, 1, 1])
     np.testing.assert_array_equal(sequence.cylinder_offsets, [0, 1, 1, 1, 2])
