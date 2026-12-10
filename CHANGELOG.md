@@ -5,6 +5,9 @@ compatibility.
 
 ## Unreleased
 
+- The standalone Python and C++ SDKs can exchange a controller's timestamped
+  steering and longitudinal targets as a `ControlOutput` Protobuf message.
+
 ## 1.0.0 - 2026-12-10
 
 First stable release. From this version the documented Python and C++ APIs, the
