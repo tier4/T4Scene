@@ -8,14 +8,14 @@ coordinates, timestamps, and missing values. All messages share the package
 object sequence carried by a Scene.
 [perception_output.proto](t4_scene/protobuf/perception_output.proto) defines perception observations
 and [planning_output.proto](t4_scene/protobuf/planning_output.proto) defines planning decisions.
-Each module exchanges its own batch.
+[control_output.proto](t4_scene/protobuf/control_output.proto) defines one control decision.
 
 The fully qualified Scene message name is `t4scene.protobuf.T4Scene`.
 
 ## Build and codec entry points
 
 When generating your own bindings, use `t4scene/proto` as the Protobuf include
-root and compile all five `t4_scene/protobuf/*.proto` files. The SDK installs
+root and compile the `t4_scene/protobuf/*.proto` files. The SDK installs
 the same schema tree under `share/t4scene` in the C++ install prefix.
 
 Python installation from the repository root generates bindings and type stubs:
@@ -25,8 +25,8 @@ python -m pip install .
 ```
 
 Import the generated message modules with `from t4scene.protobuf import t4_scene_pb2`
-for the Scene. Use `perception_output_pb2` or `planning_output_pb2` for the
-corresponding results and `common_pb2` for shared fields such as `NumericArray`.
+for the Scene. Use `perception_output_pb2`, `planning_output_pb2` or
+`control_output_pb2` for module outputs and `common_pb2` for shared fields such as `NumericArray`.
 
 Use serialized bytes when passing a snapshot between worker processes.
 
@@ -54,6 +54,21 @@ use `find_package(t4scene CONFIG REQUIRED)`, and link `t4scene::protobuf`.
 Headers are installed under `t4_scene/protobuf/`. The codec converts between
 the SDK record `t4scene::T4Scene` and the generated message
 `t4scene::protobuf::T4Scene`.
+
+## Control targets
+
+`ControlOutput` carries one trajectory follower decision. `timestamp_ns` uses
+the input Scene's clock. The required targets are the front road-wheel angle
+in radians (positive left) and the signed longitudinal velocity in m/s
+(positive forward). Acceleration and jerk are optional signed longitudinal
+targets in m/s² and m/s³. The optional steering rotation rate is the desired
+rate of change of the tire angle in rad/s. Presence distinguishes a zero target
+from an unspecified target. The receiving vehicle adapter defines how it
+executes these targets.
+
+Encode and decode with Python `ControlOutput.to_proto()` and
+`ControlOutput.from_proto(message)`. In C++, include
+`<t4_scene/protobuf/control_output.hpp>` and use `to_proto` and `from_proto`.
 
 ## Scene representation
 

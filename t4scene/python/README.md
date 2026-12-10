@@ -71,6 +71,26 @@ When using `EgoStatus.from_planar()` or `EgoSequence.from_planar()`, supply
 `(x, y, yaw)` for each pose and both x and y components for each velocity
 or acceleration. Mask an unknown component.
 
+## Exchange a controller command
+
+`ControlOutput` carries the targets a controller computes for a decision time.
+Supply target tire steering angle in radians and target longitudinal velocity in
+m/s. Positive steering turns left. You can also supply acceleration, tire
+steering rate and longitudinal jerk.
+
+```python
+from t4scene import ControlOutput
+
+command = ControlOutput(
+    timestamp_ns=scene.current_frame.timestamp_ns,
+    steering_tire_angle_rad=0.05,
+    velocity_mps=4.0,
+)
+payload = command.to_proto().SerializeToString()
+```
+
+Read a received message with `ControlOutput.from_proto()`.
+
 ## Read goals and Scene registration
 
 Read the current goal from `scene.goal_pose_3d` or another row's goal from

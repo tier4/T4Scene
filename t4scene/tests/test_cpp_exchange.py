@@ -472,6 +472,20 @@ def _plans(scene):
     )
 
 
+def test_control_targets_roundtrip_through_cpp(cpp_exchange, tmp_path):
+    from t4scene import ControlOutput
+    from t4scene.protobuf import control_output_pb2
+
+    command = ControlOutput(0, 0.15, -2.5, acceleration_mps2=0.0, jerk_mps3=-1.4)
+    source, output = tmp_path / "control.pb", tmp_path / "output.pb"
+    source.write_bytes(command.to_proto().SerializeToString())
+    subprocess.run([cpp_exchange, "--control", str(source), str(output)], check=True)
+    actual = control_output_pb2.ControlOutput.FromString(output.read_bytes())
+    assert ControlOutput.from_proto(actual) == command
+    assert actual.HasField("acceleration_mps2")
+    assert not actual.HasField("steering_tire_rotation_rate_radps")
+
+
 def test_plans_roundtrip_through_cpp(cpp_exchange, rich_scene, tmp_path):
     wire = _plans(rich_scene).to_proto()
     source, output = tmp_path / "plans.pb", tmp_path / "output.pb"
