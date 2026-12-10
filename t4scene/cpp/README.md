@@ -48,6 +48,13 @@ Python extensions or two ROS2 components, uses one copy of the T4Scene schema.
 An installed application needs `$T4SCENE_PREFIX/lib` on the loader's search
 path.
 
+To exchange a controller command, include
+`<t4_scene/protobuf/control_output.hpp>` and link `t4scene::protobuf`. Set the
+decision timestamp, target tire angle and target longitudinal velocity on
+`t4scene::ControlOutput`. Convert it with `t4scene::protobuf::to_proto()` and
+read a received message with `t4scene::protobuf::from_proto()`. The target
+angle uses radians and is positive for a left turn.
+
 ## Build a downstream application
 
 In a new application directory, save this as `main.cpp`. The Scene has one

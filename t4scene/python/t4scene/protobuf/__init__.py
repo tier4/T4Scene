@@ -2,6 +2,7 @@
 
 from ._generated import (
     common_pb2,
+    control_output_pb2,
     objects_pb2,
     planning_output_pb2,
     perception_output_pb2,
@@ -13,6 +14,7 @@ from .scene import from_proto, to_proto
 __all__ = [
     "MapResourceStore",
     "common_pb2",
+    "control_output_pb2",
     "objects_pb2",
     "planning_output_pb2",
     "perception_output_pb2",
