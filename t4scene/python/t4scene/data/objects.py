@@ -502,12 +502,3 @@ def _offset_name(group):
         "cylinders": "cylinder_offsets",
         "polygons": "polygon_offsets",
     }[group]
-
-
-# SDK names used by v0.1.0 callers.
-Annotations = Objects
-BoxAnnotations = BoxObjects
-CylinderAnnotations = CylinderObjects
-PolygonAnnotations = PolygonObjects
-
-AnnotationSequence = ObjectSequence
