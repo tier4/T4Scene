@@ -144,6 +144,51 @@ def test_invalid_rings_rejected(vertices):
         group.validate()
 
 
+SQUARE = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+
+
+def polygons(rings, available):
+    """A group of one polygon per ring; an unavailable ring keeps the vertices it is given."""
+    count = len(rings)
+    return PolygonObjects(
+        positions=np.zeros((count, 3)),
+        track_ids=[f"p{i}" for i in range(count)],
+        vertices=np.array([v for ring in rings for v in ring], dtype=float).reshape(-1, 2),
+        offsets=np.cumsum([0, *map(len, rings)]),
+        footprint_available=np.array(available),
+        heights=np.ones(count),
+        velocities=np.zeros((count, 2)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("rings", "available", "message"),
+    [
+        # A valid ring, then one with too few vertices, then a clockwise one.
+        ([SQUARE, [[0, 0], [1, 0]], SQUARE[::-1]], [True] * 3, "three distinct vertices"),
+        # A clockwise ring before a repeated vertex.
+        ([SQUARE[::-1], [*SQUARE, [0, 0]]], [True] * 2, "counterclockwise"),
+        # An unavailable footprint with vertices before a collinear ring.
+        ([SQUARE, [[0, 0], [1, 0], [2, 0]]], [False, True], "no vertices"),
+        # A collinear ring has no area.
+        ([SQUARE, [[0, 0], [1, 0], [2, 0]]], [True, True], "positive area"),
+    ],
+)
+def test_the_first_broken_polygon_names_the_first_rule_it_breaks(rings, available, message):
+    with pytest.raises(ValueError, match=message):
+        polygons(rings, available).validate()
+    polygons([SQUARE, SQUARE, []], [True, True, False]).validate()
+
+
+def test_unsigned_offsets_are_accepted_and_complex_vertices_refused():
+    group = polygons([SQUARE], [True])
+    group.offsets = np.array([0, 4], dtype=np.uint64)
+    group.validate()
+    group.vertices = np.array(SQUARE, dtype=complex)
+    with pytest.raises(ValueError, match="real coordinates"):
+        group.validate()
+
+
 def test_concave_ring_supported_and_unavailable_footprint_requires_no_vertices():
     group = polygon()
     group.vertices = np.array([[0.0, 0.0], [2.0, 0.0], [1.0, 1.0], [2.0, 2.0], [0.0, 2.0]])

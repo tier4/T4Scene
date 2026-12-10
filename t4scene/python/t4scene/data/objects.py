@@ -258,27 +258,62 @@ class PolygonObjects(ObjectAttributes):
             raise ValueError("polygon vertices, offsets and availability must be supplied together")
         validate_shape(self.vertices, (len(self.vertices), 2), "polygon vertices")
         validate_shape(self.offsets, (len(self) + 1,), "polygon offsets")
-        validate_offsets(self.offsets, len(self.vertices))
+        offsets = validate_offsets(self.offsets, len(self.vertices))
         _validate_available(self.footprint_available, len(self), "polygon footprint")
         if array_mask(self.vertices).any() or not np.isfinite(self.vertices).all():
             raise ValueError("polygon vertices must be fully known and finite")
-        from shapely.geometry import Polygon
+        if np.iscomplexobj(self.vertices):
+            raise ValueError("polygon vertices must be real coordinates")
+        _validate_footprints(
+            np.ma.getdata(self.vertices),
+            offsets,
+            np.asarray(np.ma.getdata(self.footprint_available), dtype=bool),
+        )
 
-        for i, available in enumerate(self.footprint_available):
-            ring = self.vertices[self.offsets[i] : self.offsets[i + 1]]
-            if not available:
-                if len(ring):
-                    raise ValueError("unavailable polygon must have no vertices")
-                continue
-            if len(ring) < 3 or len(np.unique(ring, axis=0)) != len(ring):
-                raise ValueError(
-                    "polygon needs at least three distinct vertices without a closing duplicate"
-                )
-            polygon = Polygon(ring)
-            if not polygon.is_valid or polygon.area <= 0 or not polygon.exterior.is_ccw:
-                raise ValueError(
-                    "polygon must be a simple counterclockwise ring with positive area"
-                )
+
+def _validate_footprints(vertices, offsets, available):
+    """Every polygon's rule, checked for all polygons at once; the first polygon that breaks
+    one raises, with the message of the first rule it breaks.
+
+    An unavailable polygon has no vertices; an available one has at least three distinct
+    vertices and is a simple counterclockwise ring with positive area.
+    """
+    import shapely
+
+    counts = np.diff(offsets)
+    ring = np.repeat(np.arange(len(counts)), counts)
+    # A ring repeats a vertex when two of its rows are equal: adjacent once sorted.
+    order = np.lexsort((vertices[:, 1], vertices[:, 0], ring))
+    rows, owners = vertices[order], ring[order]
+    repeated = (owners[1:] == owners[:-1]) & (rows[1:] == rows[:-1]).all(axis=1)
+    repeats = np.zeros(len(counts), dtype=bool)
+    repeats[owners[1:][repeated]] = True
+    empty_missing = ~available & (counts != 0)
+    too_few = available & ((counts < 3) | repeats)
+    candidates = available & ~too_few
+    malformed = np.zeros(len(counts), dtype=bool)
+    if candidates.any():
+        rings = shapely.linearrings(
+            vertices[np.repeat(candidates, counts)],
+            indices=np.repeat(np.arange(candidates.sum()), counts[candidates]),
+        )
+        polygons = shapely.polygons(rings)
+        malformed[candidates] = (
+            ~shapely.is_valid(polygons)
+            | (shapely.area(polygons) <= 0)
+            | ~shapely.is_ccw(shapely.get_exterior_ring(polygons))
+        )
+    broken = np.flatnonzero(empty_missing | too_few | malformed)
+    if not len(broken):
+        return
+    first = broken[0]
+    if empty_missing[first]:
+        raise ValueError("unavailable polygon must have no vertices")
+    if too_few[first]:
+        raise ValueError(
+            "polygon needs at least three distinct vertices without a closing duplicate"
+        )
+    raise ValueError("polygon must be a simple counterclockwise ring with positive area")
 
 
 _GROUP_TYPES = {
