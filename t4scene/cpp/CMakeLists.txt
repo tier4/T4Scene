@@ -74,6 +74,7 @@ endif()
 if(T4SCENE_WITH_MAPS)
   find_package(lanelet2_io REQUIRED)
   find_package(OpenSSL REQUIRED)
+  find_package(pugixml CONFIG REQUIRED)
   add_library(t4scene_protobuf_maps SHARED src/maps.cpp)
   add_library(t4scene::protobuf_maps ALIAS t4scene_protobuf_maps)
   set_target_properties(t4scene_protobuf_maps PROPERTIES
@@ -81,6 +82,6 @@ if(T4SCENE_WITH_MAPS)
     VERSION ${PROJECT_VERSION}
     SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR})
   target_link_libraries(t4scene_protobuf_maps PUBLIC t4scene::protobuf
-    lanelet2_io::lanelet2_io PRIVATE OpenSSL::Crypto)
+    lanelet2_io::lanelet2_io PRIVATE OpenSSL::Crypto pugixml::pugixml)
   install(TARGETS t4scene_protobuf_maps EXPORT t4sceneTargets)
 endif()

@@ -15,7 +15,7 @@ the C++ archive for your Ubuntu version and architecture from the
 that prefix in `CMAKE_PREFIX_PATH` when configuring a consumer.
 
 The archives provide the Scene and Protobuf targets. For native map exchange,
-build from source with maps enabled and provide Lanelet2 IO and OpenSSL.
+build from source with maps enabled and provide Lanelet2 IO, pugixml and OpenSSL.
 Source builds also require Python 3 with PyYAML to generate the public label
 header. On Ubuntu, install `python3-yaml` for the system interpreter. If
 CMake uses a virtual environment, install `PyYAML` in that environment or
@@ -37,7 +37,7 @@ at the configure step. All targets are exported by `find_package(t4scene CONFIG 
 | --- | --- | --- |
 | `t4scene::data` | Editable records, arrays, frame selection and coordinate transforms | Included by default. The data headers use C++17 and the standard library. |
 | `t4scene::protobuf` | Read and write binary snapshots with the data interface | Included by default. |
-| `t4scene::protobuf_maps` | Encode, register and share native map resources | `-DT4SCENE_WITH_MAPS=ON`, Lanelet2 IO and OpenSSL development packages. |
+| `t4scene::protobuf_maps` | Encode, register and share native map resources | `-DT4SCENE_WITH_MAPS=ON`, Lanelet2 IO, pugixml and OpenSSL development packages. |
 
 To require a release, pass its version, as in
 `find_package(t4scene 1.0 CONFIG REQUIRED)`. A request

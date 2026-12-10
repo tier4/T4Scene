@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <boost/property_tree/ptree.hpp>
 #include <boost/property_tree/xml_parser.hpp>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -13,10 +14,13 @@
 #include <locale>
 #include <map>
 #include <openssl/sha.h>
+#include <pugixml.hpp>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <tuple>
 #include <unistd.h>
+#include <unordered_map>
 
 namespace t4scene::protobuf {
 namespace pb = ::t4scene::protobuf;
@@ -43,6 +47,40 @@ std::string number(double value) {
   out.imbue(std::locale::classic());
   out << std::setprecision(17) << value;
   return out.str();
+}
+template <typename T> T attribute_number(std::string_view value) {
+  const auto whitespace = " \t\r\n\f\v";
+  const auto begin = value.find_first_not_of(whitespace);
+  if (begin != value.npos) {
+    value = value.substr(begin, value.find_last_not_of(whitespace) - begin + 1);
+    T result{};
+    const auto end = value.data() + value.size();
+    const auto [last, error] = std::from_chars(value.data(), end, result);
+    if (error == std::errc{} && last == end)
+      return result;
+  }
+  // Keep the codec's classic-stream semantics for uncommon numeric spellings.
+  std::istringstream input{std::string(value)};
+  input.imbue(std::locale::classic());
+  T result{};
+  if (!(input >> result) || !(input >> std::ws).eof())
+    throw std::invalid_argument(
+        "invalid map coordinate or primitive identifier");
+  return result;
+}
+void set_auxiliary_coordinate(pugi::xml_node node, const char *key,
+                              double value) {
+  char text[45];
+  const auto [end, error] = std::to_chars(text, text + sizeof(text) - 1, value,
+                                          std::chars_format::general, 17);
+  if (error != std::errc{})
+    throw std::invalid_argument("invalid auxiliary map coordinate");
+  *end = '\0';
+  auto attribute = node.attribute(key);
+  if (!attribute)
+    attribute = node.append_attribute(key);
+  if (!attribute.set_value(text))
+    throw std::runtime_error("cannot update auxiliary map coordinate");
 }
 std::string resource_sha256(const std::string &data,
                             pb::MapResource::Encoding encoding) {
@@ -87,78 +125,89 @@ lanelet::LaneletMapPtr decode_map(const pb::MapResource &resource) {
     out.close();
     return lanelet::load(file.path);
   }
-  pt::ptree tree;
-  std::istringstream input(resource.data());
-  pt::read_xml(input, tree);
-  auto &osm = tree.get_child("osm");
+  pugi::xml_document document;
+  const auto input = document.load_buffer(
+      resource.data().data(), resource.data().size(), pugi::parse_full);
+  auto osm = document.child("osm");
+  if (!input || !osm)
+    throw std::invalid_argument("invalid LOCAL_METERS OSM resource");
   lanelet::projection::SphericalMercatorProjector projector(
       lanelet::Origin({0, 0, 0}));
-  std::map<lanelet::Id, lanelet::BasicPoint3d> coordinates;
+  std::unordered_map<lanelet::Id, lanelet::BasicPoint3d> coordinates;
   std::map<lanelet::Id, std::pair<lanelet::Id, bool>> centerlines;
-  for (auto &item : osm) {
-    if (item.first == "node") {
-      std::map<std::string, std::string> tags;
-      for (const auto &tag : item.second)
-        if (tag.first == "tag")
-          tags[tag.second.get<std::string>("<xmlattr>.k")] =
-              tag.second.get<std::string>("<xmlattr>.v");
-      for (const auto &key : {"local_x", "local_y", "ele"})
-        if (!tags.count(key))
-          throw std::invalid_argument("map node is missing local coordinates");
-      auto coordinate = [&tags](const char *key) {
-        std::istringstream in(tags.at(key));
-        in.imbue(std::locale::classic());
-        double value;
-        if (!(in >> value) || !(in >> std::ws).eof())
-          throw std::invalid_argument(std::string("invalid map coordinate: ") +
-                                      key);
-        return value;
-      };
-      lanelet::BasicPoint3d point(coordinate("local_x"), coordinate("local_y"),
-                                  coordinate("ele"));
+  for (auto item : osm.children()) {
+    const std::string_view name = item.name();
+    if (name == "node") {
+      pugi::xml_attribute x, y, z;
+      for (const auto tag : item.children("tag")) {
+        const auto key = tag.attribute("k");
+        const auto value = tag.attribute("v");
+        if (!key || !value)
+          throw std::invalid_argument("map node tag requires k and v");
+        const std::string_view field = key.value();
+        if (field == "local_x")
+          x = value;
+        else if (field == "local_y")
+          y = value;
+        else if (field == "ele")
+          z = value;
+      }
+      if (!x || !y || !z)
+        throw std::invalid_argument("map node is missing local coordinates");
+      const lanelet::BasicPoint3d point(attribute_number<double>(x.value()),
+                                        attribute_number<double>(y.value()),
+                                        attribute_number<double>(z.value()));
       if (!point.allFinite())
         throw std::invalid_argument("nonfinite map coordinate");
       const auto gps = projector.reverse(point);
       if ((projector.forward(gps) - point).head<2>().norm() > 1e-6)
         throw std::invalid_argument(
             "map coordinate exceeds LOCAL_METERS extent");
-      coordinates.emplace(item.second.get<lanelet::Id>("<xmlattr>.id"), point);
-      item.second.put("<xmlattr>.lat", number(gps.lat));
-      item.second.put("<xmlattr>.lon", number(gps.lon));
-    } else if (item.first == "relation") {
+      coordinates.emplace(
+          attribute_number<lanelet::Id>(item.attribute("id").value()), point);
+      set_auxiliary_coordinate(item, "lat", gps.lat);
+      set_auxiliary_coordinate(item, "lon", gps.lon);
+    } else if (name == "relation") {
       bool has_direction = false, inverted = false;
       lanelet::Id center = 0;
       bool has_center = false;
-      for (auto it = item.second.begin(); it != item.second.end();) {
-        if (it->first == "member" &&
-            it->second.get<std::string>("<xmlattr>.role", "") == "centerline") {
-          center = it->second.get<lanelet::Id>("<xmlattr>.ref");
+      for (auto member = item.first_child(); member;) {
+        const auto next = member.next_sibling();
+        const std::string_view type = member.name();
+        if (type == "member" &&
+            std::string_view(member.attribute("role").value()) ==
+                "centerline") {
+          center =
+              attribute_number<lanelet::Id>(member.attribute("ref").value());
           has_center = true;
+        } else if (type == "tag") {
+          if (std::string_view(member.attribute("k").value()) ==
+              "devkit:centerline_inverted") {
+            const std::string_view direction = member.attribute("v").value();
+            if (direction != "yes" && direction != "no")
+              throw std::invalid_argument("invalid centerline direction");
+            has_direction = true;
+            inverted = direction == "yes";
+            item.remove_child(member);
+          }
         }
-        if (it->first == "tag" &&
-            it->second.get<std::string>("<xmlattr>.k", "") ==
-                "devkit:centerline_inverted") {
-          auto direction = it->second.get<std::string>("<xmlattr>.v");
-          if (direction != "yes" && direction != "no")
-            throw std::invalid_argument("invalid centerline direction");
-          has_direction = true;
-          inverted = direction == "yes";
-          it = item.second.erase(it);
-        } else
-          ++it;
+        member = next;
       }
       if (has_direction && !has_center)
         throw std::invalid_argument("centerline direction without member");
       if (has_center) {
         if (!has_direction)
           throw std::invalid_argument("custom centerline requires direction");
-        centerlines.emplace(item.second.get<lanelet::Id>("<xmlattr>.id"),
-                            std::make_pair(center, inverted));
+        centerlines.emplace(
+            attribute_number<lanelet::Id>(item.attribute("id").value()),
+            std::make_pair(center, inverted));
       }
     }
   }
+  // Load through the registered parser, which may apply map-specific topology.
   TemporaryMapFile file(".osm");
-  pt::write_xml(file.path, tree);
+  if (!document.save_file(file.path.c_str(), "", pugi::format_raw))
+    throw std::runtime_error("cannot write prepared LOCAL_METERS OSM");
   lanelet::ErrorMessages errors;
   auto map = lanelet::load(file.path, projector, &errors);
   if (!errors.empty())
