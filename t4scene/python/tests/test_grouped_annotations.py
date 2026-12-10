@@ -179,6 +179,15 @@ def test_the_first_broken_polygon_names_the_first_rule_it_breaks(rings, availabl
     polygons([SQUARE, SQUARE, []], [True, True, False]).validate()
 
 
+def test_unsigned_offsets_are_accepted_and_complex_vertices_refused():
+    group = polygons([SQUARE], [True])
+    group.offsets = np.array([0, 4], dtype=np.uint64)
+    group.validate()
+    group.vertices = np.array(SQUARE, dtype=complex)
+    with pytest.raises(ValueError, match="real coordinates"):
+        group.validate()
+
+
 def test_concave_ring_supported_and_unavailable_footprint_requires_no_vertices():
     group = polygon()
     group.vertices = np.array([[0.0, 0.0], [2.0, 0.0], [1.0, 1.0], [2.0, 2.0], [0.0, 2.0]])

@@ -258,13 +258,15 @@ class PolygonObjects(ObjectAttributes):
             raise ValueError("polygon vertices, offsets and availability must be supplied together")
         validate_shape(self.vertices, (len(self.vertices), 2), "polygon vertices")
         validate_shape(self.offsets, (len(self) + 1,), "polygon offsets")
-        validate_offsets(self.offsets, len(self.vertices))
+        offsets = validate_offsets(self.offsets, len(self.vertices))
         _validate_available(self.footprint_available, len(self), "polygon footprint")
         if array_mask(self.vertices).any() or not np.isfinite(self.vertices).all():
             raise ValueError("polygon vertices must be fully known and finite")
+        if np.iscomplexobj(self.vertices):
+            raise ValueError("polygon vertices must be real coordinates")
         _validate_footprints(
             np.ma.getdata(self.vertices),
-            np.asarray(self.offsets),
+            offsets,
             np.asarray(np.ma.getdata(self.footprint_available), dtype=bool),
         )
 
