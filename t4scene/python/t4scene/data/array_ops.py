@@ -303,6 +303,9 @@ def validate_snapshot(method):
     return checked
 
 
+_PLAIN = frozenset({type(None), bool, int, float, str, bytes})
+
+
 def _map_arrays(value, convert, field_name=None):
     if isinstance(value, np.ndarray) or is_tensor(value):
         return convert(value, field_name)
@@ -317,10 +320,15 @@ def _map_arrays(value, convert, field_name=None):
     if isinstance(value, dict):
         return {key: _map_arrays(item, convert) for key, item in value.items()}
     if isinstance(value, tuple):
-        return tuple(_map_arrays(item, convert) for item in value)
+        return tuple(_map_item(item, convert) for item in value)
     if isinstance(value, list):
-        return [_map_arrays(item, convert) for item in value]
+        return [_map_item(item, convert) for item in value]
     return value
+
+
+def _map_item(item, convert):
+    # Plain scalars (track IDs and the like) map to themselves.
+    return item if type(item) in _PLAIN else _map_arrays(item, convert)
 
 
 def to_torch(value, *, device=None, dtype=None, masked="preserve"):

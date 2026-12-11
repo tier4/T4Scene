@@ -100,3 +100,13 @@ def test_nested_validators_run_on_a_clean_record_and_the_flag_resets():
     # A later tensor record is still snapshotted after a failed validation.
     Whole(Part(torch.ones(1))).validate()
     assert calls[-1] is True
+
+
+def test_mapping_keeps_plain_list_items_and_converts_arrays_inside_lists():
+    record = _Outer(
+        _Inner(), ["a", None, 1, 2.5, True, b"x"], {"k": [np.ones(1), "s"]}, ("t", torch.ones(1))
+    )
+    out = array_ops.to_numpy(record)
+    assert out.rows == record.rows
+    assert out.table["k"][1] == "s" and out.table["k"][0] is not record.table["k"][0]
+    assert out.ids[0] == "t" and isinstance(out.ids[1], np.ndarray)
