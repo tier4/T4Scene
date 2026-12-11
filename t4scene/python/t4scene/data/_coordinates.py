@@ -18,6 +18,9 @@ from .array_ops import (
 from .ego import _covariance_tolerance, _shifted_covariance_is_positive, planar_pose
 
 
+_NUMPY_SCALARS = frozenset({np.float16, np.float32, np.float64, np.longdouble})
+
+
 def _stack(*values):
     if is_tensor(values[0]):
         return torch.stack(values, dim=-1)
@@ -27,6 +30,10 @@ def _stack(*values):
 
 
 def _matrix(*rows):
+    flat = [value for row in rows for value in row]
+    if all(type(value) in _NUMPY_SCALARS for value in flat):
+        # What stacking the columns and swapping gives, without one call per element.
+        return np.array(tuple(zip(*rows, strict=True))).swapaxes(-1, -2)
     return _stack(*(_stack(*row) for row in rows)).swapaxes(-1, -2)
 
 

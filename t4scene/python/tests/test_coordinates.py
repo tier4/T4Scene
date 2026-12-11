@@ -658,3 +658,24 @@ def test_reanchor_with_integer_radians_matches_floating_point_input():
     reference = scene.reanchor((0.0, 0.0, 1.0))
     np.testing.assert_allclose(local.goal_pose_3d, reference.goal_pose_3d)
     assert local.annotations.values.boxes.headings[0] == pytest.approx(-1.0)
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64, np.longdouble])
+@pytest.mark.parametrize("wrap", [lambda x: x, np.asarray, lambda x: np.ma.array(x)])
+def test_planar_matrix_equals_the_stacked_construction(dtype, wrap):
+    from t4scene.data._coordinates import _matrix, _stack
+
+    def stacked(*rows):
+        return _stack(*(_stack(*row) for row in rows)).swapaxes(-1, -2)
+
+    c, s, x, y = (wrap(dtype(v)) for v in (0.6, -0.8, 3.25, -1.5))
+    zero = c * 0
+    rows = (
+        (c, -s, zero, x),
+        (s, c, zero, y),
+        (zero, zero, zero + 1, zero),
+        (zero, zero, zero, zero + 1),
+    )
+    new, old = _matrix(*rows), stacked(*rows)
+    assert (new.dtype, new.shape, new.strides) == (old.dtype, old.shape, old.strides)
+    assert new.tobytes() == old.tobytes()
