@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import sys
+import threading
 from copy import copy
 from dataclasses import fields, is_dataclass
 from functools import wraps
@@ -267,6 +268,13 @@ def concatenate_optional(rows, lengths):
     )
 
 
+class _Validating(threading.local):
+    clean = False
+
+
+_validating = _Validating()
+
+
 def validate_snapshot(method):
     """Run existing physical validators on a detached CPU view, preserving live arrays.
 
@@ -276,15 +284,21 @@ def validate_snapshot(method):
 
     @wraps(method)
     def checked(self, *args, **kwargs):
+        # A nested validator only sees parts of a record already known to hold no tensor.
+        if _validating.clean:
+            return method(self, *args, **kwargs)
         if contains_tensor(self):
             model_data = getattr(self, "model_data", None)
             if model_data is not None:
                 from .model_data import validate_model_data
 
                 validate_model_data(model_data)
-            snapshot = to_numpy(self, detach=True, copy_arrays=False)
-            return method(snapshot, *args, **kwargs)
-        return method(self, *args, **kwargs)
+            self = to_numpy(self, detach=True, copy_arrays=False)
+        _validating.clean = True
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            _validating.clean = False
 
     return checked
 
@@ -380,18 +394,43 @@ def detach(value):
     )
 
 
-def contains_tensor(value):
-    if is_tensor(value):
+_LEAVES = frozenset({type(None), bool, int, float, str, bytes, np.ndarray, np.ma.MaskedArray})
+_FIELD_NAMES: dict[type, tuple[str, ...]] = {}
+
+
+def _dataclass_field_names(kind):
+    names = _FIELD_NAMES.get(kind)
+    if names is None:
+        names = _FIELD_NAMES[kind] = tuple(field.name for field in fields(kind))
+    return names
+
+
+def _contains_tensor(value, tensor_type):
+    kind = type(value)
+    if kind in _LEAVES:
+        return False
+    if isinstance(value, tensor_type):
         return True
     if isinstance(value, np.ndarray):
         return False
     if is_dataclass(value) and not isinstance(value, type):
-        return any(contains_tensor(getattr(value, field.name)) for field in fields(value))
+        return any(
+            _contains_tensor(getattr(value, name), tensor_type)
+            for name in _dataclass_field_names(kind)
+        )
     if isinstance(value, dict):
-        return any(contains_tensor(item) for item in value.values())
+        return any(_contains_tensor(item, tensor_type) for item in value.values())
     if isinstance(value, (tuple, list)):
-        return any(contains_tensor(item) for item in value)
+        return any(
+            type(item) not in _LEAVES and _contains_tensor(item, tensor_type) for item in value
+        )
     return False
+
+
+def contains_tensor(value):
+    module = sys.modules.get("torch")
+    # Without an imported torch no Tensor can exist, so there is nothing to walk.
+    return module is not None and _contains_tensor(value, module.Tensor)
 
 
 def validate_offsets(offsets, size: int) -> np.ndarray:
