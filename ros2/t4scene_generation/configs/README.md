@@ -243,7 +243,7 @@ All three presets hold tracked-object batches for up to 1 s with `previous`.
 A recent batch with zero objects is still an observation. If there is no
 eligible batch within 1 s, the row's tracked-object data is missing. Indicators
 use `previous` with a 200 ms limit, and traffic lights use
-`previous_per_group` with the same limit. Odometry and steering
+`previous_per_group` with a 300 ms limit. Odometry and steering
 use `interpolate_or_hold_previous` with a 200 ms limit, as does acceleration
 in the offline presets.
 
@@ -262,11 +262,11 @@ expiry filters on it. The row's timestamp is the latest message's stamp. Message
 with the same stamp all count; a group listed in several of them comes from
 the one that arrived last.
 
-For example, with a 200 ms limit and a row at 10.0 s:
+For a preset row at 10.0 s with a 300 ms limit:
 
 | Message stamp | Groups | In the row |
 | --- | --- | --- |
-| 9.75 s | 1 | no, older than the limit |
+| 9.65 s | 1 | no, older than the limit |
 | 9.85 s | 1, 2 | group 2 |
 | 9.95 s | 1 | group 1 |
 
