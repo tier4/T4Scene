@@ -11,6 +11,7 @@ before decoding (see ``t4scene.autoware``).
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
@@ -90,9 +91,105 @@ def osm_bytes(native: LaneletMap) -> bytes:
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
+# The exporter's own text (``osm_bytes``) is ElementTree's output of fixed shape. Only a payload
+# that matches this grammar line by line and node by node takes the fast path below; the
+# original ElementTree path decodes everything else and raises its errors.
+_NUM = rb"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
+_TEXT = rb"[A-Za-z0-9_ :./,;()+\-]*"
+_HEADS = (
+    b"<?xml version='1.0' encoding='utf-8'?>\n",
+    b"<?xml version='1.0' encoding='utf-8'?>\n\n",
+)
+_ROOT = b'<osm version="0.6" upload="false" generator="lanelet2">\n'
+# A node carries ``ele``, ``local_x`` and ``local_y`` plus any other tags, one per line. The
+# exporter appends the coordinate tags a node lacked inline after its last line.
+_TAG = rb'<tag k="' + _TEXT + rb'" v="' + _TEXT + rb'" />'
+_NODE = re.compile(
+    rb'  <node id="(\d+)" visible="true" version="1" lat="('
+    + _NUM
+    + rb')" lon="('
+    + _NUM
+    + rb')">\n'
+    rb"((?:    " + _TAG + rb"\n)*)"
+    rb"(?:  </node>|  ((?:" + _TAG + rb")+)</node>)\n"
+)
+_NODE_TAG = re.compile(rb'<tag k="([^"]*)" v="([^"]*)" />')
+_NUM_ONLY = re.compile(_NUM)
+_COORDINATES = (b"local_x", b"local_y", b"ele")
+
+
+class _Declined(Exception):
+    pass
+
+
+_OTHER = re.compile(
+    rb'  <(?:way|relation) id="\d+" visible="true" version="1">\n'
+    rb"|  </(?:way|relation)>\n"
+    rb'|    <nd ref="\d+" />\n'
+    rb'|    <member type="(?:node|way|relation)" ref="\d+" role="' + _TEXT + rb'" />\n'
+    rb"|    " + _TAG + rb"\n"
+)
+
+
+def _load_exported(payload: bytes):
+    """Decode text that ``osm_bytes`` wrote without an ElementTree round trip, else None.
+
+    For such text the round trip only restores the same bytes, so the exact local
+    coordinates are read from the node tags and ``lat``/``lon`` are rewritten in place.
+    """
+    import lanelet2
+
+    head = next((h for h in _HEADS[::-1] if payload.startswith(h + _ROOT)), None)
+    if head is None or not payload.endswith(b"</osm>"):
+        return None
+    body = payload[len(head) :]
+    if b"centerline" in body:
+        return None
+    inner = body[len(_ROOT) : -len(b"</osm>")]
+    if _OTHER.sub(b"", _NODE.sub(b"", inner)):
+        return None
+    projector = lanelet2.projection.MercatorProjector(lanelet2.io.Origin(0, 0))
+    coordinates = {}
+
+    def rewrite(match):
+        point_id, tags, inline = match.group(1), match.group(4), match.group(5)
+        found = _NODE_TAG.findall(tags + (inline or b""))
+        keys = [key for key, _ in found]
+        if any(keys.count(name) != 1 for name in _COORDINATES):
+            raise _Declined
+        values = dict(found)
+        if not all(_NUM_ONLY.fullmatch(values[name]) for name in _COORDINATES):
+            raise _Declined
+        xyz = tuple(float(values[name]) for name in _COORDINATES)
+        coordinates[int(point_id)] = xyz
+        gps = _auxiliary_gps(projector, xyz)
+        text, start = match.group(0), match.start()
+        (lat0, lat1), (lon0, lon1) = (tuple(edge - start for edge in match.span(k)) for k in (2, 3))
+        return b"".join(
+            (
+                text[:lat0],
+                repr(gps.lat).encode(),
+                text[lat1:lon0],
+                repr(gps.lon).encode(),
+                text[lon1:],
+            )
+        )
+
+    try:
+        text = _ROOT + _NODE.sub(rewrite, inner) + b"</osm>"
+    except _Declined:
+        return None
+    return text, coordinates, projector
+
+
 def load_osm(payload: bytes) -> LaneletMap:
     """Decode the explicit LOCAL_METERS representation without map loading policy."""
     import lanelet2
+
+    exported = _load_exported(payload)
+    if exported is not None:
+        text, coordinates, projector = exported
+        return rebuild(_load_native(text, coordinates, projector))
 
     root = ET.fromstring(payload)
     tags = node_tags(root)
@@ -155,9 +252,15 @@ def load_local(root, coordinates):
         gps = _auxiliary_gps(projector, coordinates[int(node.attrib["id"])])
         node.set("lat", repr(gps.lat))
         node.set("lon", repr(gps.lon))
+    return _load_native(ET.tostring(root, encoding="utf-8"), coordinates, projector)
+
+
+def _load_native(text, coordinates, projector):
+    import lanelet2
+
     with TemporaryDirectory(prefix="t4scene-local-osm-") as directory:
         path = Path(directory) / "map.osm"
-        path.write_bytes(ET.tostring(root, encoding="utf-8"))
+        path.write_bytes(text)
         native, errors = lanelet2.io.loadRobust(str(path), projector)
     if errors:
         raise ValueError(f"Lanelet2 map could not be loaded completely: {errors[:3]}")
