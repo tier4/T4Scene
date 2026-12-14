@@ -5,6 +5,7 @@ loader must see the same bytes and return the same map as the ElementTree path d
 """
 
 import re
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -306,6 +307,8 @@ def test_malformed_input_raises_what_the_old_path_raises(name, canonical, monkey
     old = _load(data, fast=False, monkeypatch=monkeypatch)[0]
     assert new == old
     assert isinstance(new[0], type) and issubclass(new[0], Exception), "must raise"
+    if name in {"way closed as a relation", "way not closed", "extra way end"}:
+        assert new[0] is ET.ParseError
 
 
 def test_store_round_trip_uses_the_fast_decoder(monkeypatch):
