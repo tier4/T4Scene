@@ -122,12 +122,16 @@ class _Declined(Exception):
     pass
 
 
+# Ways and relations whole, from their opening line to their own closing line, so an element
+# that is not closed, or closed by the other kind, leaves text behind and is declined.
 _OTHER = re.compile(
-    rb'  <(?:way|relation) id="\d+" visible="true" version="1">\n'
-    rb"|  </(?:way|relation)>\n"
-    rb'|    <nd ref="\d+" />\n'
-    rb'|    <member type="(?:node|way|relation)" ref="\d+" role="' + _TEXT + rb'" />\n'
-    rb"|    " + _TAG + rb"\n"
+    rb'  <way id="\d+" visible="true" version="1">\n'
+    rb'(?:    <nd ref="\d+" />\n|    ' + _TAG + rb"\n)*"
+    rb"  </way>\n"
+    rb'|  <relation id="\d+" visible="true" version="1">\n'
+    rb'(?:    <member type="(?:node|way|relation)" ref="\d+" role="' + _TEXT + rb'" />\n'
+    rb"|    " + _TAG + rb"\n)*"
+    rb"  </relation>\n"
 )
 
 
