@@ -82,7 +82,7 @@ def test_nested_validators_run_on_a_clean_record_and_the_flag_resets():
     assert calls == [True, True]
     with pytest.raises(ValueError, match="negative"):
         Whole(Part(torch.full((1,), -1.0))).validate()
-    assert array_ops._validating.clean is False
+    assert array_ops._validating.clean is None
     # A later tensor record is still snapshotted after a failed validation.
     Whole(Part(torch.ones(1))).validate()
     assert calls[-1] is True
@@ -100,3 +100,32 @@ def test_mapping_keeps_plain_list_items_and_converts_arrays_inside_lists():
     assert out.table["k"][1] == "s" and out.table["k"][0] is not record.table["k"][0]
     assert out.ids[0] == "t" and isinstance(out.ids[1], np.ndarray)
     assert out.table["n"] == 3 and isinstance(out.table["t"], np.ndarray)
+
+
+def test_a_nested_validator_on_another_record_still_snapshots_it():
+    """A validator whose own record is tensor-free and that validates a separate record holding a
+    tensor: the nested validator gets that record's detached NumPy view, as on its own."""
+    seen = []
+
+    @dataclass
+    class Other:
+        values: object
+
+        @validate_snapshot
+        def validate(self):
+            seen.append(type(self.values))
+
+    other = Other(torch.ones(1, requires_grad=True))
+
+    @dataclass
+    class Outer:
+        values: object
+
+        @validate_snapshot
+        def validate(self):
+            other.validate()
+
+    other.validate()
+    Outer(np.ones(1)).validate()
+    assert seen == [np.ndarray, np.ndarray]
+    assert array_ops._validating.clean is None

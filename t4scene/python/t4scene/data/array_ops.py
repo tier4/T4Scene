@@ -269,7 +269,9 @@ def concatenate_optional(rows, lengths):
 
 
 class _Validating(threading.local):
-    clean = False
+    # The ids of the records an enclosing validator walked and found to hold no tensor, while it
+    # runs; None outside validation.
+    clean: frozenset[int] | None = None
 
 
 _validating = _Validating()
@@ -284,21 +286,26 @@ def validate_snapshot(method):
 
     @wraps(method)
     def checked(self, *args, **kwargs):
-        # A nested validator only sees parts of a record already known to hold no tensor.
-        if _validating.clean:
+        outer = _validating.clean
+        # A nested validator on a part of a record an enclosing one already found tensor-free
+        # skips the walk; any other record, inside a validator or not, is walked and snapshotted.
+        if outer is not None and id(self) in outer:
             return method(self, *args, **kwargs)
-        if contains_tensor(self):
+        records: set[int] = set()
+        if contains_tensor(self, records):
             model_data = getattr(self, "model_data", None)
             if model_data is not None:
                 from .model_data import validate_model_data
 
                 validate_model_data(model_data)
             self = to_numpy(self, detach=True, copy_arrays=False)
-        _validating.clean = True
+            records = set()
+            contains_tensor(self, records)
+        _validating.clean = frozenset(records) if outer is None else outer | records
         try:
             return method(self, *args, **kwargs)
         finally:
-            _validating.clean = False
+            _validating.clean = outer
 
     return checked
 
@@ -413,32 +420,41 @@ def _dataclass_field_names(kind):
     return names
 
 
-def _any_tensor(items, tensor_type):
+def _any_tensor(items, tensor_type, records):
     # The one place a leaf is recognised, so scalars and arrays cost no call.
-    return any(type(item) not in _LEAVES and _contains_tensor(item, tensor_type) for item in items)
+    return any(
+        type(item) not in _LEAVES and _contains_tensor(item, tensor_type, records) for item in items
+    )
 
 
-def _contains_tensor(value, tensor_type):
-    """Whether a non-leaf ``value`` holds a tensor."""
+def _contains_tensor(value, tensor_type, records):
+    """Whether a non-leaf ``value`` holds a tensor, adding the id of each record walked to ``records``."""
     if isinstance(value, tensor_type):
         return True
     if isinstance(value, np.ndarray):
         return False
     if is_dataclass(value) and not isinstance(value, type):
+        records.add(id(value))
         return _any_tensor(
-            (getattr(value, name) for name in _dataclass_field_names(type(value))), tensor_type
+            (getattr(value, name) for name in _dataclass_field_names(type(value))),
+            tensor_type,
+            records,
         )
     if isinstance(value, dict):
-        return _any_tensor(value.values(), tensor_type)
+        return _any_tensor(value.values(), tensor_type, records)
     if isinstance(value, (tuple, list)):
-        return _any_tensor(value, tensor_type)
+        return _any_tensor(value, tensor_type, records)
     return False
 
 
-def contains_tensor(value):
+def contains_tensor(value, records: set[int] | None = None):
+    """Whether ``value`` holds a tensor; ``records`` collects the id of every record walked (all of
+    them when it holds none)."""
     module = sys.modules.get("torch")
     # Without an imported torch no Tensor can exist, so there is nothing to walk.
-    return module is not None and _any_tensor((value,), module.Tensor)
+    if module is None:
+        return False
+    return _any_tensor((value,), module.Tensor, set() if records is None else records)
 
 
 def validate_offsets(offsets, size: int) -> np.ndarray:
