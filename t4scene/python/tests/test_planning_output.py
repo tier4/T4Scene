@@ -106,6 +106,10 @@ def test_a_plan_carries_a_turn_decision(scene):
         (dict(poses=np.zeros((2, 4, 3), dtype=np.int64)), "floating point"),
         (dict(poses=np.full((2, 4, 3), np.nan)), "known and finite"),
         (dict(poses=np.ma.array(np.zeros((2, 4, 3)), mask=True)), "known and finite"),
+        (dict(longitudinal_velocity_mps=np.zeros((2, 3))), "longitudinal_velocity_mps"),
+        (dict(acceleration_mps2=np.zeros((1, 4))), "acceleration_mps2"),
+        (dict(front_wheel_angle_rad=np.full((2, 4), np.inf)), "known and finite"),
+        (dict(acceleration_mps2=np.ma.array(np.zeros((2, 4)), mask=True)), "known and finite"),
         (dict(scores=np.array([1.0])), "one value per candidate"),
         (dict(scores=np.array([1.0, np.inf])), "known and finite"),
     ],
@@ -160,9 +164,13 @@ def test_a_tensor_plan_keeps_its_graph_and_encodes_a_detached_copy(scene):
     torch = pytest.importorskip("torch")
     poses = torch.tensor(_poses(), requires_grad=True)
     plan = _plan_for(scene, poses, 100, torch.tensor([0.9, 0.1], dtype=torch.float64))
+    plan.acceleration_mps2 = poses[..., 0] * 2.0
     plan.validate()
     restored = PlanningOutput.from_proto(plan.to_proto())
     np.testing.assert_array_equal(restored.poses, poses.detach().numpy())
+    np.testing.assert_array_equal(restored.acceleration_mps2, 2.0 * poses[..., 0].detach().numpy())
+    plan.acceleration_mps2.sum().backward()
+    torch.testing.assert_close(poses.grad[..., 0], torch.full_like(poses[..., 0], 2.0))
     assert plan.poses is poses and poses.requires_grad
     assert plan.timestamps_ns().tolist() == [
         1_200,
@@ -232,3 +240,20 @@ def test_a_torch_plan_is_copied_to_cpu_once_per_plan(scene, monkeypatch):
     ]
     PlanningOutputs(PlanningOutputMetadata("drive/0001"), outputs=plans).to_proto()
     assert len(calls) == 2
+
+
+def test_motion_is_optional_for_each_quantity_and_zero_is_not_absence():
+    plan = PlanningOutput(
+        0,
+        100_000_000,
+        _poses(2, 2),
+        longitudinal_velocity_mps=np.array([[1.0, 0.0], [-1.0, -2.0]], dtype=np.float32),
+        front_wheel_angle_rad=np.zeros((2, 2)),
+    )
+    restored = PlanningOutput.from_proto(plan.to_proto())
+    np.testing.assert_array_equal(
+        restored.longitudinal_velocity_mps, plan.longitudinal_velocity_mps
+    )
+    assert restored.longitudinal_velocity_mps.dtype == np.float64
+    np.testing.assert_array_equal(restored.front_wheel_angle_rad, np.zeros((2, 2)))
+    assert restored.acceleration_mps2 is None

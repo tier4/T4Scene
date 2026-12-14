@@ -943,6 +943,13 @@ inline void write(const ::t4scene::PlanningOutput &in,
   write(in.poses, *out.mutable_poses());
   if (in.scores)
     write(*in.scores, *out.mutable_scores());
+  if (in.longitudinal_velocity_mps)
+    write(*in.longitudinal_velocity_mps,
+          *out.mutable_longitudinal_velocity_mps());
+  if (in.acceleration_mps2)
+    write(*in.acceleration_mps2, *out.mutable_acceleration_mps2());
+  if (in.front_wheel_angle_rad)
+    write(*in.front_wheel_angle_rad, *out.mutable_front_wheel_angle_rad());
   if (in.turn_indicator)
     out.set_turn_indicator(*in.turn_indicator);
 }
@@ -955,6 +962,13 @@ inline ::t4scene::PlanningOutput read(const wire::PlanningOutput &in) {
   out.poses = read_array<double>(in.poses());
   if (in.has_scores())
     out.scores = read_array<double>(in.scores());
+  if (in.has_longitudinal_velocity_mps())
+    out.longitudinal_velocity_mps =
+        read_array<double>(in.longitudinal_velocity_mps());
+  if (in.has_acceleration_mps2())
+    out.acceleration_mps2 = read_array<double>(in.acceleration_mps2());
+  if (in.has_front_wheel_angle_rad())
+    out.front_wheel_angle_rad = read_array<double>(in.front_wheel_angle_rad());
   if (in.has_turn_indicator())
     out.turn_indicator = in.turn_indicator();
   return out;

@@ -34,6 +34,9 @@ class PlanningOutput:
     poses: Array
     scores: Array | None = None
     turn_indicator: TurnIndicator | None = None
+    longitudinal_velocity_mps: Array | None = None
+    acceleration_mps2: Array | None = None
+    front_wheel_angle_rad: Array | None = None
 
     def _validate_time_grid(self) -> None:
         timestamp_ns = as_int64(self.timestamp_ns, "plan timestamp_ns")
@@ -60,6 +63,11 @@ class PlanningOutput:
             scores = _known_finite(self.scores, "plan scores")
             if scores.shape != poses.shape[:1]:
                 raise ValueError("plan scores must have one value per candidate")
+
+        for name in ("longitudinal_velocity_mps", "acceleration_mps2", "front_wheel_angle_rad"):
+            value = getattr(self, name)
+            if value is not None and _known_finite(value, name).shape != poses.shape[:2]:
+                raise ValueError(f"plan {name} must have one value per candidate and pose")
 
     def timestamps_ns(self) -> np.ndarray:
         """Recording-clock times of poses, starting one interval after the plan reference time."""

@@ -8,6 +8,7 @@ in memory and a Protobuf format for saving or transferring a snapshot.
 A planner returns its trajectories in the same format, keyed to the Scene it read.
 The `t4scene` SDK runs in standalone Python and C++ environments.
 The `t4scene_generation` package builds Scenes from ROS2 messages and bags.
+The optional [t4scene_ros](ros2/t4scene_ros/README.md) package converts planar feedback, trajectories and controls to Autoware messages.
 
 A Scene holds observations on a regular time grid. A planner window marks its
 decision frame with the current index. A recording range starts at index zero.

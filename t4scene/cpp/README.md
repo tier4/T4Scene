@@ -121,7 +121,10 @@ for example `t4scene::PerceptionLabelV1::CAR`. The header is available through
 the `t4scene::data` target.
 
 Create a `t4scene::PlanningOutputs batch{{scene.scene_metadata.scene_id}}`
-and append decisions to `batch.outputs`. For observations, use
+and append decisions to `batch.outputs`. Each decision can include
+`longitudinal_velocity_mps`, `acceleration_mps2` and `front_wheel_angle_rad` as
+independent optional `Array<double>` values. Their shape matches the first
+two dimensions of `poses`. For observations, use
 `t4scene::PerceptionOutputs` and populate `batch.meta.source_label_names`
 once when the detections carry source-specific IDs. A source ID can be any `uint32_t`, including 0. Mask a row when its source ID is missing. Use
 `row.as_objects(batch.meta.source_label_names)` to extract standalone objects. Each record carries its

@@ -55,6 +55,7 @@ void exchange_outputs(const std::string &input, const char *output) {
     auto &plan = batch.outputs.emplace_back(PlanningOutput{
         scene.timestamps_ns.at(scene.current_index), 100,
         Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3})});
+    plan.acceleration_mps2 = Array<double>::from_values({0.0, -0.5}, {1, 2});
     if (plan.timestamps_ns().at(1) != 400)
       throw std::runtime_error("plan pose times do not follow its anchor");
   } else {

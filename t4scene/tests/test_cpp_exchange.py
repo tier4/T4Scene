@@ -466,6 +466,9 @@ def _plans(scene):
                 poses,
                 np.array([0.75, 0.25]),
                 3,
+                longitudinal_velocity_mps=np.array([[2.0, 1.0, 0.0], [0.0, -1.0, -1.5]]),
+                acceleration_mps2=np.array([[-1.0, -1.0, 0.0], [0.0, -1.0, -0.5]]),
+                front_wheel_angle_rad=np.zeros((2, 3)),
             ),
             PlanningOutput(-5, 1, poses[:1, :1]),
         ],
@@ -513,6 +516,8 @@ def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_pa
     assert plan.timestamps_ns().tolist() == [300, 400]
     np.testing.assert_array_equal(plan.poses, [[[1, 0, 0], [2, 0.5, 0.1]]])
     assert plan.scores is None
+    np.testing.assert_array_equal(plan.acceleration_mps2, [[0.0, -0.5]])
+    assert plan.longitudinal_velocity_mps is None and plan.front_wheel_angle_rad is None
 
 
 @pytest.mark.parametrize(
@@ -548,6 +553,8 @@ def test_plan_times_cross_both_codecs_without_overflow(
         "dtype",
         "nan",
         "scores",
+        "motion_shape",
+        "motion_nonfinite",
         "indicator",
         "twice",
     ],
@@ -576,6 +583,10 @@ def test_both_decoders_reject_invalid_module_outputs(cpp_exchange, rich_scene, t
         plan.poses.data = np.full((2, 3, 3), np.nan).tobytes()
     elif case == "indicator":
         plan.turn_indicator = 5
+    elif case == "motion_shape":
+        plan.longitudinal_velocity_mps.shape[:] = [3, 2]
+    elif case == "motion_nonfinite":
+        plan.front_wheel_angle_rad.data = np.full((2, 3), np.inf).tobytes()
     elif case == "scores":
         plan.scores.shape[:] = [1]
         plan.scores.data = np.zeros(1).tobytes()

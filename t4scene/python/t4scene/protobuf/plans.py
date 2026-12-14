@@ -7,7 +7,13 @@ from t4scene.data.timestamps import as_int64
 from ._generated import planning_output_pb2 as pb
 from .arrays import array_from_proto, array_to_proto, spec_for
 
-_ARRAYS = ("poses", "scores")
+_ARRAYS = (
+    "poses",
+    "scores",
+    "longitudinal_velocity_mps",
+    "acceleration_mps2",
+    "front_wheel_angle_rad",
+)
 
 
 def write_planning(plan: PlanningOutput, target: pb.PlanningOutput) -> None:
@@ -39,8 +45,10 @@ def read_planning(message: pb.PlanningOutput) -> PlanningOutput:
     return PlanningOutput(
         message.timestamp_ns,
         message.interval_ns,
-        *map(array, _ARRAYS),
-        _indicator(message.turn_indicator) if message.HasField("turn_indicator") else None,
+        turn_indicator=_indicator(message.turn_indicator)
+        if message.HasField("turn_indicator")
+        else None,
+        **{name: array(name) for name in _ARRAYS},
     )
 
 

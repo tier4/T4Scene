@@ -480,6 +480,10 @@ void a_plan_is_keyed_to_a_scene_anchor_and_times_its_poses() {
   });
   invalid([](PlanningOutput &p) { p.scores = Array<double>({3}); });
   invalid([](PlanningOutput &p) {
+    p.acceleration_mps2 = Array<double>({2, 2});
+    p.acceleration_mps2->set_mask({0, 0, 0, 1});
+  });
+  invalid([](PlanningOutput &p) {
     p.scores = Array<double>::from_values(
         {1, std::numeric_limits<double>::infinity()}, {2});
   });

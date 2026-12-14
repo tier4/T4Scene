@@ -205,6 +205,7 @@ plan = PlanningOutput(
     interval_ns=500_000_000,
     poses=poses,
     scores=np.array([0.8, 0.2]),
+    longitudinal_velocity_mps=np.full((2, 3), 5.0),
 )
 print(plan.timestamps_ns())
 meta = PlanningOutputMetadata(scene_id=scene.scene_metadata.scene_id)
@@ -213,6 +214,12 @@ batch = PlanningOutputs.from_proto(planning_output_pb2.PlanningOutputs.FromStrin
 assert batch.meta.scene_id == scene.scene_metadata.scene_id
 assert batch.outputs[0].timestamp_ns == plan.timestamp_ns
 ```
+
+The optional `longitudinal_velocity_mps`, `acceleration_mps2` and
+`front_wheel_angle_rad` arrays each have shape `poses.shape[:2]`. Leave a field
+as `None` when the model does not supply it. Encoding takes a detached snapshot
+and leaves the original tensors and gradients intact.
+See the [trajectory contract](../proto/README.md#planning-trajectories).
 
 Import `PerceptionLabelV1` from `t4scene.taxonomy` for public object categories
 such as `PerceptionLabelV1.CAR`.

@@ -335,16 +335,29 @@ equal the Scene's step. Candidate 0 is the plan the planner selects. Optional
 `scores` float64 `[K]` rank the candidates, higher preferred, on a scale the
 producer defines.
 
-Every pose and score is finite and known: a plan has no masked elements. To
-express a shorter plan, send fewer poses.
+A plan may also provide any of these float64 arrays of shape `[K,N]`. Entry
+`[k,n]` refers to the same candidate and timestamp as `poses[k,n]`.
+
+| Field | Meaning |
+|---|---|
+| `longitudinal_velocity_mps` | Signed longitudinal velocity in m/s, positive forward and negative in reverse |
+| `acceleration_mps2` | Signed longitudinal acceleration in m/s², positive forward |
+| `front_wheel_angle_rad` | Planned front tire angle in radians, positive to the left |
+
+The planned angle is a trajectory target. The observed ego steering angle and
+the controller command have separate timestamps and sources. Each array is
+independently optional. An omitted array provides no values, while an array
+of zeros explicitly supplies zeros. Consumers decide whether to estimate
+missing quantities. Plans containing only poses remain valid.
+
+All plan arrays must be finite and unmasked. To express a shorter plan, send
+fewer poses and trim any motion arrays to the same length.
 
 A plan can also carry the planner's `turn_indicator` decision, with the values
 of `EgoSequence.turn_indicators`. An absent decision means the planner made
 none, which differs from `disabled`.
 
-A plan holds no velocity or acceleration: a consumer derives them from the poses
-and `interval_ns`. It has no free-form fields either: model-private values stay
-with the model that produced them.
+Model-private values stay with the model that produced them.
 
 Both SDKs validate these rules when encoding and decoding. See the
 [Python guide](../python/README.md#return-a-plan-for-a-scene) and

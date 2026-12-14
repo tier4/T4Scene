@@ -24,6 +24,9 @@ struct PlanningOutput {
   Array<double> poses{};
   std::optional<Array<double>> scores{};
   std::optional<int64_t> turn_indicator{};
+  std::optional<Array<double>> longitudinal_velocity_mps{};
+  std::optional<Array<double>> acceleration_mps2{};
+  std::optional<Array<double>> front_wheel_angle_rad{};
   Array<int64_t> timestamps_ns() const {
     validate_time_grid();
     Array<int64_t> times({poses.shape()[1]});
@@ -41,6 +44,16 @@ struct PlanningOutput {
       require(scores->shape() == std::vector<uint64_t>{poses.shape()[0]},
               "plan scores must have one value per candidate");
       known_finite(*scores, "plan scores must be known and finite");
+    }
+    for (const auto *motion : {&longitudinal_velocity_mps, &acceleration_mps2,
+                               &front_wheel_angle_rad}) {
+      if (*motion) {
+        const auto &values = **motion;
+        require(values.shape() ==
+                    std::vector<uint64_t>{poses.shape()[0], poses.shape()[1]},
+                "plan motion must have one value per candidate and pose");
+        known_finite(values, "plan motion must be known and finite");
+      }
     }
     require(!turn_indicator || (*turn_indicator >= 0 && *turn_indicator <= 4),
             "plan turn_indicator must be a public indicator value");
