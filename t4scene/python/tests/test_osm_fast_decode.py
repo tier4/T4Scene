@@ -209,6 +209,7 @@ MALFORMED = {
     "huge coordinate": None,
     "way closed as a relation": None,
     "way not closed": None,
+    "extra way end": None,
 }
 
 
@@ -229,6 +230,8 @@ def test_malformed_input_raises_what_the_old_path_raises(name, canonical, monkey
         data = canonical.replace(b"  </way>\n", b"  </relation>\n", 1)
     elif name == "way not closed":
         data = canonical.replace(b"  </way>\n", b"", 1)
+    elif name == "extra way end":
+        data = canonical.replace(b"  </way>\n", b"  </way>\n  </way>\n", 1)
     elif name == "huge coordinate":
         data = re.sub(rb'(k="local_y" v=")[^"]*', rb"\g<1>1e300", canonical, count=1)
     else:
