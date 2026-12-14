@@ -135,6 +135,18 @@ _OTHER = re.compile(
 )
 
 
+# A lanelet with a custom centerline: the exporter appends the direction tag inline after the
+# last line, so the whole relation is matched and the tag cut out, as ElementTree's removal does.
+_CENTERLINE = re.compile(
+    rb'(  <relation id="(\d+)" visible="true" version="1">\n)'
+    rb'((?:    <member type="(?:node|way|relation)" ref="\d+" role="' + _TEXT + rb'" />\n'
+    rb"|    " + _TAG + rb"\n)*)"
+    rb'  <tag k="' + re.escape(_CENTERLINE_INVERTED.encode()) + rb'" v="(yes|no)" />'
+    rb"</relation>\n"
+)
+_CENTERLINE_MEMBER = re.compile(rb'<member type="way" ref="(\d+)" role="centerline" />')
+
+
 def _load_exported(payload: bytes):
     """Decode text that ``osm_bytes`` wrote without an ElementTree round trip, else None.
 
@@ -147,10 +159,24 @@ def _load_exported(payload: bytes):
     if head is None or not payload.endswith(b"</osm>"):
         return None
     body = payload[len(head) :]
-    if b"centerline" in body:
-        return None
     inner = body[len(_ROOT) : -len(b"</osm>")]
-    if _OTHER.sub(b"", _NODE.sub(b"", inner)):
+    centerlines = {}
+
+    def take_centerline(match):
+        head, identity, lines, inverted = match.groups()
+        members = _CENTERLINE_MEMBER.findall(lines)
+        # exactly one centerline member and no other mention of the word in the relation
+        if len(members) != 1 or match.group(0).count(b"centerline") != 2:
+            raise _Declined
+        centerlines[int(identity)] = (int(members[0]), inverted == b"yes")
+        return head + lines + b"  </relation>\n"
+
+    try:
+        inner = _CENTERLINE.sub(take_centerline, inner)
+    except _Declined:
+        return None
+    # each centerline relation keeps its one role mention; any other mention is not understood
+    if inner.count(b"centerline") != len(centerlines) or _OTHER.sub(b"", _NODE.sub(b"", inner)):
         return None
     projector = lanelet2.projection.MercatorProjector(lanelet2.io.Origin(0, 0))
     coordinates = {}
@@ -183,7 +209,7 @@ def _load_exported(payload: bytes):
         text = _ROOT + _NODE.sub(rewrite, inner) + b"</osm>"
     except _Declined:
         return None
-    return text, coordinates, projector
+    return text, coordinates, projector, centerlines
 
 
 def load_osm(payload: bytes) -> LaneletMap:
@@ -192,8 +218,8 @@ def load_osm(payload: bytes) -> LaneletMap:
 
     exported = _load_exported(payload)
     if exported is not None:
-        text, coordinates, projector = exported
-        return rebuild(_load_native(text, coordinates, projector))
+        text, coordinates, projector, centerlines = exported
+        return rebuild(_apply_centerlines(_load_native(text, coordinates, projector), centerlines))
 
     root = ET.fromstring(payload)
     tags = node_tags(root)
@@ -223,13 +249,16 @@ def load_osm(payload: bytes) -> LaneletMap:
         )
         relation.remove(direction)
 
-    native = load_local(root, coordinates)
+    return rebuild(_apply_centerlines(load_local(root, coordinates), centerlines))
+
+
+def _apply_centerlines(native, centerlines):
     for lane_id, (line_id, inverted) in centerlines.items():
         line = native.lineStringLayer[line_id]
         native.laneletLayer[lane_id].centerline = (
             line.invert() if line.inverted() != inverted else line
         )
-    return rebuild(native)
+    return native
 
 
 def node_tags(root):

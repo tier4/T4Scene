@@ -140,10 +140,76 @@ def test_anything_else_falls_back_and_decodes_like_the_old_path(name, canonical,
     _same_as_old(edited, monkeypatch)
 
 
-def test_a_custom_centerline_export_is_not_taken(monkeypatch):
-    data = _lanelet.osm_bytes(_plain_road(centerline=True))
-    assert b"devkit:centerline_inverted" in data and _lanelet._load_exported(data) is None
+def _centerlines(native):
+    return sorted(
+        (lane.id, lane.centerline.id, lane.centerline.inverted(), [p.id for p in lane.centerline])
+        for lane in native.laneletLayer
+    )
+
+
+def _inverted_road():
+    native = _plain_road(centerline=True)
+    lane = native.laneletLayer[20]
+    lane.centerline = lane.centerline.invert()
+    return native
+
+
+@pytest.mark.parametrize(
+    ("make", "inverted"), [(lambda: _plain_road(centerline=True), "no"), (_inverted_road, "yes")]
+)
+def test_a_custom_centerline_export_is_taken_and_identical(make, inverted, monkeypatch):
+    data = _lanelet.osm_bytes(make())
+    assert f'<tag k="devkit:centerline_inverted" v="{inverted}" /></relation>'.encode() in data
+    assert _lanelet._load_exported(data) is not None
     _same_as_old(data, monkeypatch)
+    new = _lanelet.load_osm(data)
+    monkeypatch.setattr(_lanelet, "_load_exported", lambda payload: None)
+    old = _lanelet.load_osm(data)
+    assert _centerlines(new) == _centerlines(old)
+    lane = new.laneletLayer[20]
+    assert lane.centerline.id == 12
+    assert [p.id for p in lane.centerline] == ([6, 5] if inverted == "yes" else [5, 6])
+
+
+def _centerline_data():
+    return _lanelet.osm_bytes(_plain_road(centerline=True))
+
+
+CENTERLINE_EDITS = {
+    "tag on its own line": lambda d: d.replace(
+        b'  <tag k="devkit:centerline_inverted" v="no" /></relation>',
+        b'    <tag k="devkit:centerline_inverted" v="no" />\n  </relation>',
+    ),
+    "direction not yes or no": _edit(
+        b'devkit:centerline_inverted" v="no"', b'devkit:centerline_inverted" v="maybe"'
+    ),
+    "direction tag without member": _edit(b'role="centerline"', b'role="other"'),
+    "centerline member without tag": lambda d: d.replace(
+        b'  <tag k="devkit:centerline_inverted" v="no" /></relation>', b"  </relation>"
+    ),
+    "second centerline member": _edit(
+        b'role="centerline" />\n',
+        b'role="centerline" />\n    <member type="way" ref="12" role="centerline" />\n',
+    ),
+    "centerline member that is not a way": _edit(
+        b'type="way" ref="12" role="centerline"', b'type="node" ref="12" role="centerline"'
+    ),
+    "centerline in a plain tag": _edit(
+        b'<tag k="subtype" v="road" />', b'<tag k="subtype" v="centerline" />'
+    ),
+    "duplicate direction tag": _edit(
+        b'  <tag k="devkit:centerline_inverted" v="no" />',
+        b'  <tag k="devkit:centerline_inverted" v="no" /><tag k="devkit:centerline_inverted" v="no" />',
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CENTERLINE_EDITS))
+def test_centerline_text_it_does_not_fully_understand_falls_back(name, monkeypatch):
+    edited = CENTERLINE_EDITS[name](_centerline_data())
+    assert edited != _centerline_data()
+    assert _lanelet._load_exported(edited) is None
+    _same_as_old(edited, monkeypatch)
 
 
 def _layout_a(data):
