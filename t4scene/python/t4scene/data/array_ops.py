@@ -318,7 +318,7 @@ def _map_arrays(value, convert, field_name=None):
             )
         return result
     if isinstance(value, dict):
-        return {key: _map_arrays(item, convert) for key, item in value.items()}
+        return {key: _map_item(item, convert) for key, item in value.items()}
     if isinstance(value, tuple):
         return tuple(_map_item(item, convert) for item in value)
     if isinstance(value, list):
@@ -413,32 +413,32 @@ def _dataclass_field_names(kind):
     return names
 
 
+def _any_tensor(items, tensor_type):
+    # The one place a leaf is recognised, so scalars and arrays cost no call.
+    return any(type(item) not in _LEAVES and _contains_tensor(item, tensor_type) for item in items)
+
+
 def _contains_tensor(value, tensor_type):
-    kind = type(value)
-    if kind in _LEAVES:
-        return False
+    """Whether a non-leaf ``value`` holds a tensor."""
     if isinstance(value, tensor_type):
         return True
     if isinstance(value, np.ndarray):
         return False
     if is_dataclass(value) and not isinstance(value, type):
-        return any(
-            _contains_tensor(getattr(value, name), tensor_type)
-            for name in _dataclass_field_names(kind)
+        return _any_tensor(
+            (getattr(value, name) for name in _dataclass_field_names(type(value))), tensor_type
         )
     if isinstance(value, dict):
-        return any(_contains_tensor(item, tensor_type) for item in value.values())
+        return _any_tensor(value.values(), tensor_type)
     if isinstance(value, (tuple, list)):
-        return any(
-            type(item) not in _LEAVES and _contains_tensor(item, tensor_type) for item in value
-        )
+        return _any_tensor(value, tensor_type)
     return False
 
 
 def contains_tensor(value):
     module = sys.modules.get("torch")
     # Without an imported torch no Tensor can exist, so there is nothing to walk.
-    return module is not None and _contains_tensor(value, module.Tensor)
+    return module is not None and _any_tensor((value,), module.Tensor)
 
 
 def validate_offsets(offsets, size: int) -> np.ndarray:

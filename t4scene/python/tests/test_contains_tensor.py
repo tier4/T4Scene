@@ -1,6 +1,6 @@
-"""The tensor walk finds exactly what the plain recursive walk finds, and validation nests cleanly."""
+"""The tensor walk finds a tensor wherever a record holds one, and validation nests cleanly."""
 
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass
 
 import numpy as np
 import pytest
@@ -8,21 +8,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from t4scene.data import array_ops
-from t4scene.data.array_ops import contains_tensor, is_tensor, validate_snapshot
-
-
-def _reference(value):
-    if is_tensor(value):
-        return True
-    if isinstance(value, np.ndarray):
-        return False
-    if is_dataclass(value) and not isinstance(value, type):
-        return any(_reference(getattr(value, field.name)) for field in fields(value))
-    if isinstance(value, dict):
-        return any(_reference(item) for item in value.values())
-    if isinstance(value, (tuple, list)):
-        return any(_reference(item) for item in value)
-    return False
+from t4scene.data.array_ops import contains_tensor, validate_snapshot
 
 
 @dataclass
@@ -42,27 +28,27 @@ class _Outer:
 def _cases():
     tensor, array = torch.zeros(2), np.zeros(2)
     names = ["a", None, "b"]
-    yield 1
-    yield "text"
-    yield None
-    yield tensor
-    yield array
-    yield np.ma.masked_all(2)
-    yield np.float64(1.0)
-    yield _Inner
-    yield _Inner(tensor)
-    yield _Inner(array, names)
-    yield _Outer(_Inner(), [], {}, ())
-    yield _Outer(_Inner(array), names, {"k": names}, tuple(names))
-    yield _Outer(_Inner(), [[names, (1, 2.0, True, b"x")]], {"k": [{"z": (array,)}]})
-    yield _Outer(_Inner(), [[names, (1, tensor)]], {})
-    yield _Outer(_Inner(), [], {"k": [{"z": (tensor,)}]})
-    yield _Outer(_Inner(), [], {}, (tensor,))
+    yield 1, False
+    yield "text", False
+    yield None, False
+    yield tensor, True
+    yield array, False
+    yield np.ma.masked_all(2), False
+    yield np.float64(1.0), False
+    yield _Inner, False
+    yield _Inner(tensor), True
+    yield _Inner(array, names), False
+    yield _Outer(_Inner(), [], {}, ()), False
+    yield _Outer(_Inner(array), names, {"k": names}, tuple(names)), False
+    yield _Outer(_Inner(), [[names, (1, 2.0, True, b"x")]], {"k": [{"z": (array,)}]}), False
+    yield _Outer(_Inner(), [[names, (1, tensor)]], {}), True
+    yield _Outer(_Inner(), [], {"k": [{"z": (tensor,)}]}), True
+    yield _Outer(_Inner(), [], {}, (tensor,)), True
 
 
-@pytest.mark.parametrize("value", list(_cases()))
-def test_walk_matches_the_plain_recursive_walk(value):
-    assert contains_tensor(value) is _reference(value)
+@pytest.mark.parametrize(("value", "expected"), list(_cases()))
+def test_walk_finds_a_tensor_wherever_it_is(value, expected):
+    assert contains_tensor(value) is expected
 
 
 def test_nothing_is_walked_before_torch_is_imported(monkeypatch):
@@ -104,9 +90,13 @@ def test_nested_validators_run_on_a_clean_record_and_the_flag_resets():
 
 def test_mapping_keeps_plain_list_items_and_converts_arrays_inside_lists():
     record = _Outer(
-        _Inner(), ["a", None, 1, 2.5, True, b"x"], {"k": [np.ones(1), "s"]}, ("t", torch.ones(1))
+        _Inner(),
+        ["a", None, 1, 2.5, True, b"x"],
+        {"k": [np.ones(1), "s"], "n": 3, "t": torch.ones(1)},
+        ("t", torch.ones(1)),
     )
     out = array_ops.to_numpy(record)
     assert out.rows == record.rows
     assert out.table["k"][1] == "s" and out.table["k"][0] is not record.table["k"][0]
     assert out.ids[0] == "t" and isinstance(out.ids[1], np.ndarray)
+    assert out.table["n"] == 3 and isinstance(out.table["t"], np.ndarray)
