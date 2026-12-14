@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
 from .output import _OutputMetadata, validate_output_keys
 
@@ -12,6 +12,9 @@ import numpy as np
 from .array_ops import Array, array_mask, is_tensor, contains_tensor, to_numpy
 from .ego import TurnIndicator
 from .timestamps import as_int64
+
+if TYPE_CHECKING:
+    import torch
 
 _INT64_MAX = (1 << 63) - 1
 
@@ -38,7 +41,8 @@ class PlanningOutput:
     interval_ns: int
     poses: Array
     scores: Array | None = None
-    turn_indicator: TurnIndicator | None = None
+    # A lenient decoder preserves unknown wire values until validate() is called.
+    turn_indicator: TurnIndicator | int | None = None
     longitudinal_velocity_mps: Array | None = None
     acceleration_mps2: Array | None = None
     front_wheel_angle_rad: Array | None = None
@@ -60,7 +64,7 @@ class PlanningOutput:
     @staticmethod
     def validate_batch(plans: Sequence[PlanningOutput]) -> None:
         """Validate independent predictions, reducing tensor checks once per device."""
-        tensors = {}
+        tensors: dict[torch.device, list[tuple[str, torch.Tensor]]] = {}
         for plan in plans:
             plan._validate_fields(tensors)
         for fields in tensors.values():

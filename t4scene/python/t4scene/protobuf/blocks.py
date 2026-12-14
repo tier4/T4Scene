@@ -27,7 +27,7 @@ from t4scene.data.map import MapData
 from .maps import map_from_proto, map_to_proto
 from .routes import read_routes, write_routes
 
-_BLOCK_TYPES = {
+_BLOCK_TYPES: dict[str, type] = {
     cls.__name__: cls
     for cls in (
         EgoShape,
