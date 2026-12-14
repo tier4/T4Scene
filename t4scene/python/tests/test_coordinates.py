@@ -678,4 +678,5 @@ def test_planar_matrix_equals_the_stacked_construction(dtype, wrap):
     )
     new, old = _matrix(*rows), stacked(*rows)
     assert (new.dtype, new.shape, new.strides) == (old.dtype, old.shape, old.strides)
-    assert new.tobytes() == old.tobytes()
+    # Values and signs, not bytes: a longdouble's padding bytes are not initialised.
+    assert np.array_equal(new, old) and np.array_equal(np.signbit(new), np.signbit(old))
