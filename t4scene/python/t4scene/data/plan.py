@@ -9,14 +9,19 @@ from .output import _OutputMetadata, validate_output_keys
 
 import numpy as np
 
-from .array_ops import Array, array_mask, validate_snapshot, contains_tensor, to_numpy
+from .array_ops import Array, array_mask, is_tensor, contains_tensor, to_numpy
 from .ego import TurnIndicator
 from .timestamps import as_int64
 
 _INT64_MAX = (1 << 63) - 1
 
 
-def _known_finite(value, name: str) -> np.ndarray:
+def _known_finite(value, name, tensors):
+    if is_tensor(value):
+        if not value.is_floating_point():
+            raise ValueError(f"{name} must be floating point")
+        tensors.setdefault(value.device, []).append((name, value.detach()))
+        return value
     values = np.asarray(value)
     if values.dtype.kind != "f":
         raise ValueError(f"{name} must be floating point")
@@ -49,8 +54,25 @@ class PlanningOutput:
         if timestamp_ns + shape[1] * interval_ns > _INT64_MAX:
             raise ValueError("plan pose times must fit in int64")
 
-    @validate_snapshot
     def validate(self) -> None:
+        self.validate_batch((self,))
+
+    @staticmethod
+    def validate_batch(plans: Sequence[PlanningOutput]) -> None:
+        """Validate independent predictions, reducing tensor checks once per device."""
+        tensors = {}
+        for plan in plans:
+            plan._validate_fields(tensors)
+        for fields in tensors.values():
+            import torch
+
+            values = torch.cat([v.reshape(-1) for _, v in fields])
+            if not torch.isfinite(values).all():
+                for name, value in fields:
+                    if not torch.isfinite(value).all():
+                        raise ValueError(f"{name} must be known and finite")
+
+    def _validate_fields(self, tensors) -> None:
         self._validate_time_grid()
         if self.turn_indicator is not None and (
             isinstance(self.turn_indicator, (bool, np.bool_))
@@ -58,15 +80,15 @@ class PlanningOutput:
             or self.turn_indicator not in list(TurnIndicator)
         ):
             raise ValueError("plan turn_indicator must be a public TurnIndicator value")
-        poses = _known_finite(self.poses, "plan poses")
+        poses = _known_finite(self.poses, "plan poses", tensors)
         if self.scores is not None:
-            scores = _known_finite(self.scores, "plan scores")
+            scores = _known_finite(self.scores, "plan scores", tensors)
             if scores.shape != poses.shape[:1]:
                 raise ValueError("plan scores must have one value per candidate")
 
         for name in ("longitudinal_velocity_mps", "acceleration_mps2", "front_wheel_angle_rad"):
             value = getattr(self, name)
-            if value is not None and _known_finite(value, name).shape != poses.shape[:2]:
+            if value is not None and _known_finite(value, name, tensors).shape != poses.shape[:2]:
                 raise ValueError(f"plan {name} must have one value per candidate and pose")
 
     def timestamps_ns(self) -> np.ndarray:
@@ -125,8 +147,7 @@ class PlanningOutputs:
 
     def validate(self):
         self._validate_header()
-        for row in self.outputs:
-            row.validate()
+        PlanningOutput.validate_batch(self.outputs)
 
     def to_proto(self, *, validate=True):
         from t4scene.protobuf import planning_output_pb2

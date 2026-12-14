@@ -257,3 +257,22 @@ def test_motion_is_optional_for_each_quantity_and_zero_is_not_absence():
     assert restored.longitudinal_velocity_mps.dtype == np.float64
     np.testing.assert_array_equal(restored.front_wheel_angle_rad, np.zeros((2, 2)))
     assert restored.acceleration_mps2 is None
+
+
+def test_validation_accepts_independent_grids_and_checks_every_tensor_candidate():
+    """Batched predictions may share timestamps, span grids and mix NumPy and Torch."""
+    torch = pytest.importorskip("torch")
+    poses = torch.tensor(_poses(), requires_grad=True)
+    plans = [
+        PlanningOutput(5, 10, _poses(1, 3)),
+        PlanningOutput(5, 20, poses, front_wheel_angle_rad=torch.zeros(2, 4)),
+    ]
+    PlanningOutput.validate_batch([])
+    PlanningOutput.validate_batch(plans)
+    assert plans[1].poses is poses and poses.requires_grad
+    plans[1].front_wheel_angle_rad[1, 0] = float("nan")
+    with pytest.raises(ValueError, match="front_wheel_angle_rad"):
+        PlanningOutput.validate_batch(plans)
+    plans[1].front_wheel_angle_rad = torch.zeros(2, 3)
+    with pytest.raises(ValueError, match="one value per candidate and pose"):
+        PlanningOutput.validate_batch(plans)

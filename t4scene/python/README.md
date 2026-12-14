@@ -215,6 +215,11 @@ assert batch.meta.scene_id == scene.scene_metadata.scene_id
 assert batch.outputs[0].timestamp_ns == plan.timestamp_ns
 ```
 
+Use `PlanningOutput.validate_batch(plans)` to check independent predictions from
+multiple Scenes, including predictions with the same timestamp. It checks every
+candidate, reducing finite checks on each Torch device before synchronizing.
+`PlanningOutputs.validate()` also enforces unique timestamps within one Scene.
+
 The optional `longitudinal_velocity_mps`, `acceleration_mps2` and
 `front_wheel_angle_rad` arrays each have shape `poses.shape[:2]`. Leave a field
 as `None` when the model does not supply it. Encoding takes a detached snapshot
