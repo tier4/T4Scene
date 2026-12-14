@@ -300,7 +300,8 @@ masked NumPy observations with a Torch origin, supply a fixed origin.
 ## Install in another project
 
 Install the standalone SDK by version from a Python index that carries the
-release.
+release. The examples below install the previous stable version. For control
+outputs and optional trajectory targets, install a build of 1.1.0 or later.
 
 ```bash
 python -m pip install 't4scene==1.0.0'

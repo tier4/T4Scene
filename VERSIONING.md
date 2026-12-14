@@ -43,12 +43,13 @@ Describe any migration a caller needs to perform.
 
 ## Prepare a release
 
-1. Set the release version in [pyproject.toml](pyproject.toml) and both
-   package manifests, [`t4scene`](t4scene/package.xml) and
-   [`t4scene_generation`](ros2/t4scene_generation/package.xml). Move the release
+1. Set the release version in [pyproject.toml](pyproject.toml) and all three
+   package manifests, [`t4scene`](t4scene/package.xml),
+   [`t4scene_generation`](ros2/t4scene_generation/package.xml) and
+   [`t4scene_ros`](ros2/t4scene_ros/package.xml). Move the release
    entries under a heading with the version and date (`YYYY-MM-DD`). Run
    `python .github/scripts/check_versions.py vX.Y.Z` to confirm that the
-   three manifests name the release.
+   four manifests name the release.
 2. Merge the release changes, then tag the release commit on `main` as
    `vX.Y.Z`. The [CI workflow](.github/workflows/ci.yml) checks the tag against
    the manifests, builds the Python distributions once, and tests the same

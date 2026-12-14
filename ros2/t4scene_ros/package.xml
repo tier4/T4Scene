@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>t4scene_ros</name>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
   <description>Planar T4Scene and Autoware ROS 2 message conversions.</description>
   <maintainer email="temkei.kem@tier4.jp">TIER IV, Inc.</maintainer>
   <license>Apache-2.0</license>

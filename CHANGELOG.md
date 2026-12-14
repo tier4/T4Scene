@@ -7,6 +7,13 @@ compatibility.
 
 - The standalone Python and C++ SDKs can exchange a controller's timestamped
   steering and longitudinal targets as a `ControlOutput` Protobuf message.
+  Use `ControlOutputs` with `ControlOutputMetadata` to store a sequence per Scene.
+- `PlanningOutput` supports optional velocity, acceleration and front wheel angle
+  targets. Pose-only plans remain valid. Upgrade readers before editing plans
+  with motion targets, since older editable records discard unknown fields.
+- The optional `t4scene_ros` package converts feedback and trajectories to ROS 2
+  messages and converts control commands in both directions. The SDK remains
+  independent of ROS 2.
 
 ## 1.0.0 - 2026-12-10
 
