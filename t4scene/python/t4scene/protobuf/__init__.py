@@ -3,6 +3,7 @@
 from ._generated import (
     common_pb2,
     control_output_pb2,
+    control_outputs_pb2,
     objects_pb2,
     planning_output_pb2,
     perception_output_pb2,
@@ -15,6 +16,7 @@ __all__ = [
     "MapResourceStore",
     "common_pb2",
     "control_output_pb2",
+    "control_outputs_pb2",
     "objects_pb2",
     "planning_output_pb2",
     "perception_output_pb2",

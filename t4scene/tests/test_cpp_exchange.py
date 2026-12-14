@@ -489,6 +489,49 @@ def test_control_targets_roundtrip_through_cpp(cpp_exchange, tmp_path):
     assert not actual.HasField("steering_tire_rotation_rate_radps")
 
 
+def test_control_batch_roundtrip_through_cpp(cpp_exchange, tmp_path):
+    from t4scene import ControlOutput, ControlOutputMetadata, ControlOutputs
+    from t4scene.protobuf import control_outputs_pb2
+
+    batch = ControlOutputs(
+        ControlOutputMetadata("drive/1", OutputProducer("follower", "r1")),
+        [
+            ControlOutput(0, 0.05, 4.0, acceleration_mps2=0.0),
+            ControlOutput(30_000_000, 0.04, 4.0, steering_tire_rotation_rate_radps=0.0),
+        ],
+    )
+    source, output = tmp_path / "controls.pb", tmp_path / "out.pb"
+    source.write_bytes(batch.to_proto().SerializeToString())
+    subprocess.run([cpp_exchange, "--controls", source, output], check=True)
+    wire = control_outputs_pb2.ControlOutputs.FromString(output.read_bytes())
+    assert ControlOutputs.from_proto(wire) == batch
+
+
+@pytest.mark.parametrize("case", ["missing_meta", "empty_scene", "producer", "duplicate", "target"])
+def test_both_decoders_reject_invalid_controls(cpp_exchange, tmp_path, case):
+    from t4scene import ControlOutput, ControlOutputMetadata, ControlOutputs
+
+    wire = ControlOutputs(ControlOutputMetadata("drive/1"), [ControlOutput(0, 0.0, 4.0)]).to_proto()
+    if case == "missing_meta":
+        wire.ClearField("meta")
+    elif case == "empty_scene":
+        wire.meta.scene_id = ""
+    elif case == "producer":
+        wire.meta.producer.name = ""
+    elif case == "duplicate":
+        wire.outputs.add().CopyFrom(wire.outputs[0])
+    else:
+        wire.outputs[0].velocity_mps = float("inf")
+    with pytest.raises(ValueError):
+        ControlOutputs.from_proto(wire)
+    source = tmp_path / "controls.pb"
+    source.write_bytes(wire.SerializeToString())
+    result = subprocess.run(
+        [cpp_exchange, "--controls", source, tmp_path / "out"], capture_output=True
+    )
+    assert result.returncode == 1
+
+
 def test_plans_roundtrip_through_cpp(cpp_exchange, rich_scene, tmp_path):
     wire = _plans(rich_scene).to_proto()
     source, output = tmp_path / "plans.pb", tmp_path / "output.pb"

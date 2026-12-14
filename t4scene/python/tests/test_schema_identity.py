@@ -7,6 +7,8 @@ from google.protobuf.descriptor_pb2 import FileDescriptorProto
 
 from t4scene.protobuf import (
     common_pb2,
+    control_output_pb2,
+    control_outputs_pb2,
     objects_pb2,
     planning_output_pb2,
     perception_output_pb2,
@@ -17,6 +19,8 @@ from t4scene.protobuf import (
 def test_generated_schema_identity():
     for module in (
         common_pb2,
+        control_output_pb2,
+        control_outputs_pb2,
         objects_pb2,
         planning_output_pb2,
         perception_output_pb2,
@@ -61,6 +65,8 @@ def test_message_fields_are_numbered_in_declaration_order():
 
     for module in (
         common_pb2,
+        control_output_pb2,
+        control_outputs_pb2,
         objects_pb2,
         planning_output_pb2,
         perception_output_pb2,

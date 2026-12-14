@@ -9,6 +9,7 @@ object sequence carried by a Scene.
 [perception_output.proto](t4_scene/protobuf/perception_output.proto) defines perception observations
 and [planning_output.proto](t4_scene/protobuf/planning_output.proto) defines planning decisions.
 [control_output.proto](t4_scene/protobuf/control_output.proto) defines one control decision.
+[control_outputs.proto](t4_scene/protobuf/control_outputs.proto) groups decisions for storage.
 
 The fully qualified Scene message name is `t4scene.protobuf.T4Scene`.
 
@@ -25,8 +26,8 @@ python -m pip install .
 ```
 
 Import the generated message modules with `from t4scene.protobuf import t4_scene_pb2`
-for the Scene. Use `perception_output_pb2`, `planning_output_pb2` or
-`control_output_pb2` for module outputs and `common_pb2` for shared fields such as `NumericArray`.
+for the Scene. Use `perception_output_pb2`, `planning_output_pb2`, `control_output_pb2`
+and `control_outputs_pb2` for module outputs and `common_pb2` for shared fields such as `NumericArray`.
 
 Use serialized bytes when passing a snapshot between worker processes.
 
@@ -71,9 +72,20 @@ timestamp identifies the reference pose for its future waypoints. The command
 timestamp identifies when the controller produced its targets on the Scene
 clock. Keep both timestamps when a controller tracks an earlier plan.
 
+One control decision combines lateral and longitudinal targets at the same
+decision time. This format does not preserve separate axis timestamps or
+scheduled execution times such as Autoware's `control_time`.
+
+For storage, write a separate `ControlOutputs` batch alongside the Scene.
+Its required `ControlOutputMetadata` identifies the Scene and optionally the
+controller. Record a command once when the controller issues it. A simulator
+may apply that command for multiple steps before the next decision.
+
 Encode and decode with Python `ControlOutput.to_proto()` and
 `ControlOutput.from_proto(message)`. In C++, include
 `<t4_scene/protobuf/control_output.hpp>` and use `to_proto` and `from_proto`.
+For batches, use Python `ControlOutputs` or the corresponding C++ overloads
+in `<t4_scene/protobuf/scene.hpp>`.
 
 ## Scene representation
 
@@ -313,13 +325,14 @@ C++ `route_at(scene, row_index)` in
 pointer, or null for an unavailable observation. Public frame views retain
 ownership while providing equivalent lookup.
 
-## Planning and perception outputs
+## Stored module outputs
 
-`PlanningOutputs` and `PerceptionOutputs` each describe one module's results
-for one Scene. Join either batch to the Scene by its required `meta.scene_id`.
+`PlanningOutputs`, `ControlOutputs` and `PerceptionOutputs` each describe one module's results
+for one Scene. Join each batch to the Scene by its required `meta.scene_id`.
 Each batch contains `outputs` with distinct module timestamps on the recording
 clock. Records can fall between Scene grid timestamps. A perception record uses
-measurement time and a planning record uses trajectory origin.
+measurement time, a planning record uses trajectory origin and a control
+record uses decision time. Their counts and timestamps can differ.
 
 `meta.producer` can identify the producing module by name and optional revision.
 

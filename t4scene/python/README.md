@@ -91,6 +91,27 @@ payload = command.to_proto().SerializeToString()
 
 Read a received message with `ControlOutput.from_proto()`.
 
+## Store controller decisions for one Scene
+
+Collect commands at the controller's own frequency. Each decision must have a
+unique timestamp in the batch. Keep the Scene ID even for an empty batch.
+The producer name and revision are optional.
+
+```python
+from pathlib import Path
+from t4scene import ControlOutputMetadata, ControlOutputs, OutputProducer
+from t4scene.protobuf import control_outputs_pb2
+
+meta = ControlOutputMetadata(scene.scene_metadata.scene_id, OutputProducer("follower", "r1"))
+commands = ControlOutputs(meta, [command])
+path = Path("control_outputs.pb")
+path.write_bytes(commands.to_proto().SerializeToString())
+stored = ControlOutputs.from_proto(control_outputs_pb2.ControlOutputs.FromString(path.read_bytes()))
+```
+
+See the [Python and C++ exchange tests](../tests/test_cpp_exchange.py) for
+multiple control ticks and optional targets.
+
 ## Read goals and Scene registration
 
 Read the current goal from `scene.goal_pose_3d` or another row's goal from

@@ -24,10 +24,11 @@ python -m pytest ros2/t4scene_ros/test
   future point retains its time offset. Supply a tuple of speed, acceleration
   and tire angle to insert an extra point at time zero. Omit it to start at
   the first predicted point. Callers choose candidates and fill missing motion.
-- `to_control(output)` and `from_control(message)` use the command stamp and
-  the ROS presence flags. They preserve the difference between absent and zero
-  targets within the precision of ROS float32. Independent actuator execution
-  times are outside this mapping.
+- `from_control(message)` reads the top-level `Control.stamp` as the single
+  decision time. `to_control(output)` writes it to the top-level, lateral and
+  longitudinal stamps. Separate axis stamps and `control_time` values do not
+  round-trip. The ROS presence flags distinguish absent targets from explicit
+  zeros within the precision of ROS float32.
 
 Use NumPy snapshots for message conversion. Convert tensors explicitly at the
 application boundary. See [the executable examples](test/test_messages.py).

@@ -50,8 +50,9 @@ print(restored.current_frame.ego_status.ego_velocity_3d.tolist())
 ```
 
 A `T4Scene` describes one input and carries whole-Scene tags in its metadata.
-Perception and planning results travel independently as `PerceptionOutputs` and
-`PlanningOutputs`. Each batch identifies its input by `meta.scene_id`.
+Store each module's results separately as `PerceptionOutputs`, `PlanningOutputs`
+or `ControlOutputs`. Each batch identifies its input by `meta.scene_id` and
+can use its own decision or measurement times.
 
 ## Use T4Scene in your project
 

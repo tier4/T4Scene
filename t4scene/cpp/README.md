@@ -55,6 +55,14 @@ decision timestamp, target tire angle and target longitudinal velocity on
 read a received message with `t4scene::protobuf::from_proto()`. The target
 angle uses radians and is positive for a left turn.
 
+To store a controller's decisions for one Scene, include
+`<t4_scene/protobuf/scene.hpp>`. Create a
+`t4scene::ControlOutputs batch{{scene.scene_metadata.scene_id}}` and append each
+command to `batch.outputs` once. Set `batch.meta.producer` to an optional
+`t4scene::OutputProducer` for provenance. Use the same `to_proto()` and
+`from_proto()` functions for the batch. Each command requires a distinct
+decision time, independent of the planning timestamps.
+
 ## Build a downstream application
 
 In a new application directory, save this as `main.cpp`. The Scene has one

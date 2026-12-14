@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from t4scene import ControlOutput
-from t4scene.protobuf import control_output_pb2
+from t4scene import ControlOutput, ControlOutputMetadata, ControlOutputs, OutputProducer
+from t4scene.protobuf import control_output_pb2, control_outputs_pb2
 
 
 def test_control_targets_keep_absence_distinct_from_zero():
@@ -31,3 +31,26 @@ def test_control_targets_refuse_nonfinite_commands():
     wire.steering_tire_angle_rad = float("inf")
     with pytest.raises(ValueError, match="steering_tire_angle_rad"):
         ControlOutput.from_proto(wire)
+
+
+def test_empty_control_batch_still_identifies_its_scene():
+    batch = ControlOutputs(ControlOutputMetadata("scene-1"))
+    wire = control_outputs_pb2.ControlOutputs.FromString(batch.to_proto().SerializeToString())
+    assert not wire.meta.HasField("producer")
+    assert ControlOutputs.from_proto(wire) == batch
+    with pytest.raises(ValueError, match="meta"):
+        ControlOutputs.from_proto(control_outputs_pb2.ControlOutputs())
+
+
+def test_control_batch_checks_identity_and_unique_decisions_on_write():
+    decision = ControlOutput(0, 0.0, 1.0)
+    batch = ControlOutputs(ControlOutputMetadata("scene-1"), [decision, decision])
+    with pytest.raises(ValueError, match="duplicate"):
+        batch.to_proto()
+    batch.outputs = [decision]
+    batch.meta.producer = OutputProducer("controller", "")
+    with pytest.raises(ValueError, match="producer"):
+        batch.to_proto()
+    batch.meta = ControlOutputMetadata("")
+    with pytest.raises(ValueError, match="scene_id"):
+        batch.to_proto()

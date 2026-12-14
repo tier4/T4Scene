@@ -1,5 +1,7 @@
 #pragma once
 #include <limits>
+#include <t4_scene/protobuf/control_output.hpp>
+#include <t4_scene/protobuf/control_outputs.pb.h>
 #include <t4_scene/protobuf/perception_output.pb.h>
 #include <t4_scene/protobuf/planning_output.pb.h>
 
@@ -1174,6 +1176,26 @@ to_proto(const ::t4scene::PerceptionOutputs &batch) {
 inline ::t4scene::PerceptionOutputs
 from_proto(const wire::PerceptionOutputs &message) {
   auto batch = record_io::read(message);
+  batch.validate();
+  return batch;
+}
+inline wire::ControlOutputs to_proto(const ::t4scene::ControlOutputs &batch) {
+  batch.validate();
+  wire::ControlOutputs message;
+  record_io::write_output_identity(batch.meta, *message.mutable_meta());
+  for (const auto &row : batch.outputs)
+    record_io::write(row, *message.add_outputs());
+  return message;
+}
+inline ::t4scene::ControlOutputs
+from_proto(const wire::ControlOutputs &message) {
+  if (!message.has_meta())
+    throw std::invalid_argument("output meta is required");
+  ::t4scene::ControlOutputs batch;
+  record_io::read_output_identity(message.meta(), batch.meta);
+  batch.outputs.reserve(message.outputs_size());
+  for (const auto &row : message.outputs())
+    batch.outputs.push_back(record_io::read(row));
   batch.validate();
   return batch;
 }

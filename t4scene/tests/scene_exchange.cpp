@@ -75,6 +75,12 @@ int main(int argc, char **argv) {
       write_file(argv[3], codec::serialize(codec::to_proto(command)));
       return 0;
     }
+    if (argc == 4 && std::string(argv[1]) == "--controls") {
+      const auto batch = codec::from_proto(
+          codec::parse<wire::ControlOutputs>(read_file(argv[2])));
+      write_file(argv[3], codec::serialize(codec::to_proto(batch)));
+      return 0;
+    }
     if (argc == 4 && std::string(argv[1]) == "--perception") {
       auto batch = codec::from_proto(
           codec::parse<wire::PerceptionOutputs>(read_file(argv[2])));
@@ -90,7 +96,8 @@ int main(int argc, char **argv) {
       throw std::invalid_argument(
           "usage: scene_exchange INPUT.pb|--make "
           "OUTPUT.pb [START STOP | X Y YAW] or INPUT.pb --require [FIELD ...] "
-          "or --outputs INPUT.pb|--make OUTPUT.pb or --control INPUT.pb OUTPUT.pb");
+          "or --outputs INPUT.pb|--make OUTPUT.pb "
+          "or --control|--controls|--perception INPUT.pb OUTPUT.pb");
     T4Scene scene;
     if (std::string(argv[1]) == "--make") {
       scene = native_scene();

@@ -1,9 +1,11 @@
-"""A trajectory follower's targets for one control decision."""
+"""A trajectory follower's individual decisions and stored outputs for one Scene."""
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from math import isfinite
 from numbers import Real
 
+from .output import _OutputMetadata, validate_output_keys
 from .timestamps import as_int64
 
 _REQUIRED = ("timestamp_ns", "steering_tire_angle_rad", "velocity_mps")
@@ -63,3 +65,57 @@ class ControlOutput:
         if validate:
             value.validate()
         return value
+
+
+@dataclass(slots=True)
+class ControlOutputMetadata(_OutputMetadata):
+    """Identify the input Scene and optionally the controller that produced the commands."""
+
+    def to_proto(self):
+        from t4scene.protobuf import control_outputs_pb2
+
+        message = control_outputs_pb2.ControlOutputMetadata()
+        self._write_identity(message)
+        return message
+
+    @classmethod
+    def from_proto(cls, message):
+        return cls(message.scene_id, cls._read_producer(message))
+
+
+@dataclass(slots=True)
+class ControlOutputs:
+    """One controller's decisions for a Scene, independent of the planning cadence."""
+
+    meta: ControlOutputMetadata
+    outputs: Sequence[ControlOutput] = field(default_factory=list)
+
+    def validate(self) -> None:
+        if not isinstance(self.meta, ControlOutputMetadata):
+            raise ValueError("expected ControlOutputMetadata")
+        self.meta.validate()
+        validate_output_keys(self.outputs, ControlOutput)
+        for row in self.outputs:
+            row.validate()
+
+    def to_proto(self, *, validate=True):
+        from t4scene.protobuf import control_outputs_pb2
+
+        if validate:
+            self.validate()
+        return control_outputs_pb2.ControlOutputs(
+            meta=self.meta.to_proto(),
+            outputs=[row.to_proto(validate=False) for row in self.outputs],
+        )
+
+    @classmethod
+    def from_proto(cls, message, *, validate=True):
+        if not message.HasField("meta"):
+            raise ValueError("output meta is required")
+        batch = cls(
+            ControlOutputMetadata.from_proto(message.meta),
+            [ControlOutput.from_proto(row, validate=False) for row in message.outputs],
+        )
+        if validate:
+            batch.validate()
+        return batch
