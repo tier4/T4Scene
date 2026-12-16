@@ -11,6 +11,8 @@ compatibility.
 - `PlanningOutput` supports optional velocity, acceleration and front wheel angle
   targets. Pose-only plans remain valid. Upgrade readers before editing plans
   with motion targets, since older editable records discard unknown fields.
+  Rebuild C++ consumers. If you unpack `PlanningOutput` with a five-name
+  structured binding, switch to named field access to allow for new fields.
 - Python callers can use `PlanningOutput.validate_batch(plans)` to check
   predictions across independent Scenes, including ones with the same timestamp.
 - [`t4scene_ros`](ros2/t4scene_ros/README.md) converts `Odometry`, `SteeringReport`,

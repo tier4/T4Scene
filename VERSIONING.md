@@ -16,7 +16,9 @@ and patches for compatible fixes. Publish corrections as a new release.
 The version covers the documented Python and C++ APIs, ROS2 generator API and
 configuration, and [Protobuf wire contract](t4scene/proto/README.md). Rebuild C++
 consumers against the release they use. A C++ project can request one with
-`find_package(t4scene X.Y CONFIG REQUIRED)`.
+`find_package(t4scene X.Y CONFIG REQUIRED)`. A minor release may add build
+dependencies. The [changelog](CHANGELOG.md) lists them and any changes needed
+to build the affected packages.
 
 Preserve the numbers and meanings of released Protobuf fields. When retiring
 a released field, reserve its number and name. Treat changes to units,
