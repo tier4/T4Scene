@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Generic, Sequence, TypeVar
 
-from .output import _OutputMetadata, validate_output_keys
+from .output import _OutputMetadata, read_outputs, validate_output_header
 
 import numpy as np
 
@@ -127,14 +127,8 @@ class PerceptionOutputs:
     meta: PerceptionOutputMetadata
     outputs: Sequence[PerceptionOutput] = field(default_factory=list)
 
-    def _validate_header(self):
-        validate_output_keys(self.outputs, PerceptionOutput)
-        if not isinstance(self.meta, PerceptionOutputMetadata):
-            raise ValueError("expected PerceptionOutputMetadata")
-        self.meta.validate()
-
     def validate(self):
-        self._validate_header()
+        validate_output_header(self, PerceptionOutputMetadata, PerceptionOutput)
         for row in self.outputs:
             row._validate(self.meta.source_label_names)
 
@@ -142,7 +136,7 @@ class PerceptionOutputs:
         from t4scene.protobuf import perception_output_pb2
 
         if validate:
-            self._validate_header()
+            validate_output_header(self, PerceptionOutputMetadata, PerceptionOutput)
         return perception_output_pb2.PerceptionOutputs(
             meta=self.meta.to_proto(),
             outputs=[
@@ -153,12 +147,6 @@ class PerceptionOutputs:
 
     @classmethod
     def from_proto(cls, message, *, validate=True):
-        if not message.HasField("meta"):
-            raise ValueError("output meta is required")
-        batch = cls(
-            PerceptionOutputMetadata.from_proto(message.meta),
-            [PerceptionOutput.from_proto(row, validate=False) for row in message.outputs],
+        return read_outputs(
+            cls, message, PerceptionOutputMetadata, PerceptionOutput, validate=validate
         )
-        if validate:
-            batch.validate()
-        return batch

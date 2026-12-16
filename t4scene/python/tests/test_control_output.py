@@ -54,3 +54,13 @@ def test_control_batch_checks_identity_and_unique_decisions_on_write():
     batch.meta = ControlOutputMetadata("")
     with pytest.raises(ValueError, match="scene_id"):
         batch.to_proto()
+
+
+def test_control_batch_decode_preserves_producer_and_defers_duplicate_check_when_requested():
+    meta = ControlOutputMetadata("scene-1", OutputProducer("controller", "r1"))
+    command = ControlOutput(0, 0.0, 1.0, jerk_mps3=0.0)
+    repeated = ControlOutputs(meta, [command, command])
+    message = repeated.to_proto(validate=False)
+    with pytest.raises(ValueError, match="duplicate ControlOutput timestamp_ns"):
+        ControlOutputs.from_proto(message)
+    assert ControlOutputs.from_proto(message, validate=False) == repeated

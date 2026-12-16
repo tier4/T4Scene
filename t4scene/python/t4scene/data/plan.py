@@ -9,7 +9,7 @@ import numpy as np
 
 from .array_ops import Array, contains_tensor, to_numpy, validate_snapshot
 from .ego import TurnIndicator
-from .output import _OutputMetadata, validate_output_keys
+from .output import _OutputMetadata, read_outputs, validate_output_header
 from .timestamps import as_int64
 
 _INT64_MAX = (1 << 63) - 1
@@ -107,10 +107,6 @@ class PlanningOutputMetadata(_OutputMetadata):
         self._write_identity(msg)
         return msg
 
-    @classmethod
-    def from_proto(cls, msg):
-        return cls(msg.scene_id, cls._read_producer(msg))
-
 
 @dataclass(slots=True)
 class PlanningOutputs:
@@ -119,21 +115,15 @@ class PlanningOutputs:
     meta: PlanningOutputMetadata
     outputs: Sequence[PlanningOutput] = field(default_factory=list)
 
-    def _validate_header(self):
-        validate_output_keys(self.outputs, PlanningOutput)
-        if not isinstance(self.meta, PlanningOutputMetadata):
-            raise ValueError("expected PlanningOutputMetadata")
-        self.meta.validate()
-
     def validate(self):
-        self._validate_header()
+        validate_output_header(self, PlanningOutputMetadata, PlanningOutput)
         PlanningOutput.validate_batch(self.outputs)
 
     def to_proto(self, *, validate=True):
         from t4scene.protobuf import planning_output_pb2
 
         if validate:
-            self._validate_header()
+            validate_output_header(self, PlanningOutputMetadata, PlanningOutput)
         return planning_output_pb2.PlanningOutputs(
             meta=self.meta.to_proto(),
             outputs=[row.to_proto(validate=validate) for row in self.outputs],
@@ -141,12 +131,4 @@ class PlanningOutputs:
 
     @classmethod
     def from_proto(cls, message, *, validate=True):
-        if not message.HasField("meta"):
-            raise ValueError("output meta is required")
-        batch = cls(
-            PlanningOutputMetadata.from_proto(message.meta),
-            [PlanningOutput.from_proto(row, validate=False) for row in message.outputs],
-        )
-        if validate:
-            batch.validate()
-        return batch
+        return read_outputs(cls, message, PlanningOutputMetadata, PlanningOutput, validate=validate)

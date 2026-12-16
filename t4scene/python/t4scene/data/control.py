@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from math import isfinite
 from numbers import Real
 
-from .output import _OutputMetadata, validate_output_keys
+from .output import _OutputMetadata, read_outputs, validate_output_header
 from .timestamps import as_int64
 
 _REQUIRED = ("timestamp_ns", "steering_tire_angle_rad", "velocity_mps")
@@ -78,10 +78,6 @@ class ControlOutputMetadata(_OutputMetadata):
         self._write_identity(message)
         return message
 
-    @classmethod
-    def from_proto(cls, message):
-        return cls(message.scene_id, cls._read_producer(message))
-
 
 @dataclass(slots=True)
 class ControlOutputs:
@@ -91,10 +87,7 @@ class ControlOutputs:
     outputs: Sequence[ControlOutput] = field(default_factory=list)
 
     def validate(self) -> None:
-        if not isinstance(self.meta, ControlOutputMetadata):
-            raise ValueError("expected ControlOutputMetadata")
-        self.meta.validate()
-        validate_output_keys(self.outputs, ControlOutput)
+        validate_output_header(self, ControlOutputMetadata, ControlOutput)
         for row in self.outputs:
             row.validate()
 
@@ -110,12 +103,4 @@ class ControlOutputs:
 
     @classmethod
     def from_proto(cls, message, *, validate=True):
-        if not message.HasField("meta"):
-            raise ValueError("output meta is required")
-        batch = cls(
-            ControlOutputMetadata.from_proto(message.meta),
-            [ControlOutput.from_proto(row, validate=False) for row in message.outputs],
-        )
-        if validate:
-            batch.validate()
-        return batch
+        return read_outputs(cls, message, ControlOutputMetadata, ControlOutput, validate=validate)
