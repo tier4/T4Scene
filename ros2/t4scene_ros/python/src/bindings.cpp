@@ -122,14 +122,60 @@ PYBIND11_MODULE(_native, m) {
     const auto time = stamp(ns);
     return py::make_tuple(time.sec, time.nanosec);
   });
-  m.def("to_control", [](const std::string &data) {
-    return encode(to_control(output<pb::ControlOutput>(data)));
+  // A Control contains only scalars. Pass them directly across the binding
+  // and keep timestamp, float32 and presence semantics in the C++ converters.
+  m.def("to_control", [](const py::object &value, const py::object &message) {
+    const auto msg = to_control(
+        {value.attr("timestamp_ns").cast<int64_t>(),
+         value.attr("steering_tire_angle_rad").cast<double>(),
+         value.attr("velocity_mps").cast<double>(),
+         value.attr("acceleration_mps2").cast<std::optional<double>>(),
+         value.attr("steering_tire_rotation_rate_radps")
+             .cast<std::optional<double>>(),
+         value.attr("jerk_mps3").cast<std::optional<double>>()});
+    const auto lat = message.attr("lateral");
+    const auto lon = message.attr("longitudinal");
+    for (auto time :
+         {message.attr("stamp"), lat.attr("stamp"), lon.attr("stamp")}) {
+      time.attr("sec") = msg.stamp.sec;
+      time.attr("nanosec") = msg.stamp.nanosec;
+    }
+    lat.attr("steering_tire_angle") = msg.lateral.steering_tire_angle;
+    lat.attr("steering_tire_rotation_rate") =
+        msg.lateral.steering_tire_rotation_rate;
+    lat.attr("is_defined_steering_tire_rotation_rate") =
+        msg.lateral.is_defined_steering_tire_rotation_rate;
+    lon.attr("velocity") = msg.longitudinal.velocity;
+    lon.attr("acceleration") = msg.longitudinal.acceleration;
+    lon.attr("is_defined_acceleration") =
+        msg.longitudinal.is_defined_acceleration;
+    lon.attr("jerk") = msg.longitudinal.jerk;
+    lon.attr("is_defined_jerk") = msg.longitudinal.is_defined_jerk;
   });
-  m.def("from_control", [](const std::string &data) {
-    return py::bytes(
-        pb::to_proto(
-            from_control(decode<autoware_control_msgs::msg::Control>(data)))
-            .SerializeAsString());
+  m.def("from_control", [](const py::object &message) {
+    autoware_control_msgs::msg::Control msg;
+    const auto time = message.attr("stamp");
+    const auto lat = message.attr("lateral");
+    const auto lon = message.attr("longitudinal");
+    msg.stamp.sec = time.attr("sec").cast<int32_t>();
+    msg.stamp.nanosec = time.attr("nanosec").cast<uint32_t>();
+    msg.lateral.steering_tire_angle =
+        lat.attr("steering_tire_angle").cast<float>();
+    msg.lateral.steering_tire_rotation_rate =
+        lat.attr("steering_tire_rotation_rate").cast<float>();
+    msg.lateral.is_defined_steering_tire_rotation_rate =
+        lat.attr("is_defined_steering_tire_rotation_rate").cast<bool>();
+    msg.longitudinal.velocity = lon.attr("velocity").cast<float>();
+    msg.longitudinal.acceleration = lon.attr("acceleration").cast<float>();
+    msg.longitudinal.is_defined_acceleration =
+        lon.attr("is_defined_acceleration").cast<bool>();
+    msg.longitudinal.jerk = lon.attr("jerk").cast<float>();
+    msg.longitudinal.is_defined_jerk = lon.attr("is_defined_jerk").cast<bool>();
+    const auto result = from_control(msg);
+    return py::make_tuple(result.timestamp_ns, result.steering_tire_angle_rad,
+                          result.velocity_mps, result.acceleration_mps2,
+                          result.steering_tire_rotation_rate_radps,
+                          result.jerk_mps3);
   });
   m.def("to_trajectory",
         [](const std::string &data, const Pose2D &anchor,

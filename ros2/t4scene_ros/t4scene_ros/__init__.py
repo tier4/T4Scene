@@ -14,7 +14,7 @@ from t4scene import ControlOutput, PlanningOutput
 from t4scene.data.array_ops import contains_tensor, to_numpy
 from t4scene.data.ego import EgoStatus
 from t4scene.data.timestamps import as_int64
-from t4scene.protobuf import control_output_pb2, planning_output_pb2
+from t4scene.protobuf import planning_output_pb2
 
 from . import _native
 
@@ -25,9 +25,13 @@ def stamp(ns: int) -> Time:
     return Time(sec=sec, nanosec=nsec)
 
 
-def _serialize(message, expected):
+def _check_type(message, expected):
     if not isinstance(message, expected):
         raise TypeError(f"expected {expected.__name__}, got {type(message).__name__}")
+
+
+def _serialize(message, expected):
+    _check_type(message, expected)
     return serialize_message(message)
 
 
@@ -151,11 +155,13 @@ def from_trajectory(message: Trajectory, world_from_ego: Sequence[float]) -> Pla
 
 def to_control(output: ControlOutput) -> Control:
     """Encode the command, preserving explicit zero and optional field presence."""
-    data = _native.to_control(output.to_proto().SerializeToString())
-    return deserialize_message(data, Control)
+    output.validate()
+    message = Control()
+    _native.to_control(output, message)
+    return message
 
 
 def from_control(message: Control) -> ControlOutput:
     """Read a command using the top-level decision stamp and ROS presence flags."""
-    data = _native.from_control(_serialize(message, Control))
-    return ControlOutput.from_proto(control_output_pb2.ControlOutput.FromString(data))
+    _check_type(message, Control)
+    return ControlOutput(*_native.from_control(message))

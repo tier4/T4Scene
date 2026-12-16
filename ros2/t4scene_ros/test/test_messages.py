@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from autoware_control_msgs.msg import Control
 from t4scene import ControlOutput, PlanningOutput
 from t4scene.data.ego import EgoStatus
 from t4scene_ros import (
@@ -38,6 +39,36 @@ def test_command_presence_survives_roundtrip(optional):
     assert from_control(message).acceleration_mps2 is None
 
 
+@pytest.mark.parametrize("acceleration", [None, -0.3])
+@pytest.mark.parametrize("rate", [None, 0.4])
+@pytest.mark.parametrize("jerk", [None, -0.7])
+def test_control_rounds_each_defined_target_to_ros_float32(acceleration, rate, jerk):
+    output = ControlOutput(-1, 0.1, -2.2, acceleration, rate, jerk)
+    message = to_control(output)
+    lat, lon = message.lateral, message.longitudinal
+    assert lat.stamp == lon.stamp == message.stamp == stamp(-1)
+    assert lon.is_defined_acceleration == (acceleration is not None)
+    assert lat.is_defined_steering_tire_rotation_rate == (rate is not None)
+    assert lon.is_defined_jerk == (jerk is not None)
+    assert lat.steering_tire_angle == float(np.float32(0.1))
+    assert lon.velocity == float(np.float32(-2.2))
+    assert lon.acceleration == float(np.float32(acceleration or 0.0))
+    assert lat.steering_tire_rotation_rate == float(np.float32(rate or 0.0))
+    assert lon.jerk == float(np.float32(jerk or 0.0))
+
+    # A locally populated ROS message can still hold Python's full precision.
+    lat.steering_tire_angle, lon.velocity = 0.1, -2.2
+    lon.acceleration, lat.steering_tire_rotation_rate, lon.jerk = -0.3, 0.4, -0.7
+    assert from_control(message) == ControlOutput(
+        -1,
+        float(np.float32(0.1)),
+        float(np.float32(-2.2)),
+        None if acceleration is None else float(np.float32(-0.3)),
+        None if rate is None else float(np.float32(0.4)),
+        None if jerk is None else float(np.float32(-0.7)),
+    )
+
+
 def test_invalid_time_and_narrowing_are_reported():
     with pytest.raises(ValueError, match="range"):
         stamp(2**31 * 1_000_000_000)
@@ -45,6 +76,52 @@ def test_invalid_time_and_narrowing_are_reported():
         to_control(ControlOutput(0, 1e100, 1.0))
     with pytest.raises(TypeError, match="Control"):
         from_control(stamp(0))
+
+
+@pytest.mark.parametrize("ns", [True, 1.5, -(2**31) * 10**9 - 1, 2**31 * 10**9])
+def test_control_requires_an_integer_timestamp_in_ros_range(ns):
+    with pytest.raises(ValueError):
+        to_control(ControlOutput(ns, 0.0, 0.0))
+
+
+def test_control_rejects_invalid_decision_stamp():
+    message = Control()
+    message.stamp.nanosec = 1_000_000_000
+    with pytest.raises(ValueError):
+        from_control(message)
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        ControlOutput(0, math.nan, 1.0),
+        ControlOutput(0, 0.1, math.inf),
+        ControlOutput(0, 0.1, 1.0, acceleration_mps2=-1e100),
+        ControlOutput(0, 0.1, 1.0, steering_tire_rotation_rate_radps=math.nan),
+        ControlOutput(0, 0.1, 1.0, jerk_mps3=math.inf),
+    ],
+)
+def test_control_rejects_invalid_targets(output):
+    with pytest.raises(ValueError):
+        to_control(output)
+
+
+@pytest.mark.parametrize(
+    "axis,field",
+    [
+        ("longitudinal", "acceleration"),
+        ("lateral", "steering_tire_rotation_rate"),
+        ("longitudinal", "jerk"),
+    ],
+)
+def test_control_only_checks_defined_optional_payloads(axis, field):
+    message = Control()
+    command = getattr(message, axis)
+    setattr(command, field, math.nan)
+    assert from_control(message) == ControlOutput(0, 0.0, 0.0)
+    setattr(command, f"is_defined_{field}", True)
+    with pytest.raises(ValueError):
+        from_control(message)
 
 
 def test_individual_measurements_use_their_own_clocks_and_axes():

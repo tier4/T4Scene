@@ -126,3 +126,5 @@ Control acceleration stays forward-positive.
 longitudinal stamps. Separate axis stamps and scheduled execution times
 are omitted. Optional targets distinguish absence from an explicit zero.
 ROS float32 fields round to their supported precision and reject overflow.
+Python passes command scalars directly to the C++ converters. Neither direction
+requires a Protobuf or ROS serialization step for a single command.
