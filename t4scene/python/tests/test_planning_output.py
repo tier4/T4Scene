@@ -276,3 +276,38 @@ def test_validation_accepts_independent_grids_and_checks_every_tensor_candidate(
     plans[1].front_wheel_angle_rad = torch.zeros(2, 3)
     with pytest.raises(ValueError, match="one value per candidate and pose"):
         PlanningOutput.validate_batch(plans)
+
+
+def test_plan_validation_preserves_half_precision_inputs_under_autocast():
+    torch = pytest.importorskip("torch")
+    poses = torch.zeros((1, 2, 3), dtype=torch.float16, requires_grad=True)
+    plans = [_plan(1, 10, poses), _plan(2, 10, poses + 1)]
+    batch = PlanningOutputs(PlanningOutputMetadata("drive/0001"), plans)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        plans[0].validate()
+        PlanningOutput.validate_batch(plans=plans)
+        batch.validate()
+        plans[1].acceleration_mps2 = torch.tensor([[0.0, float("inf")]])
+        with pytest.raises(ValueError, match="acceleration_mps2"):
+            batch.validate()
+    assert plans[0].poses is poses and poses.requires_grad
+
+
+def test_both_batch_validators_take_one_snapshot(monkeypatch):
+    torch = pytest.importorskip("torch")
+    from t4scene.data import array_ops
+
+    plans = [_plan(t, 10, torch.tensor(_poses())) for t in (1, 2)]
+    batch = PlanningOutputs(PlanningOutputMetadata("drive/0001"), plans)
+    snapshots = []
+    to_numpy = array_ops.to_numpy
+
+    def count_snapshots(value, **kwargs):
+        snapshots.append(value)
+        return to_numpy(value, **kwargs)
+
+    monkeypatch.setattr(array_ops, "to_numpy", count_snapshots)
+    PlanningOutput.validate_batch(plans)
+    assert len(snapshots) == 1
+    batch.validate()
+    assert len(snapshots) == 2

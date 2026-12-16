@@ -11,6 +11,8 @@ compatibility.
 - `PlanningOutput` supports optional velocity, acceleration and front wheel angle
   targets. Pose-only plans remain valid. Upgrade readers before editing plans
   with motion targets, since older editable records discard unknown fields.
+- Python callers can use `PlanningOutput.validate_batch(plans)` to check
+  predictions across independent Scenes, including ones with the same timestamp.
 - The optional `t4scene_ros` package converts feedback and trajectories to ROS 2
   messages and converts control commands in both directions. The SDK remains
   independent of ROS 2.
