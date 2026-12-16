@@ -7,7 +7,7 @@
   <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
-  <depend>t4scene</depend>
+  <depend version_gte="1.1.0">t4scene</depend>
   <depend>eigen</depend>
   <depend>builtin_interfaces</depend>
   <depend>nav_msgs</depend>
@@ -21,5 +21,6 @@
   <exec_depend>rclpy</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>python3-venv</test_depend>
   <export><build_type>ament_cmake</build_type></export>
 </package>

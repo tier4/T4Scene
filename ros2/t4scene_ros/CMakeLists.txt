@@ -9,7 +9,7 @@ find_package(nav_msgs REQUIRED)
 find_package(autoware_control_msgs REQUIRED)
 find_package(autoware_planning_msgs REQUIRED)
 find_package(autoware_vehicle_msgs REQUIRED)
-find_package(t4scene CONFIG REQUIRED)
+include(cmake/t4scene_dependency.cmake)
 
 add_library(t4scene_ros SHARED
   cpp/src/ego.cpp
@@ -46,11 +46,15 @@ if(BUILD_TESTING)
   add_subdirectory(cpp/tests)
   if(T4SCENE_ROS_PYTHON)
     find_package(ament_cmake_pytest REQUIRED)
-    ament_add_pytest_test(test_messages test)
+    set(T4SCENE_ROS_TEST_PYTHON "${Python3_EXECUTABLE}" CACHE FILEPATH
+      "Python interpreter with pytest and the matching t4scene wheel")
+    ament_add_pytest_test(test_messages test
+      PYTHON_EXECUTABLE "${T4SCENE_ROS_TEST_PYTHON}"
+      ENV "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1")
   endif()
 endif()
 
 ament_export_targets(t4scene_rosTargets HAS_LIBRARY_TARGET NAMESPACE "t4scene::ros2::")
 ament_export_dependencies(t4scene Eigen3 builtin_interfaces geometry_msgs nav_msgs
   autoware_control_msgs autoware_planning_msgs autoware_vehicle_msgs)
-ament_package()
+ament_package(CONFIG_EXTRAS "cmake/t4scene_dependency.cmake")

@@ -16,7 +16,7 @@
   <depend>rosbag2_cpp</depend>
   <depend>rosbag2_compression</depend>
   <depend>rosbag2_storage</depend>
-  <depend>t4scene</depend>
+  <depend version_gte="1.1.0">t4scene</depend>
   <depend>t4scene_ros</depend>
   <build_depend>pkg-config</build_depend>
   <depend>uuid</depend>

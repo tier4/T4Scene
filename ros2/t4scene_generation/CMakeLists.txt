@@ -16,7 +16,7 @@ find_package(rosbag2_cpp REQUIRED)
 find_package(rosbag2_compression REQUIRED)
 find_package(rosbag2_storage REQUIRED)
 # Let Humble initialize its XML vendor before a maps-enabled SDK finds Lanelet2.
-find_package(t4scene CONFIG REQUIRED)
+find_package(t4scene 1.1 CONFIG REQUIRED)
 find_package(t4scene_ros CONFIG REQUIRED)
 
 add_library(t4scene_generation SHARED cpp/src/generator.cpp cpp/src/config.cpp cpp/src/bag.cpp cpp/src/observations.cpp)

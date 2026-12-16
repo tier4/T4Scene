@@ -16,19 +16,35 @@ reading and Scene assembly. The standalone SDK has no ROS dependency.
 
 ## Build and use
 
-Install the [C++ SDK prerequisites](../../t4scene/cpp/README.md#install-the-sdk),
+The conversion library needs T4Scene SDK 1.1 or later for control commands
+and trajectory targets. Install the [C++ SDK prerequisites](../../t4scene/cpp/README.md#install-the-sdk),
 Eigen3, ament, `builtin_interfaces` and the message packages above. Python
 bindings also use `ament_cmake_python`, pybind11, Python development headers,
-`rclcpp` and `rclpy`. From the checkout in a sourced ROS 2 Humble environment,
-build both the C++ SDK and the conversion library with colcon.
+`rclcpp` and `rclpy`. For tests on Ubuntu 22.04, install `python3-venv` and
+`ros-humble-ament-cmake-pytest`.
+
+Run these commands from the repository root. Keep ROS build tools on the
+system Python and install the matching SDK wheel and pytest in a virtual
+environment. `T4SCENE_ROS_TEST_PYTHON` selects the interpreter for the
+registered Python test and defaults to the build interpreter.
 
 ```bash
-colcon build --base-paths . --packages-up-to t4scene_ros \
-  --cmake-args -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3
-source install/local_setup.bash
+source /opt/ros/humble/setup.bash
 /usr/bin/python3 -m venv .venv
 .venv/bin/pip install . pytest
-.venv/bin/python -m pytest ros2/t4scene_ros/test
+colcon build --base-paths . --packages-up-to t4scene_ros \
+  --cmake-args -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3 \
+    -DT4SCENE_ROS_TEST_PYTHON="$PWD/.venv/bin/python"
+source install/local_setup.bash
+colcon test --packages-select t4scene_ros --return-code-on-test-failure
+colcon test-result --verbose
+```
+
+To run just the Python tests, disable automatic loading of unrelated ROS
+pytest plugins, as the registered test does.
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest ros2/t4scene_ros/test
 ```
 
 C++ applications add `<depend>t4scene_ros</depend>` to their manifest and
