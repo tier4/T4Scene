@@ -817,8 +817,8 @@ class InstalledGenerationTest(unittest.TestCase):
             scene.current_frame.annotations.boxes.dimensions.tolist(),
             [[2.0, 4.0, 1.0], [0.0, 0.0, 0.0]],
         )
-        self.assertEqual(scene.traffic_lights.values.group_ids.tolist(), [17, 17, 17])
-        self.assertEqual(scene.traffic_lights.values.element_colors.tolist(), [3, 3, 3])
+        self.assertEqual(scene.traffic_lights.values.group_ids.tolist(), [17, 17, 17, 17])
+        self.assertEqual(scene.traffic_lights.values.element_colors.tolist(), [3, 3, 3, 3])
         self.assertEqual(scene.routes.indices.tolist(), [-1, 0, 0, 0, 0])
         self.assertEqual(scene.routes.rows[0].segments[0].preferred_lane_id, 42)
         self.assertEqual(float(scene.goal_poses_3d[4, 0, 3]), 9.0)
@@ -863,6 +863,8 @@ class InstalledGenerationTest(unittest.TestCase):
                 self.assertTrue(builder.ingest(lights(1, anchor), anchor))
                 self.assertTrue(builder.ingest(lights(2, anchor - STEP // 2), anchor + 1))
                 self.assertTrue(builder.ingest(lights(3, anchor - STEP), anchor + 2))
+                self.assertTrue(builder.ingest(lights(4, anchor - 3 * STEP), anchor + 3))
+                self.assertTrue(builder.ingest(lights(5, anchor - 3 * STEP - 1), anchor + 4))
                 scene = (
                     builder.build_range("sample")
                     if preset == "range.yaml"
@@ -873,8 +875,8 @@ class InstalledGenerationTest(unittest.TestCase):
                     scene.frame_at(times.index(row)).traffic_lights.group_ids.tolist()
                     for row in (anchor - STEP, anchor)
                 ]
-                # Each preset keeps every group's latest message within 200 ms.
-                self.assertEqual(groups, [[3], [1, 2, 3]])
+                # Every preset includes the 300 ms boundary and drops the older group.
+                self.assertEqual(groups, [[3, 4, 5], [1, 2, 3, 4]])
 
     def test_traffic_lights_per_group(self):
         def lights(stamp_ns, *groups):
@@ -891,7 +893,7 @@ class InstalledGenerationTest(unittest.TestCase):
             return msg
 
         template = (CONFIGS / "range.yaml").read_text()
-        per_group = "traffic_lights: {method: previous_per_group, max_age_ns: 200000000}"
+        per_group = "traffic_lights: {method: previous_per_group, max_age_ns: 300000000}"
         messages = [
             # Publisher A lists groups 1 and 2, publisher B only group 1.
             lights(10 * STEP - 50_000_000, (1, 3), (2, 1)),
@@ -968,10 +970,10 @@ class InstalledGenerationTest(unittest.TestCase):
         # Group 1 comes from B's newer message, unknown included; group 2 from A's.
         self.assertEqual(row(scene, 10), (10 * STEP, [1, 2], [0, 1], [10 * STEP, early]))
         self.assertEqual(row(scene, 11), (10 * STEP, [1, 2], [0, 1], [10 * STEP, early]))
-        # A's message is now older than the limit.
-        self.assertEqual(row(scene, 12), (10 * STEP, [1], [0], [10 * STEP]))
-        self.assertEqual(row(scene, 13), (13 * STEP, [2], [3], [13 * STEP]))
-        self.assertIsNone(row(scene, 16))
+        self.assertEqual(row(scene, 12), (10 * STEP, [1, 2], [0, 1], [10 * STEP, early]))
+        self.assertEqual(row(scene, 13), (13 * STEP, [2, 1], [3, 0], [13 * STEP, 10 * STEP]))
+        self.assertEqual(row(scene, 16), (13 * STEP, [2], [3], [13 * STEP]))
+        self.assertIsNone(row(scene, 17))
         empty = scene.frame_at(20).traffic_lights
         self.assertEqual((empty.timestamp_ns, len(empty.group_ids)), (20 * STEP, 0))
         # An empty update advances the batch time and preserves held groups.
