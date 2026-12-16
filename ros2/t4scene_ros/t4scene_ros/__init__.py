@@ -54,11 +54,11 @@ def feedback(
             raise ValueError(
                 "odometry, acceleration and tire steering must be aligned to the decision time"
             )
+    ego.validate()
     odom = Odometry(child_frame_id="base_link")
     odom.header.stamp = time
     odom.header.frame_id = "map"
     odom.pose.pose = _pose(*world_from_ego)
-    odom.twist.twist.linear.x = _known(ego.longitudinal_speed, "longitudinal speed")
     odom.twist.twist.angular.z = _known(ego.yaw_rate, "yaw rate")
     steering = SteeringReport(
         stamp=time, steering_tire_angle=_known(ego.tire_steering_angle, "tire steering angle")
@@ -66,15 +66,15 @@ def feedback(
     accel = AccelWithCovarianceStamped()
     accel.header.frame_id = "base_link"
     accel.header.stamp = time
-    accel.accel.accel.linear.x = _known(
-        ego.longitudinal_acceleration, "aligned longitudinal acceleration"
-    )
-    for source, target in (
-        (ego.ego_velocity_3d, odom.twist.twist.linear),
-        (ego.ego_acceleration_3d, accel.accel.accel.linear),
+    for source, target, name in (
+        (ego.ego_velocity_3d, odom.twist.twist.linear, "speed"),
+        (ego.ego_acceleration_3d, accel.accel.accel.linear, "acceleration"),
     ):
         local = rotate_vector(source, ego.ego_pose_3d, inverse=True)
-        target.y = _known(local[1], "lateral motion")
+        if local is None:
+            raise ValueError(f"missing {name} or ego pose")
+        target.x = _known(local[0], f"longitudinal {name}")
+        target.y = _known(local[1], f"lateral {name}")
     return odom, steering, accel
 
 
@@ -108,7 +108,8 @@ def trajectory(plan: PlanningOutput, world_from_ego, *, initial_motion=None) -> 
 
     if initial_motion is not None:
         append(0, _pose(x, y, yaw), *initial_motion)
-    for i, (dx, dy, heading) in enumerate(plan.poses[0]):
+    # Preserve small local offsets when adding a projected map origin.
+    for i, (dx, dy, heading) in enumerate(np.asarray(plan.poses[0], dtype=np.float64)):
         pose = _pose(x + c * dx - s * dy, y + s * dx + c * dy, yaw + heading)
         append((i + 1) * int(plan.interval_ns), pose, *(field[0, i] for field in fields))
     return msg

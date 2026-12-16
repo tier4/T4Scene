@@ -286,7 +286,8 @@ jobs:
           ctest --test-dir build-consumer --output-on-failure --no-tests=error --output-junit "$RUNNER_TEMP/ros2-cpp.xml"
           /usr/bin/python3 -m venv .venv
           .venv/bin/pip install . pytest
-          .venv/bin/python -m pytest -q -ra ros2/t4scene_generation/python/tests/test_generation.py ros2/t4scene_ros/test --junitxml="$RUNNER_TEMP/ros2-python.xml"
+          .venv/bin/python -m pytest -q -ra ros2/t4scene_generation/python/tests/test_generation.py \
+            ros2/t4scene_ros/test ros2/tests --junitxml="$RUNNER_TEMP/ros2-python.xml"
           .venv/bin/python .github/scripts/check_junit.py "$RUNNER_TEMP/ros2-python.xml"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

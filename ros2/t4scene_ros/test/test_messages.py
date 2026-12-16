@@ -46,6 +46,20 @@ def test_motion_and_anchor_follow_the_plan_clock():
         trajectory(replace(plan, acceleration_mps2=None), origin)
 
 
+def test_small_plan_offsets_survive_a_projected_map_origin():
+    plan = PlanningOutput(
+        timestamp_ns=0,
+        interval_ns=100_000_000,
+        poses=np.array([[[0.1, -0.05, 0.0]]], dtype=np.float32),
+        longitudinal_velocity_mps=np.ones((1, 1)),
+        acceleration_mps2=np.zeros((1, 1)),
+        front_wheel_angle_rad=np.zeros((1, 1)),
+    )
+    point = trajectory(plan, (4_000_000.0, 5_000_000.0, math.pi / 2)).points[0]
+    assert point.pose.position.x == pytest.approx(4_000_000.05, abs=1e-7)
+    assert point.pose.position.y == pytest.approx(5_000_000.1, abs=1e-7)
+
+
 def test_measured_steering_and_body_axes():
     ego = EgoStatus.from_planar(
         ego_pose=np.array([1.0, 1.0, math.pi / 2]),
@@ -72,3 +86,5 @@ def test_measured_steering_and_body_axes():
         feedback(ego, (3.0, 4.0, 0.0), 150)
     with pytest.raises(ValueError, match="aligned"):
         feedback(replace(ego, tire_steering_timestamp_ns=None), (3.0, 4.0, 0.0), 120)
+    with pytest.raises(ValueError, match="rigid transform"):
+        feedback(replace(ego, ego_pose_3d=np.diag([2.0, 1.0, 1.0, 1.0])), (3.0, 4.0, 0.0), 120)

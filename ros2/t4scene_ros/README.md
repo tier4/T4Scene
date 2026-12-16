@@ -2,7 +2,9 @@
 
 This optional Python package converts planar T4Scene snapshots for a trajectory
 follower. It imports ROS message classes and works without a running node.
-The standalone SDK has no dependency on this package.
+Use [t4scene_generation](../t4scene_generation/README.md) to build a Scene from
+ROS messages or a bag. Use `t4scene_ros` to feed an existing Scene and plan to a
+controller and read back its command. The standalone SDK works without ROS 2.
 
 In a sourced ROS 2 workspace with Autoware vehicle, planning and control messages,
 install the matching T4Scene Python SDK, then run the following from the checkout.
@@ -32,3 +34,5 @@ python -m pytest ros2/t4scene_ros/test
 
 Use NumPy snapshots for message conversion. Convert tensors explicitly at the
 application boundary. See [the executable examples](test/test_messages.py).
+The [feedback round-trip test](../tests/test_feedback_roundtrip.py) feeds all
+three measurements to the generator and checks the resulting ego state.
