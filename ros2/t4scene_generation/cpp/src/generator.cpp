@@ -13,6 +13,7 @@
 #include <rclcpp/logging.hpp>
 #include <t4_scene/scene.hpp>
 #include <t4scene_generation/generator.hpp>
+#include <t4scene_ros/observations.hpp>
 #include <tuple>
 #include <unordered_map>
 #include <uuid/uuid.h>
@@ -21,13 +22,10 @@
 namespace t4scene::ros2::generation {
 namespace {
 using Vec = Eigen::Vector3d;
-struct Motion {
-  Vec position;
-  Eigen::Quaterniond rotation;
-  Vec velocity, angular;
-  // Covariance of the position in Scene axes; unset when the source gives none.
-  std::optional<Eigen::Matrix3d> position_covariance{};
-};
+using observations::Accel;
+using observations::Motion;
+using observations::write_covariance;
+using observations::write_motion;
 double blend(double a, double b, double t) {
   const double delta = b - a;
   // Opposite finite endpoints can have a difference outside the double range.
@@ -46,10 +44,6 @@ Motion blend(const Motion &a, const Motion &b, double t) {
         (1 - t) * *a.position_covariance + t * *b.position_covariance;
   return value;
 }
-struct Accel {
-  Vec vector;
-  bool body;
-};
 template <class T> struct Sample {
   int64_t measured, received;
   T value;
@@ -270,59 +264,6 @@ Grid window_grid(const Config &c, int64_t anchor) {
   return {grid_time(anchor, -history, step), step, size_t(history + 1 + future),
           size_t(history)};
 }
-// The position block of a row-major 6x6 pose covariance, in the parent frame.
-// Unknown when it is all zero (the usual way to publish "not estimated") or
-// fails the SDK's rule for a stored covariance (scene_detail::covariance_fault),
-// so that every covariance taken here can be exported: the pose of a message
-// with an unusable covariance is still a pose.
-std::optional<Eigen::Matrix3d>
-read_position_covariance(const std::array<double, 36> &pose_covariance) {
-  Eigen::Matrix<double, 3, 3, Eigen::RowMajor> c;
-  for (int i = 0; i < 3; ++i)
-    for (int j = 0; j < 3; ++j)
-      c(i, j) = pose_covariance[6 * i + j];
-  if (c.isZero(0) || scene_detail::covariance_fault(c.data()))
-    return std::nullopt;
-  return Eigen::Matrix3d(0.5 * (c + c.transpose())); // its symmetric part
-}
-Motion read_motion(const nav_msgs::msg::Odometry &msg, const Config &config) {
-  if (frame_name(msg.header.frame_id) != config.scene_frame ||
-      frame_name(msg.child_frame_id) != config.body_frame)
-    throw std::invalid_argument(
-        "odometry parent or child frame differs from configured frames");
-  const auto &p = msg.pose.pose;
-  Eigen::Quaterniond q(p.orientation.w, p.orientation.x, p.orientation.y,
-                       p.orientation.z);
-  if (!q.coeffs().allFinite() || std::abs(q.norm() - 1) > 1e-3)
-    throw std::invalid_argument("invalid odometry quaternion");
-  q.normalize();
-  auto vec = [](const auto &v) -> Vec { return {v.x, v.y, v.z}; };
-  const auto &twist = msg.twist.twist;
-  Motion value{vec(p.position), q, q * vec(twist.linear),
-               q * vec(twist.angular)};
-  if (!value.position.allFinite() || !value.velocity.allFinite() ||
-      !value.angular.allFinite())
-    throw std::invalid_argument("invalid odometry pose or twist");
-  value.position_covariance = read_position_covariance(msg.pose.covariance);
-  return value;
-}
-void write_motion(Array<double> &poses, Array<double> &vel, Array<double> &ang,
-                  size_t i, const Motion &value) {
-  Eigen::Isometry3d pose = Eigen::Isometry3d::Identity();
-  pose.linear() = value.rotation.toRotationMatrix();
-  pose.translation() = value.position;
-  for (size_t j = 0; j < 16; ++j)
-    poses.set(i * 16 + j, pose.matrix()(j / 4, j % 4));
-  for (size_t j = 0; j < 3; ++j) {
-    vel.set(i * 3 + j, value.velocity[j]);
-    ang.set(i * 3 + j, value.angular[j]);
-  }
-}
-void write_covariance(Array<double> &covariances, size_t i,
-                      const Eigen::Matrix3d &value) {
-  for (size_t j = 0; j < 9; ++j)
-    covariances.set(i * 9 + j, value(j / 3, j % 3));
-}
 SceneMetadata assign_scene_id(SceneMetadata meta) {
   if (meta.scene_id.empty()) {
     uuid_t uuid;
@@ -339,24 +280,6 @@ T4Scene observation(int64_t measured, SceneMetadata meta) {
   result.timestamps_ns = Array<int64_t>::from_values({measured}, {1});
   return result;
 }
-Accel read_acceleration(const geometry_msgs::msg::AccelWithCovarianceStamped &m,
-                        const Config &c) {
-  bool body;
-  if (c.acceleration_options.axes) {
-    body = *c.acceleration_options.axes == AccelerationFrame::Body;
-  } else {
-    const auto frame = frame_name(m.header.frame_id);
-    body = frame == c.body_frame;
-    if (!body && frame != c.scene_frame)
-      throw std::invalid_argument(
-          "acceleration needs the configured Scene or body frame");
-  }
-  const auto &v = m.accel.accel.linear;
-  Accel a{{v.x, v.y, v.z}, body};
-  if (!a.vector.allFinite())
-    throw std::invalid_argument("invalid acceleration");
-  return a;
-}
 template <class MotionAt>
 Samples<Vec> rotate_accelerations(const View<Accel> &input,
                                   const MotionAt &motion_at, int64_t first,
@@ -371,7 +294,7 @@ Samples<Vec> rotate_accelerations(const View<Accel> &input,
   output.reserve(static_cast<size_t>(end - begin) + 2);
   const auto append = [&](const Sample<Accel> &sample) {
     Vec value = sample.value.vector;
-    if (sample.value.body) {
+    if (sample.value.axes == AccelerationFrame::Body) {
       auto odom = motion_at(sample.measured);
       if (!odom)
         return false;
@@ -855,7 +778,7 @@ struct SceneBuilder::Impl {
         const auto skip_endpoint = [&](const Sample<Accel> &sample,
                                        bool forward) -> std::optional<int64_t> {
           const auto t = sample.measured;
-          if (!sample.value.body || motion_at(t))
+          if (sample.value.axes == AccelerationFrame::Scene || motion_at(t))
             return {};
           return acceleration_gap_edge(t, forward);
         };
@@ -932,20 +855,16 @@ void SceneBuilder::prepare_recording() {
 }
 bool SceneBuilder::ingest(const nav_msgs::msg::Odometry &msg,
                           int64_t received) {
-  return impl_->admit(impl_->motion, impl_->config.odometry.topic, received,
-                      [&] {
-                        return std::pair{measurement_time(msg.header.stamp),
-                                         read_motion(msg, impl_->config)};
-                      });
+  const auto &config = impl_->config;
+  return impl_->admit(impl_->motion, config.odometry.topic, received, [&] {
+    return observations::read_motion(msg, config.scene_frame,
+                                     config.body_frame);
+  });
 }
 bool SceneBuilder::ingest(const autoware_vehicle_msgs::msg::SteeringReport &msg,
                           int64_t received) {
-  return impl_->admit(impl_->steering, topic("steering"), received, [&] {
-    if (!std::isfinite(msg.steering_tire_angle))
-      throw std::invalid_argument("invalid steering angle");
-    return std::pair{measurement_time(msg.stamp),
-                     double(msg.steering_tire_angle)};
-  });
+  return impl_->admit(impl_->steering, topic("steering"), received,
+                      [&] { return observations::read_steering(msg); });
 }
 bool SceneBuilder::ingest(
     const autoware_vehicle_msgs::msg::TurnIndicatorsReport &msg,
@@ -1071,21 +990,24 @@ SceneBuilder::convert(const autoware_planning_msgs::msg::LaneletRoute &msg,
 bool SceneBuilder::ingest(
     const geometry_msgs::msg::AccelWithCovarianceStamped &msg,
     int64_t received) {
+  const auto &config = impl_->config;
   return impl_->admit(impl_->acceleration, topic("acceleration"), received,
                       [&] {
-                        return std::pair{measurement_time(msg.header.stamp),
-                                         read_acceleration(msg, impl_->config)};
+                        return observations::read_acceleration(
+                            msg, config.scene_frame, config.body_frame,
+                            config.acceleration_options.axes);
                       });
 }
 T4Scene SceneBuilder::convert(const nav_msgs::msg::Odometry &msg,
                               SceneMetadata meta) const {
-  auto time = measurement_time(msg.header.stamp);
+  const auto &config = impl_->config;
+  const auto [time, motion] =
+      observations::read_motion(msg, config.scene_frame, config.body_frame);
   auto scene = observation(time, std::move(meta));
   auto &ego = scene.ego.emplace();
   auto &p = ego.poses_3d.emplace(std::vector<uint64_t>{1, 4, 4});
   auto &v = ego.velocities_3d.emplace(std::vector<uint64_t>{1, 3});
   auto &w = ego.angular_velocities_3d.emplace(std::vector<uint64_t>{1, 3});
-  const auto motion = read_motion(msg, impl_->config);
   write_motion(p, v, w, 0, motion);
   if (motion.position_covariance)
     write_covariance(
@@ -1097,21 +1019,21 @@ T4Scene SceneBuilder::convert(const nav_msgs::msg::Odometry &msg,
 T4Scene
 SceneBuilder::convert(const autoware_vehicle_msgs::msg::SteeringReport &msg,
                       SceneMetadata meta) const {
-  if (!std::isfinite(msg.steering_tire_angle))
-    throw std::invalid_argument("invalid steering angle");
-  auto scene = observation(measurement_time(msg.stamp), std::move(meta));
+  const auto [time, angle] = observations::read_steering(msg);
+  auto scene = observation(time, std::move(meta));
   auto &ego = scene.ego.emplace();
-  ego.tire_steering_angles =
-      Array<double>::from_values({msg.steering_tire_angle}, {1});
+  ego.tire_steering_angles = Array<double>::from_values({angle}, {1});
   ego.tire_steering_timestamps_ns = scene.timestamps_ns;
   return scene;
 }
 T4Scene
 SceneBuilder::convert(const geometry_msgs::msg::AccelWithCovarianceStamped &msg,
                       SceneMetadata meta) const {
-  const auto time = measurement_time(msg.header.stamp);
-  auto accel = read_acceleration(msg, impl_->config);
-  if (accel.body) {
+  const auto &config = impl_->config;
+  auto [time, accel] = observations::read_acceleration(
+      msg, config.scene_frame, config.body_frame,
+      config.acceleration_options.axes);
+  if (accel.axes == AccelerationFrame::Body) {
     std::lock_guard lock(impl_->mutex);
     const auto support = eligible(
         impl_->motion, impl_->config.monotonic, impl_->config.visibility, time,

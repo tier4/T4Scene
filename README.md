@@ -6,9 +6,12 @@ motion, tracked objects, routes, traffic lights, maps and sensor observations.
 Applications supply the observations. T4Scene gives them a shared representation
 in memory and a Protobuf format for saving or transferring a snapshot.
 A planner returns its trajectories in the same format, keyed to the Scene it read.
-The `t4scene` SDK runs in standalone Python and C++ environments.
-The `t4scene_generation` package builds Scenes from ROS2 messages and bags.
-The optional [t4scene_ros](ros2/t4scene_ros/README.md) package converts planar feedback, trajectories and controls to Autoware messages.
+
+The Python and C++ SDKs run without ROS 2. For ROS 2 applications,
+[`t4scene_ros`](ros2/t4scene_ros/README.md) converts ego observations, plans
+and control commands to and from individual messages.
+[`t4scene_generation`](ros2/t4scene_generation/README.md) uses the same ego
+conversions to build Scenes from live topics and recorded bags.
 
 A Scene holds observations on a regular time grid. A planner window marks its
 decision frame with the current index. A recording range starts at index zero.
@@ -60,7 +63,8 @@ can use its own decision or measurement times.
 | --- | --- |
 | Install a wheel or declare a Python dependency, use Torch arrays or exchange native maps | [Python package](t4scene/python/README.md) |
 | Install the C++ SDK and build a standalone application with `find_package(t4scene)` | [C++ package](t4scene/cpp/README.md) |
-| Build within Autoware, convert ROS2 messages or read a rosbag | [Autoware workspace](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/cpp/README.md#build-in-an-autoware-workspace) · [ROS2 Scene generation](https://github.com/tier4/T4Scene/blob/main/ros2/t4scene_generation/README.md) |
+| Convert a ROS 2 or Autoware message in C++ or Python | [Message conversions](ros2/t4scene_ros/README.md) |
+| Build a Scene from ROS 2 topics or a rosbag | [Autoware workspace](ros2/t4scene_generation/cpp/README.md#build-in-an-autoware-workspace) · [Scene generation](ros2/t4scene_generation/README.md) |
 | Interpret timestamps, coordinates, missing values and map references on the wire | [Protobuf format](t4scene/proto/README.md) |
 | Run tests or find executable examples | [Python](t4scene/python/README.md#run-the-tests) · [C++](t4scene/cpp/README.md#run-the-tests) · [Python/C++ exchange](t4scene/tests/README.md) |
 

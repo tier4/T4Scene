@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.17)
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+  project(t4scene_ros_consumer LANGUAGES CXX)
+  find_package(t4scene_ros CONFIG REQUIRED)
+  enable_testing()
+endif()
+
+foreach(conversion IN ITEMS ego trajectory control)
+  add_executable(test_${conversion} test_${conversion}.cpp)
+  target_link_libraries(test_${conversion} PRIVATE t4scene::ros2::conversions)
+  add_test(NAME ${conversion} COMMAND test_${conversion})
+endforeach()

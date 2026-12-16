@@ -17,6 +17,7 @@ find_package(rosbag2_compression REQUIRED)
 find_package(rosbag2_storage REQUIRED)
 # Let Humble initialize its XML vendor before a maps-enabled SDK finds Lanelet2.
 find_package(t4scene CONFIG REQUIRED)
+find_package(t4scene_ros CONFIG REQUIRED)
 
 add_library(t4scene_generation SHARED cpp/src/generator.cpp cpp/src/config.cpp cpp/src/bag.cpp cpp/src/observations.cpp)
 set_target_properties(t4scene_generation PROPERTIES
@@ -28,7 +29,7 @@ target_include_directories(t4scene_generation PUBLIC
   $<INSTALL_INTERFACE:include>)
 target_link_libraries(t4scene_generation PUBLIC t4scene::data
   ${nav_msgs_TARGETS} ${autoware_vehicle_msgs_TARGETS} ${geometry_msgs_TARGETS} ${autoware_planning_msgs_TARGETS} ${autoware_perception_msgs_TARGETS}
-  PRIVATE PkgConfig::UUID Eigen3::Eigen rclcpp::rclcpp rosbag2_cpp::rosbag2_cpp
+  PRIVATE t4scene::ros2::conversions PkgConfig::UUID Eigen3::Eigen rclcpp::rclcpp rosbag2_cpp::rosbag2_cpp
   rosbag2_compression::rosbag2_compression rosbag2_storage::rosbag2_storage)
 if(TARGET yaml-cpp::yaml-cpp)
   target_link_libraries(t4scene_generation PRIVATE yaml-cpp::yaml-cpp)

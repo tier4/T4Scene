@@ -275,15 +275,27 @@ jobs:
             ros-humble-ament-cmake-python \
             ros-humble-nav-msgs ros-humble-autoware-control-msgs ros-humble-autoware-vehicle-msgs ros-humble-autoware-perception-msgs ros-humble-autoware-planning-msgs ros-humble-rosbag2-cpp \
             ros-humble-ros2bag ros-humble-rosbag2-py ros-humble-rosbag2-storage-default-plugins ros-humble-rosbag2-compression-zstd
-      - name: Build the workspace and exercise installed C++ and Python interfaces
+      - name: Build the ROS 2 workspace
         run: |
           source /opt/ros/humble/setup.bash
-          MAKEFLAGS=-j2 colcon build --base-paths . --symlink-install --packages-up-to t4scene_generation t4scene_ros \
-            --cmake-args -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3
+          MAKEFLAGS=-j2 colcon build --base-paths . --symlink-install --packages-up-to t4scene_generation \
+            --cmake-args -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3 -DBUILD_TESTING=OFF
+      - name: Exercise the installed C++ message conversions
+        run: |
+          source /opt/ros/humble/setup.bash
+          source install/local_setup.bash
+          cmake -S ros2/t4scene_ros/cpp/tests -B build-conversions
+          cmake --build build-conversions -j2
+          ctest --test-dir build-conversions --output-on-failure --no-tests=error --output-junit "$RUNNER_TEMP/ros2-conversions.xml"
+          /usr/bin/python3 .github/scripts/check_junit.py "$RUNNER_TEMP/ros2-conversions.xml"
+      - name: Exercise the installed generator and Python interfaces
+        run: |
+          source /opt/ros/humble/setup.bash
           source install/local_setup.bash
           cmake -S ros2/t4scene_generation/cpp/tests -B build-consumer
           cmake --build build-consumer -j2
           ctest --test-dir build-consumer --output-on-failure --no-tests=error --output-junit "$RUNNER_TEMP/ros2-cpp.xml"
+          /usr/bin/python3 .github/scripts/check_junit.py "$RUNNER_TEMP/ros2-cpp.xml"
           /usr/bin/python3 -m venv .venv
           .venv/bin/pip install . pytest
           .venv/bin/python -m pytest -q -ra ros2/t4scene_generation/python/tests/test_generation.py \
@@ -294,6 +306,7 @@ jobs:
         with:
           name: tests-ros2-generation
           path: |
+            ${{ runner.temp }}/ros2-conversions.xml
             ${{ runner.temp }}/ros2-cpp.xml
             ${{ runner.temp }}/ros2-python.xml
           if-no-files-found: ignore

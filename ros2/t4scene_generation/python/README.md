@@ -5,11 +5,15 @@ objects from typed ROS2 messages or rosbag2 recordings.
 
 ## Install the Python interface
 
-[Install the ROS2 generator](../README.md#install-on-ros2-humble) with Python
-bindings enabled and source its installed ROS environment. The standalone
-`t4scene` wheel provides the Scene objects. It does not install the ROS2
-generator. Install the SDK from the same checkout using the same Python
-version as ROS. From the repository root on Ubuntu 22.04 with ROS2 Humble:
+[Install the ROS2 packages](../README.md#install-on-ros2-humble) with the
+default Python bindings and source their installed ROS environment.
+`t4scene_generation` builds Scenes from observations. Use
+[`t4scene_ros`](../../t4scene_ros/README.md) to convert individual messages
+to and from Python records.
+
+The standalone `t4scene` wheel provides the records. Install it from the same
+checkout with the Python interpreter used by ROS. On Ubuntu 22.04 with ROS2
+Humble, install `python3-venv` and run these commands from the repository root.
 
 ```bash
 /usr/bin/python3 -m venv .venv
