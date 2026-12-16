@@ -1,4 +1,5 @@
 #include "numeric.hpp"
+#include "planar_pose.hpp"
 #include <t4scene_ros/observations.hpp>
 #include <t4scene_ros/time.hpp>
 
@@ -58,22 +59,40 @@ std::pair<int64_t, Motion> read_motion(const nav_msgs::msg::Odometry &msg,
   value.position_covariance = read_position_covariance(msg.pose.covariance);
   return {time, value};
 }
-void write_motion(Array<double> &poses, Array<double> &vel, Array<double> &ang,
-                  size_t i, const Motion &value) {
+
+MotionColumns::MotionColumns(EgoStatus &ego)
+    : poses(ego.ego_pose_3d.emplace(std::vector<uint64_t>{4, 4})),
+      velocities(ego.ego_velocity_3d.emplace(std::vector<uint64_t>{3})),
+      angular_velocities(
+          ego.angular_velocity_3d.emplace(std::vector<uint64_t>{3})),
+      covariances(ego.position_covariance_3d) {}
+
+MotionColumns::MotionColumns(EgoSequence &ego, size_t n)
+    : poses(ego.poses_3d.emplace(std::vector<uint64_t>{n, 4, 4})),
+      velocities(ego.velocities_3d.emplace(std::vector<uint64_t>{n, 3})),
+      angular_velocities(
+          ego.angular_velocities_3d.emplace(std::vector<uint64_t>{n, 3})),
+      covariances(ego.position_covariances_3d) {}
+
+void MotionColumns::write(size_t i, const Motion &value) {
   Eigen::Isometry3d pose = Eigen::Isometry3d::Identity();
   pose.linear() = value.rotation.toRotationMatrix();
   pose.translation() = value.position;
   for (size_t j = 0; j < 16; ++j)
     poses.set(i * 16 + j, pose.matrix()(j / 4, j % 4));
   for (size_t j = 0; j < 3; ++j) {
-    vel.set(i * 3 + j, value.velocity[j]);
-    ang.set(i * 3 + j, value.angular[j]);
+    velocities.set(i * 3 + j, value.velocity[j]);
+    angular_velocities.set(i * 3 + j, value.angular[j]);
   }
-}
-void write_covariance(Array<double> &covariances, size_t i,
-                      const Eigen::Matrix3d &value) {
-  for (size_t j = 0; j < 9; ++j)
-    covariances.set(i * 9 + j, value(j / 3, j % 3));
+  if (const auto &covariance = value.position_covariance) {
+    if (!covariances) {
+      auto shape = velocities.shape();
+      shape.push_back(3);
+      covariances.emplace(std::move(shape));
+    }
+    for (size_t j = 0; j < 9; ++j)
+      covariances->set(i * 9 + j, (*covariance)(j / 3, j % 3));
+  }
 }
 
 std::pair<int64_t, double>
@@ -162,14 +181,7 @@ EgoStatus from_odometry(const nav_msgs::msg::Odometry &msg,
       observations::read_motion(msg, scene_frame, body_frame);
   EgoStatus ego;
   ego.odometry_timestamp_ns = time;
-  auto &pose = ego.ego_pose_3d.emplace(std::vector<uint64_t>{4, 4});
-  auto &velocity = ego.ego_velocity_3d.emplace(std::vector<uint64_t>{3});
-  auto &angular = ego.angular_velocity_3d.emplace(std::vector<uint64_t>{3});
-  observations::write_motion(pose, velocity, angular, 0, motion);
-  if (motion.position_covariance)
-    observations::write_covariance(
-        ego.position_covariance_3d.emplace(std::vector<uint64_t>{3, 3}), 0,
-        *motion.position_covariance);
+  observations::MotionColumns(ego).write(0, motion);
   return ego;
 }
 
@@ -186,13 +198,7 @@ nav_msgs::msg::Odometry to_odometry(const EgoStatus &ego,
   const auto rotation = scene_rotation(ego);
   auto &pose = msg.pose.pose;
   if (world_from_ego) {
-    const auto [x, y, yaw] = *world_from_ego;
-    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(yaw))
-      throw std::invalid_argument("non-finite planar map pose");
-    pose.position.x = x;
-    pose.position.y = y;
-    pose.orientation.z = std::sin(yaw / 2);
-    pose.orientation.w = std::cos(yaw / 2);
+    write_planar_pose(pose, *world_from_ego);
   } else {
     const auto &source = *ego.ego_pose_3d;
     pose.position.x = source.at(3);

@@ -1,6 +1,7 @@
 #include <t4scene_ros/trajectory.hpp>
 
 #include "numeric.hpp"
+#include "planar_pose.hpp"
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -20,12 +21,6 @@ constexpr int64_t max_duration_ns =
 // change in absolute speed. At rest there is no reverse direction to infer.
 double convert_acceleration(float velocity, double acceleration) {
   return velocity < 0 ? -acceleration : acceleration;
-}
-
-void check_anchor(const std::array<double, 3> &anchor) {
-  for (const double value : anchor)
-    if (!std::isfinite(value))
-      throw std::invalid_argument("missing or non-finite plan anchor");
 }
 
 int64_t offset_ns(const TrajectoryPoint &point) {
@@ -53,7 +48,7 @@ to_trajectory(const PlanningOutput &plan,
       !plan.acceleration_mps2 || !plan.front_wheel_angle_rad)
     throw std::invalid_argument("select one trajectory and supply speed, "
                                 "acceleration and front wheel angle");
-  check_anchor(world_from_ego);
+  check_planar_pose(world_from_ego, "missing or non-finite plan anchor");
   const auto [x, y, yaw] = world_from_ego;
   const double c = std::cos(yaw), s = std::sin(yaw);
   Trajectory message;
@@ -63,22 +58,13 @@ to_trajectory(const PlanningOutput &plan,
   if (count > static_cast<uint64_t>(max_duration_ns / plan.interval_ns))
     throw std::invalid_argument("trajectory time outside ROS Duration range");
   message.points.reserve(count + initial_motion.has_value());
-  auto append = [&](int64_t offset, double px, double py, double heading,
-                    double speed, double acceleration, double wheel) {
-    if (!std::isfinite(px))
-      throw std::invalid_argument("missing or non-finite x");
-    if (!std::isfinite(py))
-      throw std::invalid_argument("missing or non-finite y");
-    if (!std::isfinite(heading))
-      throw std::invalid_argument("missing or non-finite yaw");
+  auto append = [&](int64_t offset, const Pose2D &pose, double speed,
+                    double acceleration, double wheel) {
     auto &point = message.points.emplace_back();
     point.time_from_start.sec = static_cast<int32_t>(offset / ns_per_second);
     point.time_from_start.nanosec =
         static_cast<uint32_t>(offset % ns_per_second);
-    point.pose.position.x = px;
-    point.pose.position.y = py;
-    point.pose.orientation.z = std::sin(heading / 2);
-    point.pose.orientation.w = std::cos(heading / 2);
+    write_planar_pose(point.pose, pose);
     point.longitudinal_velocity_mps = checked_float(speed, "speed");
     point.acceleration_mps2 = checked_float(
         convert_acceleration(point.longitudinal_velocity_mps, acceleration),
@@ -87,12 +73,13 @@ to_trajectory(const PlanningOutput &plan,
   };
   if (initial_motion) {
     const auto [speed, acceleration, wheel] = *initial_motion;
-    append(0, x, y, yaw, speed, acceleration, wheel);
+    append(0, world_from_ego, speed, acceleration, wheel);
   }
   for (std::size_t i = 0; i < count; ++i) {
     const double dx = plan.poses.at(3 * i), dy = plan.poses.at(3 * i + 1);
-    append(static_cast<int64_t>(i + 1) * plan.interval_ns, x + c * dx - s * dy,
-           y + s * dx + c * dy, yaw + plan.poses.at(3 * i + 2),
+    append(static_cast<int64_t>(i + 1) * plan.interval_ns,
+           {x + c * dx - s * dy, y + s * dx + c * dy,
+            yaw + plan.poses.at(3 * i + 2)},
            plan.longitudinal_velocity_mps->at(i), plan.acceleration_mps2->at(i),
            plan.front_wheel_angle_rad->at(i));
   }
@@ -103,7 +90,7 @@ PlanningOutput from_trajectory(const Trajectory &message,
                                const std::array<double, 3> &world_from_ego) {
   if (frame_name(message.header.frame_id) != "map")
     throw std::invalid_argument("trajectory frame must be map");
-  check_anchor(world_from_ego);
+  check_planar_pose(world_from_ego, "missing or non-finite plan anchor");
   const auto [x, y, yaw] = world_from_ego;
   const double c = std::cos(yaw), s = std::sin(yaw);
   const auto &points = message.points;

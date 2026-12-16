@@ -24,8 +24,7 @@ namespace {
 using Vec = Eigen::Vector3d;
 using observations::Accel;
 using observations::Motion;
-using observations::write_covariance;
-using observations::write_motion;
+using observations::MotionColumns;
 double blend(double a, double b, double t) {
   const double delta = b - a;
   // Opposite finite endpoints can have a difference outside the double range.
@@ -683,13 +682,10 @@ struct SceneBuilder::Impl {
     scene.current_index = grid.current;
     scene.timestamps_ns = Array<int64_t>({n});
     auto &ego = scene.ego.emplace();
-    auto &poses = ego.poses_3d.emplace(std::vector<uint64_t>{n, 4, 4});
-    auto &vel = ego.velocities_3d.emplace(std::vector<uint64_t>{n, 3});
-    auto &ang = ego.angular_velocities_3d.emplace(std::vector<uint64_t>{n, 3});
+    MotionColumns columns(ego, n);
     auto &odom_time =
         ego.odometry_timestamps_ns.emplace(std::vector<uint64_t>{n});
     std::vector<uint8_t> missing_motion(n, 1), missing_steer(n, 1);
-    Array<double> covariance(std::vector<uint64_t>{n, 3, 3});
     std::vector<uint8_t> missing_covariance(n, 1);
     if (config.steering) {
       ego.tire_steering_angles.emplace(std::vector<uint64_t>{n});
@@ -703,11 +699,8 @@ struct SceneBuilder::Impl {
                           config.odometry.rule)) {
         missing_motion[i] = 0;
         odom_time.set(i, s->measured);
-        write_motion(poses, vel, ang, i, s->value);
-        if (const auto &c = s->value.position_covariance) {
-          missing_covariance[i] = 0;
-          write_covariance(covariance, i, *c);
-        }
+        columns.write(i, s->value);
+        missing_covariance[i] = !s->value.position_covariance;
       }
       if (config.steering) {
         if (auto s = select(future ? future_steer : past_steer, time,
@@ -721,16 +714,12 @@ struct SceneBuilder::Impl {
     auto &available = ego.available.emplace(std::vector<uint64_t>{n});
     for (size_t i = 0; i < n; ++i)
       available.set(i, !missing_motion[i] || !missing_steer[i]);
-    mask_row(poses, missing_motion, 16);
-    mask_row(vel, missing_motion, 3);
-    mask_row(ang, missing_motion, 3);
+    mask_row(columns.poses, missing_motion, 16);
+    mask_row(columns.velocities, missing_motion, 3);
+    mask_row(columns.angular_velocities, missing_motion, 3);
     mask_row(odom_time, missing_motion, 1);
-    // A source that never reports a covariance leaves the column out.
-    if (std::find(missing_covariance.begin(), missing_covariance.end(), 0) !=
-        missing_covariance.end()) {
-      mask_row(covariance, missing_covariance, 9);
-      ego.position_covariances_3d = std::move(covariance);
-    }
+    if (columns.covariances)
+      mask_row(*columns.covariances, missing_covariance, 9);
     if (config.steering) {
       mask_row(*ego.tire_steering_angles, missing_steer, 1);
       mask_row(*ego.tire_steering_timestamps_ns, missing_steer, 1);
@@ -1005,14 +994,7 @@ T4Scene SceneBuilder::convert(const nav_msgs::msg::Odometry &msg,
       observations::read_motion(msg, config.scene_frame, config.body_frame);
   auto scene = observation(time, std::move(meta));
   auto &ego = scene.ego.emplace();
-  auto &p = ego.poses_3d.emplace(std::vector<uint64_t>{1, 4, 4});
-  auto &v = ego.velocities_3d.emplace(std::vector<uint64_t>{1, 3});
-  auto &w = ego.angular_velocities_3d.emplace(std::vector<uint64_t>{1, 3});
-  write_motion(p, v, w, 0, motion);
-  if (motion.position_covariance)
-    write_covariance(
-        ego.position_covariances_3d.emplace(std::vector<uint64_t>{1, 3, 3}), 0,
-        *motion.position_covariance);
+  MotionColumns(ego, 1).write(0, motion);
   ego.odometry_timestamps_ns = scene.timestamps_ns;
   return scene;
 }

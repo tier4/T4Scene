@@ -1,29 +1,13 @@
+#include "checks.hpp"
 #include <t4scene_ros/trajectory.hpp>
 
 #include <cmath>
 #include <limits>
-#include <stdexcept>
 
 using t4scene::Array;
 using t4scene::PlanningOutput;
 using t4scene::ros2::from_trajectory;
 using t4scene::ros2::to_trajectory;
-
-namespace {
-void check(bool ok, const char *message) {
-  if (!ok)
-    throw std::runtime_error(message);
-}
-
-template <typename F> void expect_invalid(F convert, const char *message) {
-  try {
-    convert();
-  } catch (const std::invalid_argument &) {
-    return;
-  }
-  throw std::runtime_error(message);
-}
-} // namespace
 
 int main() {
   const double half_pi = std::acos(-1.0) / 2;
@@ -71,7 +55,7 @@ int main() {
 
   auto invalid = msg;
   auto reject = [&](const char *why) {
-    expect_invalid([&] { from_trajectory(invalid, anchor); }, why);
+    rejects([&] { from_trajectory(invalid, anchor); }, why);
     invalid = msg;
   };
   invalid.header.frame_id = "base_link";
@@ -129,23 +113,23 @@ int main() {
         "the planar projection must preserve x and omit height");
   auto bad_origin = origin;
   bad_origin[2] = std::numeric_limits<double>::quiet_NaN();
-  expect_invalid([&] { from_trajectory(projected, bad_origin); },
-                 "accepted a non-finite anchor");
+  rejects([&] { from_trajectory(projected, bad_origin); },
+          "accepted a non-finite anchor");
 
   plan.interval_ns = 1'073'741'824'000'000'000;
-  expect_invalid([&] { to_trajectory(plan, anchor); },
-                 "the second point exceeded the ROS Duration range");
+  rejects([&] { to_trajectory(plan, anchor); },
+          "the second point exceeded the ROS Duration range");
   plan.interval_ns = 1;
   plan.timestamp_ns = std::numeric_limits<int64_t>::max() - 1;
-  expect_invalid([&] { to_trajectory(plan, anchor); },
-                 "accepted an overflowing plan grid");
+  rejects([&] { to_trajectory(plan, anchor); },
+          "accepted an overflowing plan grid");
   plan.timestamp_ns = 0;
-  expect_invalid(
+  rejects(
       [&] {
         to_trajectory(plan, anchor, std::array<double, 3>{1e100, 0, 0});
       },
       "accepted a speed outside the ROS float32 range");
   plan.acceleration_mps2.reset();
-  expect_invalid([&] { to_trajectory(plan, anchor); },
-                 "accepted a missing acceleration");
+  rejects([&] { to_trajectory(plan, anchor); },
+          "accepted a missing acceleration");
 }
