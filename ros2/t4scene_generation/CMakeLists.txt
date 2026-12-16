@@ -48,7 +48,8 @@ if(T4SCENE_GENERATION_PYTHON)
   ament_python_install_package(${PROJECT_NAME} PACKAGE_DIR "python/${PROJECT_NAME}")
   ament_get_python_install_dir(python_install_dir)
   pybind11_add_module(_native python/src/bindings.cpp)
-  target_link_libraries(_native PRIVATE t4scene_generation t4scene::protobuf rclcpp::rclcpp)
+  target_link_libraries(_native PRIVATE t4scene_generation t4scene::ros2::conversions
+    t4scene::protobuf rclcpp::rclcpp)
   install(TARGETS _native LIBRARY DESTINATION "${python_install_dir}/${PROJECT_NAME}")
 endif()
 

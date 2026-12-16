@@ -6,6 +6,7 @@
 #include <rclcpp/serialized_message.hpp>
 #include <t4_scene/protobuf/scene.hpp>
 #include <t4scene_ros/control.hpp>
+#include <t4scene_ros/detail/cdr.hpp>
 #include <t4scene_ros/feedback.hpp>
 #include <t4scene_ros/time.hpp>
 #include <t4scene_ros/trajectory.hpp>
@@ -19,6 +20,7 @@ using nav_msgs::msg::Odometry;
 using t4scene::Array;
 using t4scene::EgoStatus;
 using t4scene::Pose2D;
+using t4scene::ros2::detail::decode;
 
 namespace {
 template <class Msg> py::bytes encode(const Msg &msg) {
@@ -27,25 +29,6 @@ template <class Msg> py::bytes encode(const Msg &msg) {
   const auto &raw = buffer.get_rcl_serialized_message();
   return py::bytes(reinterpret_cast<const char *>(raw.buffer),
                    raw.buffer_length);
-}
-
-template <class Msg> Msg decode(const std::string &data) {
-  if (data.size() < 4)
-    throw std::invalid_argument("truncated CDR header");
-  rclcpp::SerializedMessage buffer(data.size());
-  auto &raw = buffer.get_rcl_serialized_message();
-  std::memcpy(raw.buffer, data.data(), data.size());
-  raw.buffer_length = data.size();
-  Msg msg;
-  rclcpp::Serialization<Msg>().deserialize_message(&buffer, &msg);
-  return msg;
-}
-
-template <class Proto> auto output(const std::string &data) {
-  Proto message;
-  if (!message.ParseFromString(data))
-    throw std::invalid_argument("invalid T4Scene output protobuf");
-  return pb::from_proto(message);
 }
 
 // EgoStatus is a single observation, with no standalone wire message.
@@ -177,30 +160,35 @@ PYBIND11_MODULE(_native, m) {
                           result.steering_tire_rotation_rate_radps,
                           result.jerk_mps3);
   });
-  m.def("to_trajectory",
-        [](const std::string &data, const Pose2D &anchor,
-           const std::optional<std::array<double, 3>> &motion) {
-          return encode(
-              to_trajectory(output<pb::PlanningOutput>(data), anchor, motion));
-        });
-  m.def("from_trajectory", [](const std::string &data, const Pose2D &anchor) {
+  m.def(
+      "to_trajectory", [](const std::string &data, const Pose2D &anchor,
+                          const std::optional<std::array<double, 3>> &motion) {
+        pb::PlanningOutput plan;
+        if (!plan.ParseFromString(data))
+          throw std::invalid_argument("invalid T4Scene output protobuf");
+        // The ROS converter validates the complete plan after decoding.
+        return encode(to_trajectory(pb::record_io::read(plan), anchor, motion));
+      });
+  m.def("from_trajectory", [](std::string_view data, const Pose2D &anchor) {
     auto plan = from_trajectory(
         decode<autoware_planning_msgs::msg::Trajectory>(data), anchor);
-    return py::bytes(pb::to_proto(plan).SerializeAsString());
+    pb::PlanningOutput message;
+    pb::record_io::write(plan, message);
+    return py::bytes(message.SerializeAsString());
   });
   m.def("to_odometry",
         [](const py::object &value, const std::optional<Pose2D> &anchor,
            const std::string &scene, const std::string &body) {
           return encode(to_odometry(ego(value), anchor, scene, body));
         });
-  m.def("from_odometry", [](const std::string &data, const std::string &scene,
+  m.def("from_odometry", [](std::string_view data, const std::string &scene,
                             const std::string &body) {
     return fields(from_odometry(decode<Odometry>(data), scene, body));
   });
   m.def("to_steering_report", [](const py::object &value) {
     return encode(to_steering_report(ego(value)));
   });
-  m.def("from_steering_report", [](const std::string &data) {
+  m.def("from_steering_report", [](std::string_view data) {
     return fields(from_steering_report(decode<SteeringReport>(data)));
   });
   m.def("to_acceleration",
@@ -211,7 +199,7 @@ PYBIND11_MODULE(_native, m) {
           return encode(to_acceleration(ego(value), planar, axes, scene, body));
         });
   m.def("from_acceleration",
-        [](const std::string &data, const py::object &odometry,
+        [](std::string_view data, const py::object &odometry,
            const std::string &scene, const std::string &body) {
           std::optional<EgoStatus> pose;
           if (!odometry.is_none())
@@ -224,9 +212,8 @@ PYBIND11_MODULE(_native, m) {
           auto [odom, tire, accel] = to_ego_feedback(ego(value), anchor, ns);
           return py::make_tuple(encode(odom), encode(tire), encode(accel));
         });
-  m.def("from_ego_feedback", [](const std::string &odom,
-                                const std::string &tire,
-                                const std::string &accel) {
+  m.def("from_ego_feedback", [](std::string_view odom, std::string_view tire,
+                                std::string_view accel) {
     return fields(from_ego_feedback(decode<Odometry>(odom),
                                     decode<SteeringReport>(tire),
                                     decode<AccelWithCovarianceStamped>(accel)));

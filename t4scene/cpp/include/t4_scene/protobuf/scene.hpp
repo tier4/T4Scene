@@ -995,35 +995,28 @@ inline void read_output_identity(const Wire &in, Record &result) {
       producer.revision = in.producer().revision();
   }
 }
-inline void write(const ::t4scene::PerceptionOutputs &in,
-                  wire::PerceptionOutputs &out) {
-  write_output_identity(in.meta, *out.mutable_meta());
-  write_source_vocabulary(in.meta, *out.mutable_meta());
-  for (const auto &row : in.outputs)
-    write(row, *out.add_outputs());
+template <class Wire, class Batch>
+inline Wire encode_outputs(const Batch &batch) {
+  Wire message;
+  auto &meta = *message.mutable_meta();
+  write_output_identity(batch.meta, meta);
+  if constexpr (std::is_same_v<Batch, ::t4scene::PerceptionOutputs>)
+    write_source_vocabulary(batch.meta, meta);
+  for (const auto &row : batch.outputs)
+    write(row, *message.add_outputs());
+  return message;
 }
-inline ::t4scene::PerceptionOutputs read(const wire::PerceptionOutputs &in) {
-  require(in.has_meta(), "output meta is required");
-  ::t4scene::PerceptionOutputs out;
-  read_output_identity(in.meta(), out.meta);
-  read_source_vocabulary(in.meta(), out.meta);
-  for (const auto &row : in.outputs())
-    out.outputs.push_back(read(row));
-  return out;
-}
-inline void write(const ::t4scene::PlanningOutputs &in,
-                  wire::PlanningOutputs &out) {
-  write_output_identity(in.meta, *out.mutable_meta());
-  for (const auto &row : in.outputs)
-    write(row, *out.add_outputs());
-}
-inline ::t4scene::PlanningOutputs read(const wire::PlanningOutputs &in) {
-  require(in.has_meta(), "output meta is required");
-  ::t4scene::PlanningOutputs out;
-  read_output_identity(in.meta(), out.meta);
-  for (const auto &row : in.outputs())
-    out.outputs.push_back(read(row));
-  return out;
+template <class Batch, class Wire>
+inline Batch decode_outputs(const Wire &message) {
+  require(message.has_meta(), "output meta is required");
+  Batch batch;
+  read_output_identity(message.meta(), batch.meta);
+  if constexpr (std::is_same_v<Batch, ::t4scene::PerceptionOutputs>)
+    read_source_vocabulary(message.meta(), batch.meta);
+  batch.outputs.reserve(message.outputs_size());
+  for (const auto &row : message.outputs())
+    batch.outputs.push_back(read(row));
+  return batch;
 }
 inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
                   const std::string *resource_key = nullptr) {
@@ -1169,45 +1162,31 @@ from_proto(const wire::PlanningOutput &message) {
 inline wire::PerceptionOutputs
 to_proto(const ::t4scene::PerceptionOutputs &batch) {
   batch.validate();
-  wire::PerceptionOutputs message;
-  record_io::write(batch, message);
-  return message;
+  return record_io::encode_outputs<wire::PerceptionOutputs>(batch);
 }
 inline ::t4scene::PerceptionOutputs
 from_proto(const wire::PerceptionOutputs &message) {
-  auto batch = record_io::read(message);
+  auto batch = record_io::decode_outputs<::t4scene::PerceptionOutputs>(message);
   batch.validate();
   return batch;
 }
 inline wire::ControlOutputs to_proto(const ::t4scene::ControlOutputs &batch) {
   batch.validate();
-  wire::ControlOutputs message;
-  record_io::write_output_identity(batch.meta, *message.mutable_meta());
-  for (const auto &row : batch.outputs)
-    record_io::write(row, *message.add_outputs());
-  return message;
+  return record_io::encode_outputs<wire::ControlOutputs>(batch);
 }
 inline ::t4scene::ControlOutputs
 from_proto(const wire::ControlOutputs &message) {
-  if (!message.has_meta())
-    throw std::invalid_argument("output meta is required");
-  ::t4scene::ControlOutputs batch;
-  record_io::read_output_identity(message.meta(), batch.meta);
-  batch.outputs.reserve(message.outputs_size());
-  for (const auto &row : message.outputs())
-    batch.outputs.push_back(record_io::read(row));
+  auto batch = record_io::decode_outputs<::t4scene::ControlOutputs>(message);
   batch.validate();
   return batch;
 }
 inline wire::PlanningOutputs to_proto(const ::t4scene::PlanningOutputs &batch) {
   batch.validate();
-  wire::PlanningOutputs message;
-  record_io::write(batch, message);
-  return message;
+  return record_io::encode_outputs<wire::PlanningOutputs>(batch);
 }
 inline ::t4scene::PlanningOutputs
 from_proto(const wire::PlanningOutputs &message) {
-  auto batch = record_io::read(message);
+  auto batch = record_io::decode_outputs<::t4scene::PlanningOutputs>(message);
   batch.validate();
   return batch;
 }
