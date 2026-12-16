@@ -23,6 +23,8 @@ struct Accel {
 };
 
 // Each reader returns the measurement timestamp in nanoseconds and the value.
+// SceneBuilder supplies its configured frame labels and can specify acceleration
+// axes independently. The standalone converters require distinct frame names.
 std::pair<int64_t, Motion> read_motion(const nav_msgs::msg::Odometry &,
                                        std::string_view scene_frame,
                                        std::string_view body_frame);

@@ -38,7 +38,6 @@ std::pair<int64_t, Motion> read_motion(const nav_msgs::msg::Odometry &msg,
                                        std::string_view scene_frame,
                                        std::string_view body_frame) {
   const auto time = measurement_time(msg.header.stamp);
-  check_frames(scene_frame, body_frame);
   if (frame_name(msg.header.frame_id) != frame_name(scene_frame) ||
       frame_name(msg.child_frame_id) != frame_name(body_frame))
     throw std::invalid_argument(
@@ -90,7 +89,6 @@ read_acceleration(const geometry_msgs::msg::AccelWithCovarianceStamped &m,
                   std::optional<AccelerationFrame> axes) {
   const auto time = measurement_time(m.header.stamp);
   if (!axes) {
-    check_frames(scene_frame, body_frame);
     const auto frame = frame_name(m.header.frame_id);
     if (frame == frame_name(body_frame))
       axes = AccelerationFrame::Body;
@@ -159,6 +157,7 @@ void write_vector(geometry_msgs::msg::Vector3 &target,
 EgoStatus from_odometry(const nav_msgs::msg::Odometry &msg,
                         const std::string &scene_frame,
                         const std::string &body_frame) {
+  check_frames(scene_frame, body_frame);
   const auto [time, motion] =
       observations::read_motion(msg, scene_frame, body_frame);
   EgoStatus ego;
@@ -246,6 +245,7 @@ from_acceleration(const geometry_msgs::msg::AccelWithCovarianceStamped &msg,
                   const std::optional<EgoStatus> &odometry,
                   const std::string &scene_frame,
                   const std::string &body_frame) {
+  check_frames(scene_frame, body_frame);
   auto [time, accel] =
       observations::read_acceleration(msg, scene_frame, body_frame);
   if (accel.axes == AccelerationFrame::Body) {
