@@ -281,7 +281,7 @@ def test_validation_accepts_independent_grids_and_checks_every_tensor_candidate(
 def test_plan_validation_preserves_half_precision_inputs_under_autocast():
     torch = pytest.importorskip("torch")
     poses = torch.zeros((1, 2, 3), dtype=torch.float16, requires_grad=True)
-    plans = [_plan(1, 10, poses), _plan(2, 10, poses + 1)]
+    plans = [_plan(1, 10, poses), _plan(2, 10, poses + 1, torch.ones(1, dtype=torch.bfloat16))]
     batch = PlanningOutputs(PlanningOutputMetadata("drive/0001"), plans)
     with torch.autocast("cpu", dtype=torch.bfloat16):
         plans[0].validate()
@@ -293,21 +293,37 @@ def test_plan_validation_preserves_half_precision_inputs_under_autocast():
     assert plans[0].poses is poses and poses.requires_grad
 
 
-def test_both_batch_validators_take_one_snapshot(monkeypatch):
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_tensor_batches_check_strided_targets_without_copying_fields_to_host(device, monkeypatch):
     torch = pytest.importorskip("torch")
-    from t4scene.data import array_ops
-
-    plans = [_plan(t, 10, torch.tensor(_poses())) for t in (1, 2)]
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
+    rows = torch.zeros((4, 2, 80, 6), device=device, requires_grad=True)
+    plans = [
+        PlanningOutput(
+            i,
+            10,
+            row[..., :3],
+            longitudinal_velocity_mps=row[..., 3],
+            acceleration_mps2=row[..., 4],
+            front_wheel_angle_rad=row[..., 5],
+        )
+        for i, row in enumerate(rows)
+    ]
     batch = PlanningOutputs(PlanningOutputMetadata("drive/0001"), plans)
-    snapshots = []
-    to_numpy = array_ops.to_numpy
 
-    def count_snapshots(value, **kwargs):
-        snapshots.append(value)
-        return to_numpy(value, **kwargs)
+    def reject_copy(*args, **kwargs):
+        pytest.fail("validation copied a tensor field to the host")
 
-    monkeypatch.setattr(array_ops, "to_numpy", count_snapshots)
+    monkeypatch.setattr(torch.Tensor, "cpu", reject_copy)
     PlanningOutput.validate_batch(plans)
-    assert len(snapshots) == 1
     batch.validate()
-    assert len(snapshots) == 2
+    assert plans[-1].poses.device == rows.device and plans[-1].poses.requires_grad
+    plans[-1].scores = torch.tensor([0.0, float("nan")], dtype=torch.float64, device=device)
+    with pytest.raises(ValueError, match="plan scores"):
+        batch.validate()
+    plans[-1].scores = torch.tensor([0.0, 1e100], dtype=torch.float64, device=device)
+    batch.validate()
+    plans[0].scores = torch.tensor([1, 0])
+    with pytest.raises(ValueError, match="plan scores must be floating point"):
+        batch.validate()

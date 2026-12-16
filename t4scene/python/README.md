@@ -240,9 +240,11 @@ Use `PlanningOutput.validate_batch(plans)` before advancing independent simulati
 sessions. Predictions from different Scenes can share a timestamp and use
 different candidate grids. To store decisions for one Scene, use
 `PlanningOutputs.validate()`, which also checks the metadata and rejects
-duplicate timestamps. Both calls check every candidate and motion target on
-one detached CPU snapshot of the batch. GPU tensors are copied to the host
-during validation.
+duplicate timestamps. Both calls check every candidate and motion target.
+For Torch inputs, validation checks shapes and dtypes directly and combines
+finiteness checks on each device. A valid batch reads one result per device
+without copying trajectories to the host. An invalid batch can require
+additional reads to identify the field.
 
 The optional `longitudinal_velocity_mps`, `acceleration_mps2` and
 `front_wheel_angle_rad` arrays each have shape `poses.shape[:2]`. Leave a field

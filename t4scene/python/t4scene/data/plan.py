@@ -15,15 +15,6 @@ from .timestamps import as_int64
 _INT64_MAX = (1 << 63) - 1
 
 
-def _known_finite(value, name: str) -> np.ndarray:
-    values = np.asarray(value)
-    if values.dtype.kind != "f":
-        raise ValueError(f"{name} must be floating point")
-    if np.ma.is_masked(value) or not np.isfinite(values).all():
-        raise ValueError(f"{name} must be known and finite")
-    return values
-
-
 @dataclass(slots=True)
 class PlanningOutput:
     """Candidate ego trajectories in the vehicle axes at the plan reference time."""
@@ -49,8 +40,15 @@ class PlanningOutput:
         if timestamp_ns + shape[1] * interval_ns > _INT64_MAX:
             raise ValueError("plan pose times must fit in int64")
 
-    @validate_snapshot
     def validate(self) -> None:
+        _validate_predictions((self,))
+
+    @staticmethod
+    def validate_batch(plans: Sequence[PlanningOutput]) -> None:
+        """Validate independent predictions, which may share a timestamp."""
+        _validate_predictions(plans)
+
+    def _validate_fields(self, check_float) -> None:
         self._validate_time_grid()
         if self.turn_indicator is not None and (
             isinstance(self.turn_indicator, (bool, np.bool_))
@@ -58,21 +56,14 @@ class PlanningOutput:
             or self.turn_indicator not in list(TurnIndicator)
         ):
             raise ValueError("plan turn_indicator must be a public TurnIndicator value")
-        poses = _known_finite(self.poses, "plan poses")
-        if self.scores is not None:
-            scores = _known_finite(self.scores, "plan scores")
-            if scores.shape != poses.shape[:1]:
-                raise ValueError("plan scores must have one value per candidate")
+        shape = check_float(self.poses, "plan poses")
+        if self.scores is not None and check_float(self.scores, "plan scores") != shape[:1]:
+            raise ValueError("plan scores must have one value per candidate")
 
         for name in ("longitudinal_velocity_mps", "acceleration_mps2", "front_wheel_angle_rad"):
             value = getattr(self, name)
-            if value is not None and _known_finite(value, name).shape != poses.shape[:2]:
+            if value is not None and check_float(value, name) != shape[:2]:
                 raise ValueError(f"plan {name} must have one value per candidate and pose")
-
-    @staticmethod
-    def validate_batch(plans: Sequence[PlanningOutput]) -> None:
-        """Validate independent predictions, which may share a timestamp."""
-        _validate_predictions(tuple(plans))
 
     def timestamps_ns(self) -> np.ndarray:
         """Recording-clock times of poses, starting one interval after the plan reference time."""
@@ -101,10 +92,10 @@ class PlanningOutput:
         return value
 
 
-@validate_snapshot
-def _validate_predictions(plans: tuple[PlanningOutput, ...]) -> None:
+@validate_snapshot(finite_floats=True)
+def _validate_predictions(plans: Sequence[PlanningOutput], check_float) -> None:
     for plan in plans:
-        plan.validate()
+        plan._validate_fields(check_float)
 
 
 @dataclass(slots=True)
