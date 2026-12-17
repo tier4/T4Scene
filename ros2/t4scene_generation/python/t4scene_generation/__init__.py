@@ -73,9 +73,10 @@ class SceneBuilder:
             self._builder = _native.Builder(config, expansion)
 
     @classmethod
-    def open_bag(cls, bag, config, *, box_expansion=None):
+    def open_bag(cls, bag, config, *, box_expansion=None, clock_offset_ns=0):
+        """Subtract clock_offset_ns from bag measurements and receipts before ingestion."""
         builder = cls(config, box_expansion=box_expansion)
-        builder._builder.load_bag(bag)
+        builder._builder.load_bag(bag, clock_offset_ns)
         return builder
 
     def ingest(self, msg, received_ns):

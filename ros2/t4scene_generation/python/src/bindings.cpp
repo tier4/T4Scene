@@ -106,9 +106,8 @@ PYBIND11_MODULE(_native, m) {
       .def_static("from_yaml", &SceneBuilder::from_yaml)
       .def(
           "load_bag",
-          [](SceneBuilder &b, const std::filesystem::path &bag) {
-            load_bag(b, bag);
-          },
+          [](SceneBuilder &b, const std::filesystem::path &bag,
+             int64_t clock_offset_ns) { load_bag(b, bag, clock_offset_ns); },
           py::call_guard<py::gil_scoped_release>())
       .def("window",
            [](const SceneBuilder &b, int64_t anchor, const py::object &id,

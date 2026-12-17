@@ -136,6 +136,15 @@ auto recording = t4scene::ros2::generation::open_bag(bag_path, configs_dir / "ra
 auto whole = recording->build_range({"drive-01"});
 ```
 
+For a bag recorded on a different clock, use
+`open_bag(bag_path, config_path, {}, clock_offset_ns)`. The third argument
+is the optional box expansion map. The offset is bag time minus Scene time
+in nanoseconds. The reader subtracts it from measurement stamps and receipts
+before ingestion, including the header of the returned `active_route`.
+Supply subsequent messages, anchors and cutoffs on the Scene clock.
+Opening fails if a shifted stamp falls outside ROS Time or a shifted receipt
+falls outside signed 64-bit nanoseconds. The default offset is zero.
+
 Pass start and end nanoseconds after the metadata in `build_range()` for a
 [bounded interval](../configs/README.md#range).
 `window_anchors(500'000'000)` requests anchors every 500 ms and matches them

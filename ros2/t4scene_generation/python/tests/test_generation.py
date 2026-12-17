@@ -1,5 +1,6 @@
 """Consume the installed generator using ROS messages and a recorded CDR stream."""
 
+from copy import deepcopy
 from pathlib import Path
 import subprocess
 import sys
@@ -224,6 +225,10 @@ def test_open_bag_uses_profile_dictionary_and_box_expansion(tmp_path):
     scene = builder.build_recorded_window(0, "sim")
     assert scene.timestamps_ns.tolist() == [-STEP, 0]
     np.testing.assert_allclose(scene.current_frame.annotations.boxes.dimensions[0], [2.36, 4, 1])
+    with pytest.raises(OverflowError, match="clock offset"):
+        SceneBuilder.open_bag(bag, profile, clock_offset_ns=-(2**63))
+    with pytest.raises(ValueError, match="outside ROS Time range"):
+        SceneBuilder.open_bag(bag, profile, clock_offset_ns=2**62)
 
 
 @pytest.mark.parametrize("previous_shape", [Shape.BOUNDING_BOX, Shape.CYLINDER, Shape.POLYGON])
@@ -724,6 +729,30 @@ class InstalledGenerationTest(unittest.TestCase):
         row = builder.build_range("turn").frame_at(0)
         self.assertEqual(row.ego_status.turn_indicator_timestamp_ns, 0)
 
+    def check_recorded_windows(self, path, observations, offset):
+        # Compare the indexed bag with direct ingestion on the target clock.
+        # A 7 ns offset moves the first measurement just before time zero.
+        indexed = SceneBuilder.open_bag(path, CONFIGS / "window.yaml", clock_offset_ns=offset)
+        self.assertEqual(
+            indexed.observation_timestamps_ns("odometry").tolist(), [-offset, 4 * STEP - offset]
+        )
+        scan = SceneBuilder(CONFIGS / "window.yaml")
+        for _, msg, receipt in deepcopy(observations):
+            stamp = msg.header.stamp if hasattr(msg, "header") else msg.stamp
+            stamp.sec, stamp.nanosec = divmod(stamp.sec * 10**9 + stamp.nanosec - offset, 10**9)
+            self.assertTrue(scan.ingest(msg, receipt - offset))
+        for anchor in (0, STEP, 4 * STEP):
+            for cutoff in (0, 1, 2, STEP, 4 * STEP):
+                with self.subTest(offset=offset, anchor=anchor, cutoff=cutoff):
+                    actual = indexed.build_recorded_window_with_outputs(
+                        anchor - offset, "parity", received_through_ns=cutoff - offset
+                    )
+                    expected = scan.build_recorded_window_with_outputs(
+                        anchor - offset, "parity", received_through_ns=cutoff - offset
+                    )
+                    self.assertEqual(actual[0].to_proto(), expected[0].to_proto())
+                    self.assertEqual(actual[1].to_proto(), expected[1].to_proto())
+
     def test_discrete_streams_and_acceleration(self):
         builder = SceneBuilder(CONFIGS / "range.yaml")
         motion = odometry(0)
@@ -833,22 +862,8 @@ class InstalledGenerationTest(unittest.TestCase):
             replay = SceneBuilder.open_bag(path, CONFIGS / "range.yaml")
             self.assertEqual(scene.to_proto(), replay.build_range("sample").to_proto())
 
-            # The recording has a time index; direct ingestion scans the same observations.
-            indexed = SceneBuilder.open_bag(path, CONFIGS / "window.yaml")
-            scan = SceneBuilder(CONFIGS / "window.yaml")
-            for _, msg, receipt in observations:
-                self.assertTrue(scan.ingest(msg, receipt))
-            for anchor in (0, STEP, 4 * STEP):
-                for cutoff in (0, 2, STEP, 4 * STEP):
-                    with self.subTest(anchor=anchor, cutoff=cutoff):
-                        actual = indexed.build_recorded_window_with_outputs(
-                            anchor, "parity", received_through_ns=cutoff
-                        )
-                        expected = scan.build_recorded_window_with_outputs(
-                            anchor, "parity", received_through_ns=cutoff
-                        )
-                        self.assertEqual(actual[0].to_proto(), expected[0].to_proto())
-                        self.assertEqual(actual[1].to_proto(), expected[1].to_proto())
+            self.check_recorded_windows(path, observations, offset=0)
+            self.check_recorded_windows(path, observations, offset=7)
         self.assertFalse(hasattr(scene, "outputs"))
         self.assertEqual(scene.scene_metadata.object_annotation_source, "online")
         self.assertEqual(len(scene.frame_at(1).annotations), 0)

@@ -191,7 +191,7 @@ private:
                            std::optional<int64_t> end,
                            bool include_annotations,
                            PerceptionOutputs *outputs) const;
-  friend void load_bag(SceneBuilder &, const std::filesystem::path &);
+  friend void load_bag(SceneBuilder &, const std::filesystem::path &, int64_t);
   void prepare_recording();
   struct Impl;
   explicit SceneBuilder(std::unique_ptr<Impl> impl);
@@ -205,5 +205,12 @@ std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
 std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
                                        const std::filesystem::path &config,
                                        BoxExpansion box_expansion);
+
+// Subtract the bag clock's offset from measurement and receipt times before
+// ingestion. All subsequent builder operations use the resulting Scene clock.
+std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
+                                       const std::filesystem::path &config,
+                                       BoxExpansion box_expansion,
+                                       int64_t clock_offset_ns);
 
 } // namespace t4scene::ros2::generation
