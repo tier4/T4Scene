@@ -4,9 +4,10 @@ See [Versioning and releases](VERSIONING.md) for release identifiers and
 compatibility.
 
 ## Unreleased
-- ROS 2 `SceneBuilder.open_bag()` in Python accepts the same profile dictionary
-  as the constructor. Python and C++ bag readers can subtract a fixed
-  `clock_offset_ns` from measurements and receipts before building Scenes.
+
+## 1.1.0 - 2026-12-17
+
+### Standalone SDK
 
 - The standalone Python and C++ SDKs can exchange a controller's timestamped
   steering and longitudinal targets as a `ControlOutput` Protobuf message.
@@ -18,6 +19,15 @@ compatibility.
   structured binding, switch to named field access to allow for new fields.
 - Python callers can use `PlanningOutput.validate_batch(plans)` to check
   predictions across independent Scenes, including ones with the same timestamp.
+- Python validation skips repeated tensor checks on nested records. The Python
+  SDK also decodes OSM maps produced by its own exporter faster.
+- Python's `T4Scene.reanchor()` transforms masked NumPy goal and start poses
+  faster by reusing the mask for each pose.
+- The C++ SDK prepares `LOCAL_METERS` OSM maps faster. Builds with
+  `T4SCENE_WITH_MAPS=ON` now require the pugixml development package.
+
+### ROS 2 integration
+
 - [`t4scene_ros`](ros2/t4scene_ros/README.md) converts `Odometry`, `SteeringReport`,
   `AccelWithCovarianceStamped`, `Trajectory` and `Control` to and from T4Scene
   records in C++ and Python. The standalone SDK remains independent of ROS 2.
@@ -26,6 +36,15 @@ compatibility.
   packages. Colcon builds the new dependency automatically. For a
   [CMake build](ros2/t4scene_generation/README.md#install-on-ros2-humble),
   install `t4scene_ros` before configuring the generator.
+- Python's `SceneBuilder.open_bag()` accepts the same profile dictionary as
+  the constructor. Python and C++ bag readers can subtract a fixed
+  `clock_offset_ns` from measurement and receipt times. The default is zero.
+  When using an offset, pass anchors and cutoffs on the resulting Scene clock
+  and remove any manual time shift in the caller.
+- The `online`, `range` and `window` generator presets now retain the latest
+  observation for each traffic-light group for up to 300 ms, up from 200 ms.
+  To keep the previous limit, set `resampling.traffic_lights.max_age_ns`
+  to `200000000`.
 
 ## 1.0.0 - 2026-12-10
 

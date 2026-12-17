@@ -304,12 +304,17 @@ masked NumPy observations with a Torch origin, supply a fixed origin.
 
 ## Install in another project
 
-Install the standalone SDK by version from a Python index that carries the
-release. The examples below install the previous stable version. For control
-outputs and optional trajectory targets, install a build of 1.1.0 or later.
+Install the standalone SDK from the [GitHub Release](https://github.com/tier4/T4Scene/releases/tag/v1.1.0).
+Control outputs and optional trajectory targets require version 1.1.0 or later.
 
 ```bash
-python -m pip install 't4scene==1.0.0'
+python -m pip install 't4scene @ https://github.com/tier4/T4Scene/releases/download/v1.1.0/t4scene-1.1.0-py3-none-any.whl'
+```
+
+If your Python package index carries the release, you can install it by name.
+
+```bash
+python -m pip install 't4scene==1.1.0'
 ```
 
 Add `[maps]` for native Lanelet2 maps or `[tensor]` for PyTorch tensors.
@@ -318,16 +323,15 @@ For a source install, pin the release tag. The installer needs read access to
 the repository.
 
 ```bash
-python -m pip install 't4scene @ git+https://github.com/tier4/T4Scene.git@v1.0.0'
+python -m pip install 't4scene @ git+https://github.com/tier4/T4Scene.git@v1.1.0'
 ```
 
 Use the same `t4scene @ git+https://...` requirement in your project's
 dependencies. To pin the exact release commit, replace the tag with its
 commit SHA.
 
-If a GitHub Release provides a wheel, you can pin `t4scene @ WHEEL_URL`
-using the version-specific asset URL. When downloading the wheel manually,
-check it against the published SHA-256 checksum before installing it.
+When downloading the wheel manually, check it against the published
+`SHA256SUMS` file before installing it.
 
 To build a wheel yourself, check out the release tag and run these commands
 from the repository root:
