@@ -3,9 +3,9 @@
 A generation profile specifies the output time grid, ROS topics, coordinate
 frames, and how to select observations for each row. To adapt a preset, copy
 its YAML file, edit the fields you need, and pass the path to `SceneBuilder`
-or `open_bag()`. Sources that supply their own messages can also construct
-a [Python builder](../python/README.md) from a complete profile dictionary
-or a [C++ builder](../cpp/README.md) from YAML text with `SceneBuilder::from_yaml()`.
+or `open_bag()`. In [Python](../python/README.md), both accept a complete
+profile dictionary too. In [C++](../cpp/README.md), use
+`SceneBuilder::from_yaml()` to build from YAML text for direct message ingestion.
 
 ## Choose a preset
 
@@ -143,9 +143,14 @@ lane must belong to its segment.
 The **measurement time** is the stamp in the message, such as `header.stamp`
 in odometry or `stamp` in steering. The **receipt time** is when the live
 callback received it or when the recorder logged it. Grid times and API
-timestamps are integer nanoseconds. The rules below apply to inputs sampled
-by measurement time. See [route selection](#select-the-active-route) for the
-receipt-time rule.
+timestamps are integer nanoseconds.
+
+`open_bag()` subtracts `clock_offset_ns` (default zero) from both times
+before applying the rules below. Pass anchors and cutoffs on the resulting
+Scene clock. This preserves the delay between measurement and receipt.
+
+The rules below apply to inputs sampled by measurement time. See
+[route selection](#select-the-active-route) for the receipt-time rule.
 
 | `observations.visibility` | Eligible measurements |
 | --- | --- |
@@ -197,9 +202,9 @@ simulator ground-truth object stream, pass Scene metadata with source `SIMULATOR
 `include_annotations` to false to omit them. The paired builder returns
 the same Scene and a separate `PerceptionOutputs`. A window exports the observation
 selected at its current frame. A range collects distinct observations selected
-across its grid, each at the original measurement time. A held measurement
-appears once. Missing input produces no entry, while an observed empty object
-list produces a timestamped entry with no detections.
+across its grid, each at its measurement time on the Scene clock. A held
+measurement appears once. Missing input produces no entry, while an observed
+empty object list produces a timestamped entry with no detections.
 
 When a source rounds timestamps, `previous` and `previous_per_group` can
 accept a measurement slightly after the row. `range.yaml`, `window.yaml`, and
@@ -277,9 +282,14 @@ without such messages is missing.
 
 All three presets use `latest_received`. A route stays active from its receipt
 time until the next route arrives, even when the next message reuses an older
-header stamp. Live ingestion uses the supplied `received_ns`. `open_bag()`
-uses recorder time. If receipts tie, the last ingested route wins. The Scene
-keeps the message's original `header.stamp` in `RouteData.timestamp_ns`.
+header stamp. Live ingestion uses the supplied `received_ns`. If receipts tie,
+the last ingested route wins.
+
+For bags, selection uses the recorded receipt time minus `clock_offset_ns`.
+Both `RouteData.timestamp_ns` and the C++ `active_route` header carry the
+message's `header.stamp` minus the same offset. For example, with a 2 s
+offset, a route stamped at 12 s and received at 13 s has a stamp of 10 s
+and becomes eligible at 11 s on the Scene clock.
 
 Each row selects the route active at its grid time, subject to the receipt
 cutoff for that row. Under `decision_snapshot`, the current row uses the

@@ -25,9 +25,10 @@ Run the examples in the sourced ROS environment using the resulting
 
 ## Generate training windows from a bag
 
-Set `bag` to the path of your rosbag2 recording. `open_bag()` loads the
-configured topics once, and the builder reuses those observations for each
-window.
+Set `bag` to the path of your rosbag2 recording. Both `SceneBuilder(config)`
+and `SceneBuilder.open_bag(bag, config)` accept a YAML file path or a complete
+[profile dictionary](../configs/README.md). `open_bag()` loads the configured
+topics once, and the builder reuses those observations for each window.
 
 ```python
 from pathlib import Path
@@ -51,9 +52,19 @@ example requests anchors every 500 ms, so the returned anchors can be
 irregularly spaced. Each Scene still has 117 rows on the preset's 100 ms grid
 with missing observations masked.
 
+When a simulator records on a clock ahead of the original drive by a fixed
+amount, pass that difference in nanoseconds. For example, if a measurement
+at 10 s in the drive appears at 12 s in the bag, use
+`SceneBuilder.open_bag(bag, config, clock_offset_ns=2_000_000_000)`.
+The builder subtracts the offset from both measurements and receipts before
+indexing the bag. A negative offset moves times forward. The default is zero.
+Use the resulting Scene clock for anchors, receipt cutoffs, range bounds and
+any messages you ingest afterwards. Opening fails if a shifted measurement
+exceeds the ROS Time range or a receipt exceeds signed 64-bit nanoseconds.
+
 `build_recorded_window()` limits receipt times only in history and current
-rows. Pass `received_through_ns=decision_time_ns` when you know the original
-decision time. Without it, the anchor must match an odometry measurement.
+rows. Pass `received_through_ns=decision_time_ns` when you know the decision
+time on the Scene clock. Without it, the anchor must match an odometry measurement.
 In `sorted` mode the latest receipt at that measurement stamp wins, so the
 fallback can include corrections that were unavailable at the first decision.
 Future rows use the full recording. A cutoff on `build_window()` applies to
@@ -75,7 +86,7 @@ for example `SceneMetadata("sample-42", recording_id="drive-01")` after importin
 
 Use the `bag` and `configs` paths defined above. Use optional `start_ns` and
 `end_ns` to build a segment. In this example `t0_ns` and `t1_ns` are timestamps
-in the bag's measurement clock, and the segment must contain an odometry
+on the builder's clock, and the segment must contain an odometry
 measurement. See [range boundaries](../configs/README.md#range).
 
 ```python
@@ -195,10 +206,11 @@ projects footprints and motion into Scene XY.
 ## Replay an online decision
 
 Open the recording with the same configuration as the live node. Pass the
-original odometry anchor and the original decision cutoff to `build_window()`.
-`open_bag()` uses the recorder's receipt timestamps, so matching a live
-decision requires the recording to preserve the original receipt times and
-input order.
+odometry anchor and decision cutoff to `build_window()` on the Scene clock.
+If the anchor and cutoff are still on the bag clock, subtract
+`clock_offset_ns` from each once.
+Matching a live decision requires the recording to preserve receipt times
+and input order.
 
 ```python
 replay = SceneBuilder.open_bag(bag, configs / "online.yaml")

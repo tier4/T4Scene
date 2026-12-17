@@ -42,6 +42,7 @@ struct SceneWithOutputs {
 
 struct WindowWithRoute {
   T4Scene scene;
+  // The selected ROS message, with its header stamp on the Scene clock.
   autoware_planning_msgs::msg::LaneletRoute::ConstSharedPtr active_route;
 };
 
@@ -123,7 +124,7 @@ public:
       int64_t anchor, SceneMetadata meta = {},
       std::optional<int64_t> received_through = std::nullopt,
       bool include_annotations = true) const;
-  // Also return the original ROS route selected at the recorded current row.
+  // Also return the ROS route selected at the recorded current row.
   WindowWithRoute build_recorded_window_with_route(
       int64_t anchor, SceneMetadata meta = {},
       std::optional<int64_t> received_through = std::nullopt,
@@ -191,9 +192,7 @@ private:
                            std::optional<int64_t> end,
                            bool include_annotations,
                            PerceptionOutputs *outputs) const;
-  friend std::unique_ptr<SceneBuilder>
-  open_bag(const std::filesystem::path &, const std::filesystem::path &,
-           BoxExpansion);
+  friend void load_bag(SceneBuilder &, const std::filesystem::path &, int64_t);
   void prepare_recording();
   struct Impl;
   explicit SceneBuilder(std::unique_ptr<Impl> impl);
@@ -207,5 +206,12 @@ std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
 std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
                                        const std::filesystem::path &config,
                                        BoxExpansion box_expansion);
+
+// Subtract the bag clock's offset from measurement and receipt times before
+// ingestion. All subsequent builder operations use the resulting Scene clock.
+std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
+                                       const std::filesystem::path &config,
+                                       BoxExpansion box_expansion,
+                                       int64_t clock_offset_ns);
 
 } // namespace t4scene::ros2::generation

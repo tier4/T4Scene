@@ -104,13 +104,10 @@ PYBIND11_MODULE(_native, m) {
   api.def(py::init<const std::filesystem::path &, BoxExpansion>(),
           py::arg("config"), py::arg("box_expansion") = BoxExpansion{})
       .def_static("from_yaml", &SceneBuilder::from_yaml)
-      .def_static(
-          "open_bag",
-          py::overload_cast<const std::filesystem::path &,
-                            const std::filesystem::path &, BoxExpansion>(
-              &open_bag),
-          py::arg("bag"), py::arg("config"),
-          py::arg("box_expansion") = BoxExpansion{},
+      .def(
+          "load_bag",
+          [](SceneBuilder &b, const std::filesystem::path &bag,
+             int64_t clock_offset_ns) { load_bag(b, bag, clock_offset_ns); },
           py::call_guard<py::gil_scoped_release>())
       .def("window",
            [](const SceneBuilder &b, int64_t anchor, const py::object &id,

@@ -1,5 +1,6 @@
 """Consume the installed generator using ROS messages and a recorded CDR stream."""
 
+from copy import deepcopy
 from pathlib import Path
 import subprocess
 import sys
@@ -182,6 +183,78 @@ def test_recording_check_accepts_a_conflicting_first_track_batch(tmp_path):
     del writer
 
     check_recording(bag)
+
+
+def write_sqlite_snapshot(bag, messages, received_ns):
+    writer = rosbag2_py.SequentialWriter()
+    writer.open(
+        rosbag2_py.StorageOptions(uri=str(bag), storage_id="sqlite3"),
+        rosbag2_py.ConverterOptions("", ""),
+    )
+    for topic, ros_type, msg in messages:
+        writer.create_topic(
+            rosbag2_py.TopicMetadata(
+                name=topic, type=ros_type, serialization_format="cdr", **TOPIC_METADATA_ID
+            )
+        )
+        writer.write(topic, serialize_message(msg), received_ns)
+    del writer  # Humble closes the recording on writer destruction.
+
+
+def test_open_bag_uses_profile_dictionary_and_box_expansion(tmp_path):
+    profile = {
+        "mode": "window",
+        "grid": {"interval_ns": STEP, "history_steps": 1, "future_steps": 0},
+        "frames": {"scene": "map", "body": "base_link"},
+        "inputs": {"odometry": "/sim/odom", "annotations": "/sim/tracks"},
+        "observations": {"timestamp_order": "sorted", "visibility": "decision_snapshot"},
+        "resampling": {
+            "odometry": {"method": "nearest"},
+            "annotations": {"method": "previous", "max_age_ns": STEP},
+        },
+    }
+    car = TrackedObject(
+        classification=[ObjectClassification(label=ObjectClassification.CAR, probability=1.0)]
+    )
+    car.shape.dimensions.x, car.shape.dimensions.y, car.shape.dimensions.z = 4.0, 2.0, 1.0
+    objects = TrackedObjects(objects=[car])
+    objects.header.frame_id = "map"
+    bag = tmp_path / "sim"
+    write_sqlite_snapshot(
+        bag,
+        [
+            ("/sim/tracks", "autoware_perception_msgs/msg/TrackedObjects", objects),
+            ("/sim/odom", "nav_msgs/msg/Odometry", odometry(0)),
+        ],
+        received_ns=0,
+    )
+
+    builder = SceneBuilder.open_bag(bag, profile, box_expansion=LEGACY_VEHICLE_BOX_EXPANSION)
+    scene = builder.build_recorded_window(0, "sim")
+    assert scene.timestamps_ns.tolist() == [-STEP, 0]
+    np.testing.assert_allclose(scene.current_frame.annotations.boxes.dimensions[0], [2.36, 4, 1])
+    with pytest.raises(OverflowError, match="clock offset"):
+        SceneBuilder.open_bag(bag, profile, clock_offset_ns=-(2**63))
+    with pytest.raises(ValueError, match="outside ROS Time range"):
+        SceneBuilder.open_bag(bag, profile, clock_offset_ns=2**62)
+
+
+def test_open_bag_rejects_receipt_overflow_with_valid_measurement(tmp_path):
+    bag = tmp_path / "late_receipt"
+    config = CONFIGS / "window.yaml"
+    topic = SceneBuilder(config).topic("odometry")
+    max_ns = np.iinfo(np.int64).max
+    write_sqlite_snapshot(
+        bag, [(topic, "nav_msgs/msg/Odometry", odometry(0))], received_ns=max_ns - 1
+    )
+
+    builder = SceneBuilder.open_bag(bag, config, clock_offset_ns=-1)
+    before = builder.build_window(1, "before", received_through_ns=max_ns - 1)
+    assert before.ego.odometry_timestamps_ns.mask[before.current_index]
+    at_limit = builder.build_window(1, "at-limit", received_through_ns=max_ns)
+    assert at_limit.current_frame.ego_status.odometry_timestamp_ns == 1
+    with pytest.raises(OverflowError, match="clock offset"):
+        SceneBuilder.open_bag(bag, config, clock_offset_ns=-2)
 
 
 @pytest.mark.parametrize("previous_shape", [Shape.BOUNDING_BOX, Shape.CYLINDER, Shape.POLYGON])
@@ -682,6 +755,30 @@ class InstalledGenerationTest(unittest.TestCase):
         row = builder.build_range("turn").frame_at(0)
         self.assertEqual(row.ego_status.turn_indicator_timestamp_ns, 0)
 
+    def check_recorded_windows(self, path, observations, offset):
+        # Compare the indexed bag with direct ingestion on the target clock.
+        # A 7 ns offset moves the first measurement just before time zero.
+        indexed = SceneBuilder.open_bag(path, CONFIGS / "window.yaml", clock_offset_ns=offset)
+        self.assertEqual(
+            indexed.observation_timestamps_ns("odometry").tolist(), [-offset, 4 * STEP - offset]
+        )
+        scan = SceneBuilder(CONFIGS / "window.yaml")
+        for _, msg, receipt in deepcopy(observations):
+            stamp = msg.header.stamp if hasattr(msg, "header") else msg.stamp
+            stamp.sec, stamp.nanosec = divmod(stamp.sec * 10**9 + stamp.nanosec - offset, 10**9)
+            self.assertTrue(scan.ingest(msg, receipt - offset))
+        for anchor in (0, STEP, 4 * STEP):
+            for cutoff in (0, 1, 2, STEP, 4 * STEP):
+                with self.subTest(offset=offset, anchor=anchor, cutoff=cutoff):
+                    actual = indexed.build_recorded_window_with_outputs(
+                        anchor - offset, "parity", received_through_ns=cutoff - offset
+                    )
+                    expected = scan.build_recorded_window_with_outputs(
+                        anchor - offset, "parity", received_through_ns=cutoff - offset
+                    )
+                    self.assertEqual(actual[0].to_proto(), expected[0].to_proto())
+                    self.assertEqual(actual[1].to_proto(), expected[1].to_proto())
+
     def test_discrete_streams_and_acceleration(self):
         builder = SceneBuilder(CONFIGS / "range.yaml")
         motion = odometry(0)
@@ -791,22 +888,8 @@ class InstalledGenerationTest(unittest.TestCase):
             replay = SceneBuilder.open_bag(path, CONFIGS / "range.yaml")
             self.assertEqual(scene.to_proto(), replay.build_range("sample").to_proto())
 
-            # The recording has a time index; direct ingestion scans the same observations.
-            indexed = SceneBuilder.open_bag(path, CONFIGS / "window.yaml")
-            scan = SceneBuilder(CONFIGS / "window.yaml")
-            for _, msg, receipt in observations:
-                self.assertTrue(scan.ingest(msg, receipt))
-            for anchor in (0, STEP, 4 * STEP):
-                for cutoff in (0, 2, STEP, 4 * STEP):
-                    with self.subTest(anchor=anchor, cutoff=cutoff):
-                        actual = indexed.build_recorded_window_with_outputs(
-                            anchor, "parity", received_through_ns=cutoff
-                        )
-                        expected = scan.build_recorded_window_with_outputs(
-                            anchor, "parity", received_through_ns=cutoff
-                        )
-                        self.assertEqual(actual[0].to_proto(), expected[0].to_proto())
-                        self.assertEqual(actual[1].to_proto(), expected[1].to_proto())
+            self.check_recorded_windows(path, observations, offset=0)
+            self.check_recorded_windows(path, observations, offset=7)
         self.assertFalse(hasattr(scene, "outputs"))
         self.assertEqual(scene.scene_metadata.object_annotation_source, "online")
         self.assertEqual(len(scene.frame_at(1).annotations), 0)

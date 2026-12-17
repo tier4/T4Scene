@@ -678,6 +678,22 @@ int main(int argc, char **argv) {
           "online scene must still be checked by explicit validation");
     const auto replay =
         generation::open_bag(bag, configs / "online.yaml");
+    const auto shifted =
+        generation::open_bag(bag, configs / "online.yaml", {}, -step);
+    const auto anchor = 37 * step;
+    const auto before =
+        shifted->build_window_with_route(anchor, {"before"}, anchor);
+    const auto after =
+        shifted->build_window_with_route(anchor, {"after"}, anchor + 3);
+    check(before.scene.ego->tire_steering_angles->masked(36) &&
+              after.scene.ego->tire_steering_timestamps_ns->at(36) == anchor,
+          "steering measurement and receipt must both use the Scene clock");
+    check(before.active_route && after.active_route &&
+              before.active_route->goal_pose.position.x == 101 &&
+              after.active_route->goal_pose.position.x == 202 &&
+              rclcpp::Time(after.active_route->header.stamp).nanoseconds() ==
+                  31 * step,
+          "shifted route selection and header stamp");
     for (const auto *builder : {&live, replay.get()}) {
       check_route(*builder, 36 * step, 101, 20 * step);
       check_route(*builder, 36 * step + 3, 202, 30 * step);

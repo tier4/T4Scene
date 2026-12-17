@@ -4,6 +4,9 @@ See [Versioning and releases](VERSIONING.md) for release identifiers and
 compatibility.
 
 ## Unreleased
+- ROS 2 `SceneBuilder.open_bag()` in Python accepts the same profile dictionary
+  as the constructor. Python and C++ bag readers can subtract a fixed
+  `clock_offset_ns` from measurements and receipts before building Scenes.
 
 - The standalone Python and C++ SDKs can exchange a controller's timestamped
   steering and longitudinal targets as a `ControlOutput` Protobuf message.

@@ -1,4 +1,5 @@
 #include <cstdlib>
+#include <limits>
 #include <map>
 #include <optional>
 #include <rclcpp/logging.hpp>
@@ -8,6 +9,7 @@
 #include <rosbag2_cpp/reader.hpp>
 #include <rosbag2_storage/metadata_io.hpp>
 #include <t4scene_generation/generator.hpp>
+#include <t4scene_ros/time.hpp>
 
 namespace t4scene::ros2::generation {
 namespace {
@@ -72,8 +74,29 @@ auto bag_receipt_time(const BagMessage &message, long)
   return message.time_stamp;
 }
 
+int64_t scene_time(int64_t time, int64_t offset) {
+  const __int128 shifted = __int128(time) - offset;
+  if (shifted < std::numeric_limits<int64_t>::min() ||
+      shifted > std::numeric_limits<int64_t>::max())
+    throw std::overflow_error("bag clock offset exceeds int64 nanoseconds");
+  return static_cast<int64_t>(shifted);
+}
+
+template <class Msg> auto &message_stamp(Msg &msg) {
+  if constexpr (std::is_same_v<Msg,
+                               autoware_vehicle_msgs::msg::SteeringReport> ||
+                std::is_same_v<
+                    Msg, autoware_vehicle_msgs::msg::TurnIndicatorsReport> ||
+                std::is_same_v<
+                    Msg, autoware_perception_msgs::msg::TrafficLightGroupArray>)
+    return msg.stamp;
+  else
+    return msg.header.stamp;
+}
+
 template <class Msg>
-void ingest(SceneBuilder &b, const rosbag2_storage::SerializedBagMessage &m) {
+void ingest(SceneBuilder &b, const rosbag2_storage::SerializedBagMessage &m,
+            int64_t clock_offset_ns) {
   const auto received_ns = bag_receipt_time(m, 0);
   Msg msg;
   try {
@@ -90,7 +113,14 @@ void ingest(SceneBuilder &b, const rosbag2_storage::SerializedBagMessage &m) {
                 error.what());
     return;
   }
-  b.ingest(msg, received_ns);
+  if (clock_offset_ns != 0) {
+    auto &time = message_stamp(msg);
+    // Leave malformed stamps for the usual ingestion checks. A valid stamp
+    // shifted outside the representable range must fail the whole read.
+    if (time.nanosec < 1'000'000'000)
+      time = stamp(scene_time(measurement_time(time), clock_offset_ns));
+  }
+  b.ingest(msg, scene_time(received_ns, clock_offset_ns));
 }
 } // namespace
 std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
@@ -100,7 +130,19 @@ std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
 std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
                                        const std::filesystem::path &config,
                                        BoxExpansion expansion) {
+  return open_bag(bag, config, std::move(expansion), 0);
+}
+std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
+                                       const std::filesystem::path &config,
+                                       BoxExpansion expansion,
+                                       int64_t clock_offset_ns) {
   auto builder = std::make_unique<SceneBuilder>(config, std::move(expansion));
+  load_bag(*builder, bag, clock_offset_ns);
+  return builder;
+}
+
+void load_bag(SceneBuilder &builder, const std::filesystem::path &bag,
+              int64_t clock_offset_ns) {
   auto uri = bag.string();
   rosbag2_storage::MetadataIo metadata_io;
   auto compression = rosbag2_compression::CompressionMode::NONE;
@@ -126,8 +168,8 @@ std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
   rosbag2_cpp::Reader reader(std::move(backend));
   reader.open(uri);
   rosbag2_storage::StorageFilter filter;
-  using Read =
-      void (*)(SceneBuilder &, const rosbag2_storage::SerializedBagMessage &);
+  using Read = void (*)(SceneBuilder &,
+                        const rosbag2_storage::SerializedBagMessage &, int64_t);
   struct Binding {
     const char *component, *type;
     Read read;
@@ -149,7 +191,7 @@ std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
   };
   std::map<std::string, Read> readers;
   for (const auto &binding : bindings) {
-    const auto name = builder->topic(binding.component);
+    const auto name = builder.topic(binding.component);
     if (name.empty())
       continue;
     for (const auto &t : reader.get_all_topics_and_types()) {
@@ -162,15 +204,14 @@ std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
       filter.topics.push_back(name);
     }
   }
-  if (!readers.count(builder->topic("odometry")))
+  if (!readers.count(builder.topic("odometry")))
     throw std::invalid_argument("odometry topic missing from bag: " +
-                                builder->topic("odometry"));
+                                builder.topic("odometry"));
   reader.set_filter(filter);
   while (reader.has_next()) {
     auto message = reader.read_next();
-    readers.at(message->topic_name)(*builder, *message);
+    readers.at(message->topic_name)(builder, *message, clock_offset_ns);
   }
-  builder->prepare_recording();
-  return builder;
+  builder.prepare_recording();
 }
 } // namespace t4scene::ros2::generation
