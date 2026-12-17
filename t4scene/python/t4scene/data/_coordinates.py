@@ -151,6 +151,19 @@ def _rotate_xy(values, rotation, origin=None):
     return _join(rotate_components(xy, rotation[:2, :2]), values[..., 2:])
 
 
+def _rotate_pose_rows(values, rotation, origin, mask):
+    poses = np.array(values.filled(0), dtype=np.result_type(values, rotation), copy=True)
+    # Planar translation preserves height. Unavailable ego rows can store
+    # nonfinite heights even when their component masks are clear.
+    xy = poses[..., :2, 3]
+    np.subtract(xy, origin[:2], out=xy, where=~mask[..., :2, 3])
+    xy[...] = (rotation[:2, :2] @ xy[..., None])[..., 0]
+    axes = poses[..., :3, :3].swapaxes(-1, -2)
+    axes[...] = (rotation @ axes[..., None])[..., 0]
+    poses[..., 3, :] = [0, 0, 0, 1]
+    return np.ma.array(poses, mask=mask.copy() if mask.any() else np.ma.nomask)
+
+
 def _round_covariances_to_float32(covariances):
     rounded = covariances.float()
     with torch.no_grad():
@@ -209,6 +222,12 @@ class _PlanarChange:
         if values is None:
             return None
         values, rotation = self.local_pair(values, self.to_old[:3, :3].T)
+        if np.ma.isMaskedArray(values) and not is_tensor(self.origin):
+            # Goal and start poses are missing by row. Ego poses may instead
+            # have missing components whose masks depend on the rotation.
+            mask = np.ma.getmaskarray(values)
+            if (mask == mask[..., :1, :1]).all():
+                return _rotate_pose_rows(values, rotation, self.origin, mask)
         axes = rotate_components(values[..., :3, :3].swapaxes(-1, -2), rotation).swapaxes(-1, -2)
         if np.ma.isMaskedArray(axes):
             # The data contract represents an unknown rotation as one missing block.
