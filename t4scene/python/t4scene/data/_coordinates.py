@@ -152,13 +152,14 @@ def _rotate_xy(values, rotation, origin=None):
 
 
 def _rotate_pose_rows(values, rotation, origin, mask):
-    # Rotate the three axes and the translated position as four column vectors.
-    # Keep the matrix-vector order used by rotate_components for masked inputs.
     poses = np.array(values.filled(0), dtype=np.result_type(values, rotation), copy=True)
+    # Planar translation preserves height. Unavailable ego rows can store
+    # nonfinite heights even when their component masks are clear.
     xy = poses[..., :2, 3]
     np.subtract(xy, origin[:2], out=xy, where=~mask[..., :2, 3])
-    columns = poses[..., :3, :].swapaxes(-1, -2)
-    columns[...] = (rotation @ columns[..., None])[..., 0]
+    xy[...] = (rotation[:2, :2] @ xy[..., None])[..., 0]
+    axes = poses[..., :3, :3].swapaxes(-1, -2)
+    axes[...] = (rotation @ axes[..., None])[..., 0]
     poses[..., 3, :] = [0, 0, 0, 1]
     return np.ma.array(poses, mask=mask.copy() if mask.any() else np.ma.nomask)
 

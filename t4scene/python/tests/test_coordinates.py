@@ -173,6 +173,24 @@ def test_reanchor_keeps_missing_route_poses_independent_of_known_rows():
     np.testing.assert_array_equal(goals[1], pose)
 
 
+def test_reanchor_leaves_ego_height_out_of_planar_motion():
+    poses = np.ma.array(np.stack([np.eye(4), np.eye(4)]), mask=False)
+    # An unavailable row can contain arbitrary data even with no component masks.
+    poses[:, 2, 3] = [np.inf, -0.0]
+    scene = T4Scene(
+        SceneMetadata("ego-height"),
+        np.array([0, 1]),
+        1,
+        ego=EgoSequence(poses_3d=poses, available=np.array([False, True])),
+    )
+    scene.validate()
+    with np.errstate(invalid="raise"):
+        local = scene.reanchor((1.0, 2.0, np.pi / 4))
+    assert local.frame_at(0).ego_status is None
+    height = local.ego.poses_3d[1, 2, 3]
+    assert height == 0 and np.signbit(height)
+
+
 def test_reanchor_does_not_translate_missing_poses_before_rotation():
     # Rotating the offset from a placeholder at (0, 0) would overflow.
     goals = np.ma.array(np.stack([np.eye(4), np.eye(4)]), mask=False)
