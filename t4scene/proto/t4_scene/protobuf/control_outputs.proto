@@ -1,0 +1,17 @@
+syntax = "proto3";
+package t4scene.protobuf;
+
+import "t4_scene/protobuf/common.proto";
+import "t4_scene/protobuf/control_output.proto";
+
+message ControlOutputMetadata {
+  string scene_id = 1; // Required. Matches T4Scene.scene_metadata.scene_id.
+  OutputProducer producer = 2;
+}
+
+// One controller's decisions for a Scene. Decision times are unique within
+// this batch and need not coincide with planning or Scene grid timestamps.
+message ControlOutputs {
+  ControlOutputMetadata meta = 1; // Required even for an empty batch.
+  repeated ControlOutput outputs = 2;
+}

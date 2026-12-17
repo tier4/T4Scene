@@ -5,6 +5,25 @@ compatibility.
 
 ## Unreleased
 
+- The standalone Python and C++ SDKs can exchange a controller's timestamped
+  steering and longitudinal targets as a `ControlOutput` Protobuf message.
+  Use `ControlOutputs` with `ControlOutputMetadata` to store a sequence per Scene.
+- `PlanningOutput` supports optional velocity, acceleration and front wheel angle
+  targets. Pose-only plans remain valid. Upgrade readers before editing plans
+  with motion targets, since older editable records discard unknown fields.
+  Rebuild C++ consumers. If you unpack `PlanningOutput` with a five-name
+  structured binding, switch to named field access to allow for new fields.
+- Python callers can use `PlanningOutput.validate_batch(plans)` to check
+  predictions across independent Scenes, including ones with the same timestamp.
+- [`t4scene_ros`](ros2/t4scene_ros/README.md) converts `Odometry`, `SteeringReport`,
+  `AccelWithCovarianceStamped`, `Trajectory` and `Control` to and from T4Scene
+  records in C++ and Python. The standalone SDK remains independent of ROS 2.
+- `t4scene_generation` now uses `t4scene_ros` to decode odometry, steering
+  and acceleration. Install `autoware_control_msgs` with the other message
+  packages. Colcon builds the new dependency automatically. For a
+  [CMake build](ros2/t4scene_generation/README.md#install-on-ros2-humble),
+  install `t4scene_ros` before configuring the generator.
+
 ## 1.0.0 - 2026-12-10
 
 First stable release. From this version the documented Python and C++ APIs, the

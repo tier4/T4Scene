@@ -1,5 +1,7 @@
 #pragma once
 #include <limits>
+#include <t4_scene/protobuf/control_output.hpp>
+#include <t4_scene/protobuf/control_outputs.pb.h>
 #include <t4_scene/protobuf/perception_output.pb.h>
 #include <t4_scene/protobuf/planning_output.pb.h>
 
@@ -943,6 +945,13 @@ inline void write(const ::t4scene::PlanningOutput &in,
   write(in.poses, *out.mutable_poses());
   if (in.scores)
     write(*in.scores, *out.mutable_scores());
+  if (in.longitudinal_velocity_mps)
+    write(*in.longitudinal_velocity_mps,
+          *out.mutable_longitudinal_velocity_mps());
+  if (in.acceleration_mps2)
+    write(*in.acceleration_mps2, *out.mutable_acceleration_mps2());
+  if (in.front_wheel_angle_rad)
+    write(*in.front_wheel_angle_rad, *out.mutable_front_wheel_angle_rad());
   if (in.turn_indicator)
     out.set_turn_indicator(*in.turn_indicator);
 }
@@ -955,6 +964,13 @@ inline ::t4scene::PlanningOutput read(const wire::PlanningOutput &in) {
   out.poses = read_array<double>(in.poses());
   if (in.has_scores())
     out.scores = read_array<double>(in.scores());
+  if (in.has_longitudinal_velocity_mps())
+    out.longitudinal_velocity_mps =
+        read_array<double>(in.longitudinal_velocity_mps());
+  if (in.has_acceleration_mps2())
+    out.acceleration_mps2 = read_array<double>(in.acceleration_mps2());
+  if (in.has_front_wheel_angle_rad())
+    out.front_wheel_angle_rad = read_array<double>(in.front_wheel_angle_rad());
   if (in.has_turn_indicator())
     out.turn_indicator = in.turn_indicator();
   return out;
@@ -979,35 +995,28 @@ inline void read_output_identity(const Wire &in, Record &result) {
       producer.revision = in.producer().revision();
   }
 }
-inline void write(const ::t4scene::PerceptionOutputs &in,
-                  wire::PerceptionOutputs &out) {
-  write_output_identity(in.meta, *out.mutable_meta());
-  write_source_vocabulary(in.meta, *out.mutable_meta());
-  for (const auto &row : in.outputs)
-    write(row, *out.add_outputs());
+template <class Wire, class Batch>
+inline Wire encode_outputs(const Batch &batch) {
+  Wire message;
+  auto &meta = *message.mutable_meta();
+  write_output_identity(batch.meta, meta);
+  if constexpr (std::is_same_v<Batch, ::t4scene::PerceptionOutputs>)
+    write_source_vocabulary(batch.meta, meta);
+  for (const auto &row : batch.outputs)
+    write(row, *message.add_outputs());
+  return message;
 }
-inline ::t4scene::PerceptionOutputs read(const wire::PerceptionOutputs &in) {
-  require(in.has_meta(), "output meta is required");
-  ::t4scene::PerceptionOutputs out;
-  read_output_identity(in.meta(), out.meta);
-  read_source_vocabulary(in.meta(), out.meta);
-  for (const auto &row : in.outputs())
-    out.outputs.push_back(read(row));
-  return out;
-}
-inline void write(const ::t4scene::PlanningOutputs &in,
-                  wire::PlanningOutputs &out) {
-  write_output_identity(in.meta, *out.mutable_meta());
-  for (const auto &row : in.outputs)
-    write(row, *out.add_outputs());
-}
-inline ::t4scene::PlanningOutputs read(const wire::PlanningOutputs &in) {
-  require(in.has_meta(), "output meta is required");
-  ::t4scene::PlanningOutputs out;
-  read_output_identity(in.meta(), out.meta);
-  for (const auto &row : in.outputs())
-    out.outputs.push_back(read(row));
-  return out;
+template <class Batch, class Wire>
+inline Batch decode_outputs(const Wire &message) {
+  require(message.has_meta(), "output meta is required");
+  Batch batch;
+  read_output_identity(message.meta(), batch.meta);
+  if constexpr (std::is_same_v<Batch, ::t4scene::PerceptionOutputs>)
+    read_source_vocabulary(message.meta(), batch.meta);
+  batch.outputs.reserve(message.outputs_size());
+  for (const auto &row : message.outputs())
+    batch.outputs.push_back(read(row));
+  return batch;
 }
 inline void write(const ::t4scene::T4Scene &in, wire::T4Scene &out,
                   const std::string *resource_key = nullptr) {
@@ -1153,25 +1162,31 @@ from_proto(const wire::PlanningOutput &message) {
 inline wire::PerceptionOutputs
 to_proto(const ::t4scene::PerceptionOutputs &batch) {
   batch.validate();
-  wire::PerceptionOutputs message;
-  record_io::write(batch, message);
-  return message;
+  return record_io::encode_outputs<wire::PerceptionOutputs>(batch);
 }
 inline ::t4scene::PerceptionOutputs
 from_proto(const wire::PerceptionOutputs &message) {
-  auto batch = record_io::read(message);
+  auto batch = record_io::decode_outputs<::t4scene::PerceptionOutputs>(message);
+  batch.validate();
+  return batch;
+}
+inline wire::ControlOutputs to_proto(const ::t4scene::ControlOutputs &batch) {
+  batch.validate();
+  return record_io::encode_outputs<wire::ControlOutputs>(batch);
+}
+inline ::t4scene::ControlOutputs
+from_proto(const wire::ControlOutputs &message) {
+  auto batch = record_io::decode_outputs<::t4scene::ControlOutputs>(message);
   batch.validate();
   return batch;
 }
 inline wire::PlanningOutputs to_proto(const ::t4scene::PlanningOutputs &batch) {
   batch.validate();
-  wire::PlanningOutputs message;
-  record_io::write(batch, message);
-  return message;
+  return record_io::encode_outputs<wire::PlanningOutputs>(batch);
 }
 inline ::t4scene::PlanningOutputs
 from_proto(const wire::PlanningOutputs &message) {
-  auto batch = record_io::read(message);
+  auto batch = record_io::decode_outputs<::t4scene::PlanningOutputs>(message);
   batch.validate();
   return batch;
 }

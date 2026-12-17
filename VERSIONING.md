@@ -16,7 +16,9 @@ and patches for compatible fixes. Publish corrections as a new release.
 The version covers the documented Python and C++ APIs, ROS2 generator API and
 configuration, and [Protobuf wire contract](t4scene/proto/README.md). Rebuild C++
 consumers against the release they use. A C++ project can request one with
-`find_package(t4scene X.Y CONFIG REQUIRED)`.
+`find_package(t4scene X.Y CONFIG REQUIRED)`. A minor release may add build
+dependencies. The [changelog](CHANGELOG.md) lists them and any changes needed
+to build the affected packages.
 
 Preserve the numbers and meanings of released Protobuf fields. When retiring
 a released field, reserve its number and name. Treat changes to units,
@@ -43,12 +45,13 @@ Describe any migration a caller needs to perform.
 
 ## Prepare a release
 
-1. Set the release version in [pyproject.toml](pyproject.toml) and both
-   package manifests, [`t4scene`](t4scene/package.xml) and
-   [`t4scene_generation`](ros2/t4scene_generation/package.xml). Move the release
+1. Set the release version in [pyproject.toml](pyproject.toml) and all three
+   package manifests, [`t4scene`](t4scene/package.xml),
+   [`t4scene_generation`](ros2/t4scene_generation/package.xml) and
+   [`t4scene_ros`](ros2/t4scene_ros/package.xml). Move the release
    entries under a heading with the version and date (`YYYY-MM-DD`). Run
    `python .github/scripts/check_versions.py vX.Y.Z` to confirm that the
-   three manifests name the release.
+   four manifests name the release.
 2. Merge the release changes, then tag the release commit on `main` as
    `vX.Y.Z`. The [CI workflow](.github/workflows/ci.yml) checks the tag against
    the manifests, builds the Python distributions once, and tests the same

@@ -152,6 +152,9 @@ SPECS = {
     "PlanningOutput": {
         "poses": _spec(_F64, (None, None, 3), allow_mask=False),
         "scores": _spec(_F64, (None,), allow_mask=False),
+        "longitudinal_velocity_mps": _spec(_F64, (None, None), allow_mask=False),
+        "acceleration_mps2": _spec(_F64, (None, None), allow_mask=False),
+        "front_wheel_angle_rad": _spec(_F64, (None, None), allow_mask=False),
     },
 }
 

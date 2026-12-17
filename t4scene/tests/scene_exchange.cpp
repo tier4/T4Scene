@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <t4_scene/protobuf/control_output.hpp>
 #include <t4_scene/protobuf/messages.hpp>
 #include <t4_scene/protobuf/scene.hpp>
 #include <t4_scene/requirements.hpp>
@@ -54,6 +55,7 @@ void exchange_outputs(const std::string &input, const char *output) {
     auto &plan = batch.outputs.emplace_back(PlanningOutput{
         scene.timestamps_ns.at(scene.current_index), 100,
         Array<double>::from_values({1, 0, 0, 2, 0.5, 0.1}, {1, 2, 3})});
+    plan.acceleration_mps2 = Array<double>::from_values({0.0, -0.5}, {1, 2});
     if (plan.timestamps_ns().at(1) != 400)
       throw std::runtime_error("plan pose times do not follow its anchor");
   } else {
@@ -67,6 +69,18 @@ void exchange_outputs(const std::string &input, const char *output) {
 
 int main(int argc, char **argv) {
   try {
+    if (argc == 4 && std::string(argv[1]) == "--control") {
+      auto command = codec::from_proto(
+          codec::parse<wire::ControlOutput>(read_file(argv[2])));
+      write_file(argv[3], codec::serialize(codec::to_proto(command)));
+      return 0;
+    }
+    if (argc == 4 && std::string(argv[1]) == "--controls") {
+      const auto batch = codec::from_proto(
+          codec::parse<wire::ControlOutputs>(read_file(argv[2])));
+      write_file(argv[3], codec::serialize(codec::to_proto(batch)));
+      return 0;
+    }
     if (argc == 4 && std::string(argv[1]) == "--perception") {
       auto batch = codec::from_proto(
           codec::parse<wire::PerceptionOutputs>(read_file(argv[2])));
@@ -82,7 +96,8 @@ int main(int argc, char **argv) {
       throw std::invalid_argument(
           "usage: scene_exchange INPUT.pb|--make "
           "OUTPUT.pb [START STOP | X Y YAW] or INPUT.pb --require [FIELD ...] "
-          "or --outputs INPUT.pb|--make OUTPUT.pb");
+          "or --outputs INPUT.pb|--make OUTPUT.pb "
+          "or --control|--controls|--perception INPUT.pb OUTPUT.pb");
     T4Scene scene;
     if (std::string(argv[1]) == "--make") {
       scene = native_scene();

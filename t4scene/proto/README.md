@@ -8,14 +8,15 @@ coordinates, timestamps, and missing values. All messages share the package
 object sequence carried by a Scene.
 [perception_output.proto](t4_scene/protobuf/perception_output.proto) defines perception observations
 and [planning_output.proto](t4_scene/protobuf/planning_output.proto) defines planning decisions.
-Each module exchanges its own batch.
+[control_output.proto](t4_scene/protobuf/control_output.proto) defines one control decision.
+[control_outputs.proto](t4_scene/protobuf/control_outputs.proto) groups decisions for storage.
 
 The fully qualified Scene message name is `t4scene.protobuf.T4Scene`.
 
 ## Build and codec entry points
 
 When generating your own bindings, use `t4scene/proto` as the Protobuf include
-root and compile all five `t4_scene/protobuf/*.proto` files. The SDK installs
+root and compile the `t4_scene/protobuf/*.proto` files. The SDK installs
 the same schema tree under `share/t4scene` in the C++ install prefix.
 
 Python installation from the repository root generates bindings and type stubs:
@@ -25,8 +26,8 @@ python -m pip install .
 ```
 
 Import the generated message modules with `from t4scene.protobuf import t4_scene_pb2`
-for the Scene. Use `perception_output_pb2` or `planning_output_pb2` for the
-corresponding results and `common_pb2` for shared fields such as `NumericArray`.
+for the Scene. Use `perception_output_pb2`, `planning_output_pb2`, `control_output_pb2`
+and `control_outputs_pb2` for module outputs and `common_pb2` for shared fields such as `NumericArray`.
 
 Use serialized bytes when passing a snapshot between worker processes.
 
@@ -54,6 +55,37 @@ use `find_package(t4scene CONFIG REQUIRED)`, and link `t4scene::protobuf`.
 Headers are installed under `t4_scene/protobuf/`. The codec converts between
 the SDK record `t4scene::T4Scene` and the generated message
 `t4scene::protobuf::T4Scene`.
+
+## Control targets
+
+`ControlOutput` carries one trajectory follower decision. `timestamp_ns` uses
+the input Scene's clock. The required targets are the front road-wheel angle
+in radians (positive left) and the signed longitudinal velocity in m/s
+(positive forward). Acceleration and jerk are optional signed longitudinal
+targets in m/s² and m/s³. The optional steering rotation rate is the desired
+rate of change of the tire angle in rad/s. Presence distinguishes a zero target
+from an unspecified target. The receiving vehicle adapter defines how it
+executes these targets.
+
+A runner may send a `PlanningOutput` and a `ControlOutput` together. The plan
+timestamp identifies the reference pose for its future waypoints. The command
+timestamp identifies when the controller produced its targets on the Scene
+clock. Keep both timestamps when a controller tracks an earlier plan.
+
+One control decision combines lateral and longitudinal targets at the same
+decision time. This format does not preserve separate axis timestamps or
+scheduled execution times such as Autoware's `control_time`.
+
+For storage, write a separate `ControlOutputs` batch alongside the Scene.
+Its required `ControlOutputMetadata` identifies the Scene and optionally the
+controller. Record a command once when the controller issues it. A simulator
+may apply that command for multiple steps before the next decision.
+
+Encode and decode with Python `ControlOutput.to_proto()` and
+`ControlOutput.from_proto(message)`. In C++, include
+`<t4_scene/protobuf/control_output.hpp>` and use `to_proto` and `from_proto`.
+For batches, use Python `ControlOutputs` or the corresponding C++ overloads
+in `<t4_scene/protobuf/scene.hpp>`.
 
 ## Scene representation
 
@@ -293,13 +325,14 @@ C++ `route_at(scene, row_index)` in
 pointer, or null for an unavailable observation. Public frame views retain
 ownership while providing equivalent lookup.
 
-## Planning and perception outputs
+## Stored module outputs
 
-`PlanningOutputs` and `PerceptionOutputs` each describe one module's results
-for one Scene. Join either batch to the Scene by its required `meta.scene_id`.
+`PlanningOutputs`, `ControlOutputs` and `PerceptionOutputs` each describe one module's results
+for one Scene. Join each batch to the Scene by its required `meta.scene_id`.
 Each batch contains `outputs` with distinct module timestamps on the recording
 clock. Records can fall between Scene grid timestamps. A perception record uses
-measurement time and a planning record uses trajectory origin.
+measurement time, a planning record uses trajectory origin and a control
+record uses decision time. Their counts and timestamps can differ.
 
 `meta.producer` can identify the producing module by name and optional revision.
 
@@ -315,16 +348,29 @@ equal the Scene's step. Candidate 0 is the plan the planner selects. Optional
 `scores` float64 `[K]` rank the candidates, higher preferred, on a scale the
 producer defines.
 
-Every pose and score is finite and known: a plan has no masked elements. To
-express a shorter plan, send fewer poses.
+A plan may also provide any of these float64 arrays of shape `[K,N]`. Entry
+`[k,n]` refers to the same candidate and timestamp as `poses[k,n]`.
+
+| Field | Meaning |
+|---|---|
+| `longitudinal_velocity_mps` | Signed longitudinal velocity in m/s, positive forward and negative in reverse |
+| `acceleration_mps2` | Signed longitudinal acceleration in m/s², positive forward |
+| `front_wheel_angle_rad` | Planned front tire angle in radians, positive to the left |
+
+The planned angle is a trajectory target. The observed ego steering angle and
+the controller command have separate timestamps and sources. Each array is
+independently optional. An omitted array provides no values, while an array
+of zeros explicitly supplies zeros. Consumers decide whether to estimate
+missing quantities. Plans containing only poses remain valid.
+
+All plan arrays must be finite and unmasked. To express a shorter plan, send
+fewer poses and trim any motion arrays to the same length.
 
 A plan can also carry the planner's `turn_indicator` decision, with the values
 of `EgoSequence.turn_indicators`. An absent decision means the planner made
 none, which differs from `disabled`.
 
-A plan holds no velocity or acceleration: a consumer derives them from the poses
-and `interval_ns`. It has no free-form fields either: model-private values stay
-with the model that produced them.
+Model-private values stay with the model that produced them.
 
 Both SDKs validate these rules when encoding and decoding. See the
 [Python guide](../python/README.md#return-a-plan-for-a-scene) and

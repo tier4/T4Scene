@@ -5,24 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Sequence
 
-from .output import _OutputMetadata, validate_output_keys
-
 import numpy as np
 
-from .array_ops import Array, array_mask, validate_snapshot, contains_tensor, to_numpy
+from .array_ops import Array, contains_tensor, to_numpy, validate_snapshot
 from .ego import TurnIndicator
+from .output import _OutputMetadata, read_outputs, validate_output_header
 from .timestamps import as_int64
 
 _INT64_MAX = (1 << 63) - 1
-
-
-def _known_finite(value, name: str) -> np.ndarray:
-    values = np.asarray(value)
-    if values.dtype.kind != "f":
-        raise ValueError(f"{name} must be floating point")
-    if array_mask(value).any() or not np.isfinite(values).all():
-        raise ValueError(f"{name} must be known and finite")
-    return values
 
 
 @dataclass(slots=True)
@@ -33,7 +23,11 @@ class PlanningOutput:
     interval_ns: int
     poses: Array
     scores: Array | None = None
-    turn_indicator: TurnIndicator | None = None
+    # A lenient decoder preserves unknown wire values until validate() is called.
+    turn_indicator: TurnIndicator | int | None = None
+    longitudinal_velocity_mps: Array | None = None
+    acceleration_mps2: Array | None = None
+    front_wheel_angle_rad: Array | None = None
 
     def _validate_time_grid(self) -> None:
         timestamp_ns = as_int64(self.timestamp_ns, "plan timestamp_ns")
@@ -46,8 +40,15 @@ class PlanningOutput:
         if timestamp_ns + shape[1] * interval_ns > _INT64_MAX:
             raise ValueError("plan pose times must fit in int64")
 
-    @validate_snapshot
     def validate(self) -> None:
+        _validate_predictions((self,))
+
+    @staticmethod
+    def validate_batch(plans: Sequence[PlanningOutput]) -> None:
+        """Validate independent predictions, which may share a timestamp."""
+        _validate_predictions(plans)
+
+    def _validate_fields(self, check_float) -> None:
         self._validate_time_grid()
         if self.turn_indicator is not None and (
             isinstance(self.turn_indicator, (bool, np.bool_))
@@ -55,11 +56,14 @@ class PlanningOutput:
             or self.turn_indicator not in list(TurnIndicator)
         ):
             raise ValueError("plan turn_indicator must be a public TurnIndicator value")
-        poses = _known_finite(self.poses, "plan poses")
-        if self.scores is not None:
-            scores = _known_finite(self.scores, "plan scores")
-            if scores.shape != poses.shape[:1]:
-                raise ValueError("plan scores must have one value per candidate")
+        shape = check_float(self.poses, "plan poses")
+        if self.scores is not None and check_float(self.scores, "plan scores") != shape[:1]:
+            raise ValueError("plan scores must have one value per candidate")
+
+        for name in ("longitudinal_velocity_mps", "acceleration_mps2", "front_wheel_angle_rad"):
+            value = getattr(self, name)
+            if value is not None and check_float(value, name) != shape[:2]:
+                raise ValueError(f"plan {name} must have one value per candidate and pose")
 
     def timestamps_ns(self) -> np.ndarray:
         """Recording-clock times of poses, starting one interval after the plan reference time."""
@@ -88,6 +92,12 @@ class PlanningOutput:
         return value
 
 
+@validate_snapshot(finite_floats=True)
+def _validate_predictions(plans: Sequence[PlanningOutput], check_float) -> None:
+    for plan in plans:
+        plan._validate_fields(check_float)
+
+
 @dataclass(slots=True)
 class PlanningOutputMetadata(_OutputMetadata):
     def to_proto(self):
@@ -97,10 +107,6 @@ class PlanningOutputMetadata(_OutputMetadata):
         self._write_identity(msg)
         return msg
 
-    @classmethod
-    def from_proto(cls, msg):
-        return cls(msg.scene_id, cls._read_producer(msg))
-
 
 @dataclass(slots=True)
 class PlanningOutputs:
@@ -109,22 +115,15 @@ class PlanningOutputs:
     meta: PlanningOutputMetadata
     outputs: Sequence[PlanningOutput] = field(default_factory=list)
 
-    def _validate_header(self):
-        validate_output_keys(self.outputs, PlanningOutput)
-        if not isinstance(self.meta, PlanningOutputMetadata):
-            raise ValueError("expected PlanningOutputMetadata")
-        self.meta.validate()
-
     def validate(self):
-        self._validate_header()
-        for row in self.outputs:
-            row.validate()
+        validate_output_header(self, PlanningOutputMetadata, PlanningOutput)
+        PlanningOutput.validate_batch(self.outputs)
 
     def to_proto(self, *, validate=True):
         from t4scene.protobuf import planning_output_pb2
 
         if validate:
-            self._validate_header()
+            validate_output_header(self, PlanningOutputMetadata, PlanningOutput)
         return planning_output_pb2.PlanningOutputs(
             meta=self.meta.to_proto(),
             outputs=[row.to_proto(validate=validate) for row in self.outputs],
@@ -132,12 +131,4 @@ class PlanningOutputs:
 
     @classmethod
     def from_proto(cls, message, *, validate=True):
-        if not message.HasField("meta"):
-            raise ValueError("output meta is required")
-        batch = cls(
-            PlanningOutputMetadata.from_proto(message.meta),
-            [PlanningOutput.from_proto(row, validate=False) for row in message.outputs],
-        )
-        if validate:
-            batch.validate()
-        return batch
+        return read_outputs(cls, message, PlanningOutputMetadata, PlanningOutput, validate=validate)

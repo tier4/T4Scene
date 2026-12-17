@@ -1,32 +1,18 @@
 #include <algorithm>
 #include <array>
-#include <cstring>
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <pybind11/stl/filesystem.h>
-#include <rclcpp/serialization.hpp>
-#include <rclcpp/serialized_message.hpp>
 #include <t4_scene/protobuf/scene.hpp>
 #include <t4scene_generation/generator.hpp>
+#include <t4scene_ros/detail/cdr.hpp>
 namespace py = pybind11;
 using t4scene::SceneMetadata;
 using t4scene::T4Scene;
 using t4scene::ros2::generation::SceneBuilder;
 namespace {
-template <class Msg> Msg decode(const py::bytes &data) {
-  std::string bytes = data;
-  // CDR begins with four bytes of encapsulation metadata.
-  if (bytes.size() < 4)
-    throw std::invalid_argument("truncated CDR header");
-  rclcpp::SerializedMessage buffer(bytes.size());
-  auto &raw = buffer.get_rcl_serialized_message();
-  std::memcpy(raw.buffer, bytes.data(), bytes.size());
-  raw.buffer_length = bytes.size();
-  Msg msg;
-  rclcpp::Serialization<Msg>().deserialize_message(&buffer, &msg);
-  return msg;
-}
+using t4scene::ros2::detail::decode;
 SceneMetadata metadata(const py::object &value) {
   if (value.is_none())
     return {};
@@ -56,8 +42,8 @@ py::bytes snapshot(const T4Scene &scene) {
   return py::bytes(message.SerializeAsString());
 }
 py::tuple snapshot(const t4scene::ros2::generation::SceneWithOutputs &result) {
-  t4scene::protobuf::PerceptionOutputs outputs;
-  t4scene::protobuf::record_io::write(result.outputs, outputs);
+  auto outputs = t4scene::protobuf::record_io::encode_outputs<
+      t4scene::protobuf::PerceptionOutputs>(result.outputs);
   return py::make_tuple(snapshot(result.scene),
                         py::bytes(outputs.SerializeAsString()));
 }

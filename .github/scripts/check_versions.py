@@ -8,7 +8,11 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-MANIFESTS = ("t4scene/package.xml", "ros2/t4scene_generation/package.xml")
+MANIFESTS = (
+    "t4scene/package.xml",
+    "ros2/t4scene_generation/package.xml",
+    "ros2/t4scene_ros/package.xml",
+)
 
 
 def main(tag=None):

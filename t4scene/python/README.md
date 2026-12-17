@@ -71,6 +71,47 @@ When using `EgoStatus.from_planar()` or `EgoSequence.from_planar()`, supply
 `(x, y, yaw)` for each pose and both x and y components for each velocity
 or acceleration. Mask an unknown component.
 
+## Exchange a controller command
+
+`ControlOutput` carries the targets a controller computes for a decision time.
+Supply target tire steering angle in radians and target longitudinal velocity in
+m/s. Positive steering turns left. You can also supply acceleration, tire
+steering rate and longitudinal jerk.
+
+```python
+from t4scene import ControlOutput
+
+command = ControlOutput(
+    timestamp_ns=scene.current_frame.timestamp_ns,
+    steering_tire_angle_rad=0.05,
+    velocity_mps=4.0,
+)
+payload = command.to_proto().SerializeToString()
+```
+
+Read a received message with `ControlOutput.from_proto()`.
+
+## Store controller decisions for one Scene
+
+Collect commands at the controller's own frequency. Each decision must have a
+unique timestamp in the batch. Keep the Scene ID even for an empty batch.
+The producer name and revision are optional.
+
+```python
+from pathlib import Path
+from t4scene import ControlOutputMetadata, ControlOutputs, OutputProducer
+from t4scene.protobuf import control_outputs_pb2
+
+meta = ControlOutputMetadata(scene.scene_metadata.scene_id, OutputProducer("follower", "r1"))
+commands = ControlOutputs(meta, [command])
+path = Path("control_outputs.pb")
+path.write_bytes(commands.to_proto().SerializeToString())
+stored = ControlOutputs.from_proto(control_outputs_pb2.ControlOutputs.FromString(path.read_bytes()))
+```
+
+See the [Python and C++ exchange tests](../tests/test_cpp_exchange.py) for
+multiple control ticks and optional targets.
+
 ## Read goals and Scene registration
 
 Read the current goal from `scene.goal_pose_3d` or another row's goal from
@@ -185,6 +226,7 @@ plan = PlanningOutput(
     interval_ns=500_000_000,
     poses=poses,
     scores=np.array([0.8, 0.2]),
+    longitudinal_velocity_mps=np.full((2, 3), 5.0),
 )
 print(plan.timestamps_ns())
 meta = PlanningOutputMetadata(scene_id=scene.scene_metadata.scene_id)
@@ -193,6 +235,22 @@ batch = PlanningOutputs.from_proto(planning_output_pb2.PlanningOutputs.FromStrin
 assert batch.meta.scene_id == scene.scene_metadata.scene_id
 assert batch.outputs[0].timestamp_ns == plan.timestamp_ns
 ```
+
+Use `PlanningOutput.validate_batch(plans)` before advancing independent simulation
+sessions. Predictions from different Scenes can share a timestamp and use
+different candidate grids. To store decisions for one Scene, use
+`PlanningOutputs.validate()`, which also checks the metadata and rejects
+duplicate timestamps. Both calls check every candidate and motion target.
+For Torch inputs, validation checks shapes and dtypes directly and combines
+finiteness checks on each device. A valid batch reads one result per device
+without copying trajectories to the host. An invalid batch can require
+additional reads to identify the field.
+
+The optional `longitudinal_velocity_mps`, `acceleration_mps2` and
+`front_wheel_angle_rad` arrays each have shape `poses.shape[:2]`. Leave a field
+as `None` when the model does not supply it. Encoding takes a detached snapshot
+and leaves the original tensors and gradients intact.
+See the [trajectory contract](../proto/README.md#planning-trajectories).
 
 Import `PerceptionLabelV1` from `t4scene.taxonomy` for public object categories
 such as `PerceptionLabelV1.CAR`.
@@ -247,7 +305,8 @@ masked NumPy observations with a Torch origin, supply a fixed origin.
 ## Install in another project
 
 Install the standalone SDK by version from a Python index that carries the
-release.
+release. The examples below install the previous stable version. For control
+outputs and optional trajectory targets, install a build of 1.1.0 or later.
 
 ```bash
 python -m pip install 't4scene==1.0.0'

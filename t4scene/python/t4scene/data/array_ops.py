@@ -5,9 +5,10 @@ from __future__ import annotations
 import importlib
 import sys
 import threading
+from contextlib import nullcontext
 from copy import copy
 from dataclasses import fields, is_dataclass
-from functools import wraps
+from functools import partial, wraps
 from typing import TYPE_CHECKING, ForwardRef, Sequence, TypeAlias, Union
 
 import numpy as np
@@ -103,20 +104,22 @@ def geometry_pair(left, right, *, promote=False):
     return left, torch.as_tensor(right, dtype=left.dtype, device=tensor.device)
 
 
+def _without_autocast(device_type):
+    is_available = getattr(torch.amp.autocast_mode, "is_autocast_available", None)
+    # Torch 2.1 predates the availability query and rejects other devices.
+    can_autocast = (
+        is_available(device_type)
+        if is_available is not None
+        else device_type in ("cpu", "cuda", "xpu", "ipu", "hpu", "xla")
+    )
+    return torch.autocast(device_type=device_type, enabled=False) if can_autocast else nullcontext()
+
+
 def rigid_matmul(left, right):
     if is_tensor(left):
-        device_type = left.device.type
-        is_available = getattr(torch.amp.autocast_mode, "is_autocast_available", None)
-        # Torch 2.1 predates the availability query and rejects other devices.
-        can_autocast = (
-            is_available(device_type)
-            if is_available is not None
-            else device_type in ("cpu", "cuda", "xpu", "ipu", "hpu", "xla")
-        )
-        if can_autocast:
-            # Keep coordinates and rotation blocks at their working precision.
-            with torch.autocast(device_type=device_type, enabled=False):
-                return left @ right
+        # Keep coordinates and rotation blocks at their working precision.
+        with _without_autocast(left.device.type):
+            return left @ right
     return left @ right
 
 
@@ -277,15 +280,65 @@ class _Validating(threading.local):
 _validating = _Validating()
 
 
-def validate_snapshot(method):
-    """Run existing physical validators on a detached CPU view, preserving live arrays.
+def _check_finite_tensors(device, fields):
+    # Stack matching views directly. Flattening each strided view first can
+    # launch a separate copy kernel for every field.
+    groups: dict[tuple[torch.Size, torch.dtype], list[Tensor]] = {}
+    for _, value in fields:
+        groups.setdefault((value.shape, value.dtype), []).append(value)
+    with torch.no_grad(), _without_autocast(device.type):
+        checks = []
+        for group in groups.values():
+            values = group[0] if len(group) == 1 else torch.stack(group)
+            checks.append(torch.isfinite(values).all())
+        # Read one verdict per device. Only failures need field diagnostics.
+        valid = checks[0] if len(checks) == 1 else torch.stack(checks).all()
+        if not valid:
+            for name, value in fields:
+                if not torch.isfinite(value).all():
+                    raise ValueError(f"{name} must be known and finite")
+
+
+def _validate_finite_floats(method, records, *args, **kwargs):
+    fields: dict[torch.device, list[tuple[str, Tensor]]] = {}
+
+    def check_float(value, name):
+        if is_tensor(value):
+            if not value.is_floating_point():
+                raise ValueError(f"{name} must be floating point")
+            fields.setdefault(value.device, []).append((name, value))
+            return value.shape
+        values = np.asarray(value)
+        if values.dtype.kind != "f":
+            raise ValueError(f"{name} must be floating point")
+        if np.ma.is_masked(value) or not np.isfinite(values).all():
+            raise ValueError(f"{name} must be known and finite")
+        return values.shape
+
+    result = method(records, check_float, *args, **kwargs)
+    for device, group in fields.items():
+        _check_finite_tensors(device, group)
+    return result
+
+
+def validate_snapshot(method=None, *, finite_floats=False):
+    """Validate a detached CPU view, preserving live arrays.
+
+    With finite_floats=True the validator receives a second argument,
+    check_float(value, name). It returns the field shape and defers tensor
+    finiteness checks until the validator returns. Use this only for records
+    whose array constraints consist of shape, floating dtype and finiteness.
 
     Validation is an explicit synchronization boundary, not a differentiable
     operation. Call at construction/preflight rather than inside a GPU hot loop.
     """
+    if method is None:
+        return partial(validate_snapshot, finite_floats=finite_floats)
 
     @wraps(method)
     def checked(self, *args, **kwargs):
+        if finite_floats:
+            return _validate_finite_floats(method, self, *args, **kwargs)
         outer = _validating.clean
         # A nested validator on a part of a record an enclosing one already found tensor-free
         # skips the walk; any other record, inside a validator or not, is walked and snapshotted.

@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <t4_scene/array.hpp>
+#include <t4_scene/control_output.hpp>
 #include <t4_scene/planning_output.hpp>
 #include <unordered_map>
 #include <utility>
@@ -206,6 +207,10 @@ struct OutputProducer {
   std::string name{};
   std::optional<std::string> revision{};
 };
+struct ControlOutputMetadata {
+  std::string scene_id{};
+  std::optional<OutputProducer> producer{};
+};
 struct PlanningOutputMetadata {
   std::string scene_id{};
   std::optional<OutputProducer> producer{};
@@ -218,6 +223,11 @@ struct PerceptionOutputMetadata {
 struct PerceptionOutputs {
   PerceptionOutputMetadata meta{};
   std::vector<PerceptionOutput> outputs{};
+  void validate() const;
+};
+struct ControlOutputs {
+  ControlOutputMetadata meta{};
+  std::vector<ControlOutput> outputs{};
   void validate() const;
 };
 struct PlanningOutputs {

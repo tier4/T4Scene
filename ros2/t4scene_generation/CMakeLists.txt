@@ -16,7 +16,8 @@ find_package(rosbag2_cpp REQUIRED)
 find_package(rosbag2_compression REQUIRED)
 find_package(rosbag2_storage REQUIRED)
 # Let Humble initialize its XML vendor before a maps-enabled SDK finds Lanelet2.
-find_package(t4scene CONFIG REQUIRED)
+find_package(t4scene 1.1 CONFIG REQUIRED)
+find_package(t4scene_ros CONFIG REQUIRED)
 
 add_library(t4scene_generation SHARED cpp/src/generator.cpp cpp/src/config.cpp cpp/src/bag.cpp cpp/src/observations.cpp)
 set_target_properties(t4scene_generation PROPERTIES
@@ -28,7 +29,7 @@ target_include_directories(t4scene_generation PUBLIC
   $<INSTALL_INTERFACE:include>)
 target_link_libraries(t4scene_generation PUBLIC t4scene::data
   ${nav_msgs_TARGETS} ${autoware_vehicle_msgs_TARGETS} ${geometry_msgs_TARGETS} ${autoware_planning_msgs_TARGETS} ${autoware_perception_msgs_TARGETS}
-  PRIVATE PkgConfig::UUID Eigen3::Eigen rclcpp::rclcpp rosbag2_cpp::rosbag2_cpp
+  PRIVATE t4scene::ros2::conversions PkgConfig::UUID Eigen3::Eigen rclcpp::rclcpp rosbag2_cpp::rosbag2_cpp
   rosbag2_compression::rosbag2_compression rosbag2_storage::rosbag2_storage)
 if(TARGET yaml-cpp::yaml-cpp)
   target_link_libraries(t4scene_generation PRIVATE yaml-cpp::yaml-cpp)
@@ -47,7 +48,8 @@ if(T4SCENE_GENERATION_PYTHON)
   ament_python_install_package(${PROJECT_NAME} PACKAGE_DIR "python/${PROJECT_NAME}")
   ament_get_python_install_dir(python_install_dir)
   pybind11_add_module(_native python/src/bindings.cpp)
-  target_link_libraries(_native PRIVATE t4scene_generation t4scene::protobuf rclcpp::rclcpp)
+  target_link_libraries(_native PRIVATE t4scene_generation t4scene::ros2::conversions
+    t4scene::protobuf rclcpp::rclcpp)
   install(TARGETS _native LIBRARY DESTINATION "${python_install_dir}/${PROJECT_NAME}")
 endif()
 

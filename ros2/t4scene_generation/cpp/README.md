@@ -19,26 +19,29 @@ repositories:
 ```
 
 From the workspace root, source your ROS environment and run the following.
-Use your workspace's manifest in place of `workspace.repos`. This builds the
-generator with its C++ interface.
+Use your workspace's manifest in place of `workspace.repos`. Colcon builds
+`t4scene`, then `t4scene_ros`, then `t4scene_generation`. The two flags below
+disable the Python bindings for both ROS packages.
 
 ```bash
 vcs import src < workspace.repos
 rosdep install --from-paths src --ignore-src --rosdistro "$ROS_DISTRO" -y
 colcon build --symlink-install --packages-up-to t4scene_generation \
-  --cmake-args -DCMAKE_BUILD_TYPE=Release -DT4SCENE_GENERATION_PYTHON=OFF
+  --cmake-args -DCMAKE_BUILD_TYPE=Release \
+    -DT4SCENE_ROS_PYTHON=OFF -DT4SCENE_GENERATION_PYTHON=OFF
 source install/setup.bash
 ```
 
 Add `<depend>t4scene_generation</depend>` to your node's `package.xml`
-and link the target below. When you select your node for a build, `colcon`
-builds the plain CMake `t4scene` package, then the generator and your node.
+and link the target below. For individual message conversions, depend on
+[`t4scene_ros`](../../t4scene_ros/README.md) directly and link
+`t4scene::ros2::conversions`. That package builds without rosbag2.
 
 ## Link the generator
 
-[Install the ROS2 generator](../README.md#install-on-ros2-humble) and put its
-install prefix on `CMAKE_PREFIX_PATH`. For a C++-only installation, configure
-the generator with `-DT4SCENE_GENERATION_PYTHON=OFF`.
+Source the workspace above or follow the
+[CMake installation guide](../README.md#install-on-ros2-humble) and put
+the install prefix on `CMAKE_PREFIX_PATH`.
 
 ```cmake
 find_package(t4scene_generation CONFIG REQUIRED)

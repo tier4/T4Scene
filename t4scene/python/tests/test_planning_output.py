@@ -106,6 +106,10 @@ def test_a_plan_carries_a_turn_decision(scene):
         (dict(poses=np.zeros((2, 4, 3), dtype=np.int64)), "floating point"),
         (dict(poses=np.full((2, 4, 3), np.nan)), "known and finite"),
         (dict(poses=np.ma.array(np.zeros((2, 4, 3)), mask=True)), "known and finite"),
+        (dict(longitudinal_velocity_mps=np.zeros((2, 3))), "longitudinal_velocity_mps"),
+        (dict(acceleration_mps2=np.zeros((1, 4))), "acceleration_mps2"),
+        (dict(front_wheel_angle_rad=np.full((2, 4), np.inf)), "known and finite"),
+        (dict(acceleration_mps2=np.ma.array(np.zeros((2, 4)), mask=True)), "known and finite"),
         (dict(scores=np.array([1.0])), "one value per candidate"),
         (dict(scores=np.array([1.0, np.inf])), "known and finite"),
     ],
@@ -160,9 +164,13 @@ def test_a_tensor_plan_keeps_its_graph_and_encodes_a_detached_copy(scene):
     torch = pytest.importorskip("torch")
     poses = torch.tensor(_poses(), requires_grad=True)
     plan = _plan_for(scene, poses, 100, torch.tensor([0.9, 0.1], dtype=torch.float64))
+    plan.acceleration_mps2 = poses[..., 0] * 2.0
     plan.validate()
     restored = PlanningOutput.from_proto(plan.to_proto())
     np.testing.assert_array_equal(restored.poses, poses.detach().numpy())
+    np.testing.assert_array_equal(restored.acceleration_mps2, 2.0 * poses[..., 0].detach().numpy())
+    plan.acceleration_mps2.sum().backward()
+    torch.testing.assert_close(poses.grad[..., 0], torch.full_like(poses[..., 0], 2.0))
     assert plan.poses is poses and poses.requires_grad
     assert plan.timestamps_ns().tolist() == [
         1_200,
@@ -232,3 +240,90 @@ def test_a_torch_plan_is_copied_to_cpu_once_per_plan(scene, monkeypatch):
     ]
     PlanningOutputs(PlanningOutputMetadata("drive/0001"), outputs=plans).to_proto()
     assert len(calls) == 2
+
+
+def test_motion_is_optional_for_each_quantity_and_zero_is_not_absence():
+    plan = PlanningOutput(
+        0,
+        100_000_000,
+        _poses(2, 2),
+        longitudinal_velocity_mps=np.array([[1.0, 0.0], [-1.0, -2.0]], dtype=np.float32),
+        front_wheel_angle_rad=np.zeros((2, 2)),
+    )
+    restored = PlanningOutput.from_proto(plan.to_proto())
+    np.testing.assert_array_equal(
+        restored.longitudinal_velocity_mps, plan.longitudinal_velocity_mps
+    )
+    assert restored.longitudinal_velocity_mps.dtype == np.float64
+    np.testing.assert_array_equal(restored.front_wheel_angle_rad, np.zeros((2, 2)))
+    assert restored.acceleration_mps2 is None
+
+
+def test_validation_accepts_independent_grids_and_checks_every_tensor_candidate():
+    """Batched predictions may share timestamps, span grids and mix NumPy and Torch."""
+    torch = pytest.importorskip("torch")
+    poses = torch.tensor(_poses(), requires_grad=True)
+    plans = [
+        PlanningOutput(5, 10, _poses(1, 3)),
+        PlanningOutput(5, 20, poses, front_wheel_angle_rad=torch.zeros(2, 4)),
+    ]
+    PlanningOutput.validate_batch([])
+    PlanningOutput.validate_batch(plans)
+    assert plans[1].poses is poses and poses.requires_grad
+    plans[1].front_wheel_angle_rad[1, 0] = float("nan")
+    with pytest.raises(ValueError, match="front_wheel_angle_rad"):
+        PlanningOutput.validate_batch(plans)
+    plans[1].front_wheel_angle_rad = torch.zeros(2, 3)
+    with pytest.raises(ValueError, match="one value per candidate and pose"):
+        PlanningOutput.validate_batch(plans)
+
+
+def test_plan_validation_preserves_half_precision_inputs_under_autocast():
+    torch = pytest.importorskip("torch")
+    poses = torch.zeros((1, 2, 3), dtype=torch.float16, requires_grad=True)
+    plans = [_plan(1, 10, poses), _plan(2, 10, poses + 1, torch.ones(1, dtype=torch.bfloat16))]
+    batch = PlanningOutputs(PlanningOutputMetadata("drive/0001"), plans)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        plans[0].validate()
+        PlanningOutput.validate_batch(plans=plans)
+        batch.validate()
+        plans[1].acceleration_mps2 = torch.tensor([[0.0, float("inf")]])
+        with pytest.raises(ValueError, match="acceleration_mps2"):
+            batch.validate()
+    assert plans[0].poses is poses and poses.requires_grad
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_tensor_batches_check_strided_targets_without_copying_fields_to_host(device, monkeypatch):
+    torch = pytest.importorskip("torch")
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
+    rows = torch.zeros((4, 2, 80, 6), device=device, requires_grad=True)
+    plans = [
+        PlanningOutput(
+            i,
+            10,
+            row[..., :3],
+            longitudinal_velocity_mps=row[..., 3],
+            acceleration_mps2=row[..., 4],
+            front_wheel_angle_rad=row[..., 5],
+        )
+        for i, row in enumerate(rows)
+    ]
+    batch = PlanningOutputs(PlanningOutputMetadata("drive/0001"), plans)
+
+    def reject_copy(*args, **kwargs):
+        pytest.fail("validation copied a tensor field to the host")
+
+    monkeypatch.setattr(torch.Tensor, "cpu", reject_copy)
+    PlanningOutput.validate_batch(plans)
+    batch.validate()
+    assert plans[-1].poses.device == rows.device and plans[-1].poses.requires_grad
+    plans[-1].scores = torch.tensor([0.0, float("nan")], dtype=torch.float64, device=device)
+    with pytest.raises(ValueError, match="plan scores"):
+        batch.validate()
+    plans[-1].scores = torch.tensor([0.0, 1e100], dtype=torch.float64, device=device)
+    batch.validate()
+    plans[0].scores = torch.tensor([1, 0])
+    with pytest.raises(ValueError, match="plan scores must be floating point"):
+        batch.validate()

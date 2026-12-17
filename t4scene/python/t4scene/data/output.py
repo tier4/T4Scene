@@ -1,4 +1,4 @@
-"""Validation shared by independently exchanged module results."""
+"""Identity, validation and decoding shared by per-Scene module outputs."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -24,6 +24,10 @@ class _OutputMetadata:
         if self.producer is not None:
             p = self.producer
             msg.producer.CopyFrom(common_pb2.OutputProducer(name=p.name, revision=p.revision))
+
+    @classmethod
+    def from_proto(cls, msg):
+        return cls(msg.scene_id, cls._read_producer(msg))
 
     @staticmethod
     def _read_producer(msg):
@@ -58,3 +62,23 @@ def validate_output_keys(records, record_type):
         if stamp in stamps:
             raise ValueError(f"duplicate {record_type.__name__} timestamp_ns")
         stamps.add(stamp)
+
+
+def validate_output_header(batch, metadata_type, record_type):
+    validate_output_keys(batch.outputs, record_type)
+    if not isinstance(batch.meta, metadata_type):
+        raise ValueError(f"expected {metadata_type.__name__}")
+    batch.meta.validate()
+
+
+def read_outputs(batch_type, message, metadata_type, record_type, *, validate):
+    """Require Scene identity on the wire and let the batch validate its rows together."""
+    if not message.HasField("meta"):
+        raise ValueError("output meta is required")
+    batch = batch_type(
+        metadata_type.from_proto(message.meta),
+        [record_type.from_proto(row, validate=False) for row in message.outputs],
+    )
+    if validate:
+        batch.validate()
+    return batch

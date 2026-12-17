@@ -4,13 +4,9 @@
 #include <map>
 #include <optional>
 #include <string>
-#include <string_view>
+#include <t4scene_ros/frames.hpp>
 
 namespace t4scene::ros2::generation {
-inline std::string_view frame_name(std::string_view name) {
-  const auto index = name.find_first_not_of('/');
-  return index == name.npos ? std::string_view{} : name.substr(index);
-}
 enum class Method {
   Previous,
   PreviousPerGroup,
@@ -21,7 +17,6 @@ enum class Method {
   LatestReceived
 };
 enum class Visibility { DecisionSnapshot, AtAnchor, All };
-enum class AccelerationFrame { Body, Scene };
 struct AccelerationOptions {
   std::optional<AccelerationFrame> axes;
 };

@@ -2,6 +2,7 @@
 
 from .data.frame import T4Frame
 from .data.array_ops import Array
+from .data.control import ControlOutput, ControlOutputMetadata, ControlOutputs
 from .data.scene import SceneMetadata, T4Scene
 
 from .data.objects import ObjectSequence
@@ -12,6 +13,9 @@ from .data.plan import PlanningOutput, PlanningOutputMetadata, PlanningOutputs
 __all__ = [
     "ObjectSequence",
     "Array",
+    "ControlOutput",
+    "ControlOutputMetadata",
+    "ControlOutputs",
     "PerceptionOutputMetadata",
     "PlanningOutputMetadata",
     "OutputProducer",

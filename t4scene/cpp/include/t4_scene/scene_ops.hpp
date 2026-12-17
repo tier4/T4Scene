@@ -570,6 +570,10 @@ inline void PerceptionOutputs::validate() const {
   scene_detail::check_source_vocabulary(meta.source_label_names);
   scene_detail::validate_module_outputs(outputs, &meta.source_label_names);
 }
+inline void ControlOutputs::validate() const {
+  scene_detail::check_output_metadata(meta);
+  scene_detail::validate_module_outputs(outputs);
+}
 inline void PlanningOutputs::validate() const {
   scene_detail::check_output_metadata(meta);
   scene_detail::validate_module_outputs(outputs);

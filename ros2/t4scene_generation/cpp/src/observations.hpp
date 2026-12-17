@@ -2,8 +2,8 @@
 #include <functional>
 #include <optional>
 #include <t4scene_generation/generator.hpp>
+#include <t4scene_ros/time.hpp>
 namespace t4scene::ros2::generation {
-int64_t measurement_time(const builtin_interfaces::msg::Time &);
 void validate_box_expansion(const BoxExpansion &);
 using TrackPosition = std::array<double, 2>;
 using PreviousTrackPosition =

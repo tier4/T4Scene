@@ -48,6 +48,21 @@ Python extensions or two ROS2 components, uses one copy of the T4Scene schema.
 An installed application needs `$T4SCENE_PREFIX/lib` on the loader's search
 path.
 
+To exchange a controller command, include
+`<t4_scene/protobuf/control_output.hpp>` and link `t4scene::protobuf`. Set the
+decision timestamp, target tire angle and target longitudinal velocity on
+`t4scene::ControlOutput`. Convert it with `t4scene::protobuf::to_proto()` and
+read a received message with `t4scene::protobuf::from_proto()`. The target
+angle uses radians and is positive for a left turn.
+
+To store a controller's decisions for one Scene, include
+`<t4_scene/protobuf/scene.hpp>`. Create a
+`t4scene::ControlOutputs batch{{scene.scene_metadata.scene_id}}` and append each
+command to `batch.outputs` once. Set `batch.meta.producer` to an optional
+`t4scene::OutputProducer` for provenance. Use the same `to_proto()` and
+`from_proto()` functions for the batch. Each command requires a distinct
+decision time, independent of the planning timestamps.
+
 ## Build a downstream application
 
 In a new application directory, save this as `main.cpp`. The Scene has one
@@ -114,7 +129,10 @@ for example `t4scene::PerceptionLabelV1::CAR`. The header is available through
 the `t4scene::data` target.
 
 Create a `t4scene::PlanningOutputs batch{{scene.scene_metadata.scene_id}}`
-and append decisions to `batch.outputs`. For observations, use
+and append decisions to `batch.outputs`. Each decision can include
+`longitudinal_velocity_mps`, `acceleration_mps2` and `front_wheel_angle_rad` as
+independent optional `Array<double>` values. Their shape matches the first
+two dimensions of `poses`. For observations, use
 `t4scene::PerceptionOutputs` and populate `batch.meta.source_label_names`
 once when the detections carry source-specific IDs. A source ID can be any `uint32_t`, including 0. Mask a row when its source ID is missing. Use
 `row.as_objects(batch.meta.source_label_names)` to extract standalone objects. Each record carries its

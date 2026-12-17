@@ -1,5 +1,6 @@
 #pragma once
 #include "t4_scene/protobuf/common.pb.h"
+#include "t4_scene/protobuf/control_outputs.pb.h"
 #include "t4_scene/protobuf/perception_output.pb.h"
 #include "t4_scene/protobuf/planning_output.pb.h"
 #include "t4_scene/protobuf/t4_scene.pb.h"

@@ -466,10 +466,70 @@ def _plans(scene):
                 poses,
                 np.array([0.75, 0.25]),
                 3,
+                longitudinal_velocity_mps=np.array([[2.0, 1.0, 0.0], [0.0, -1.0, -1.5]]),
+                acceleration_mps2=np.array([[-1.0, -1.0, 0.0], [0.0, -1.0, -0.5]]),
+                front_wheel_angle_rad=np.zeros((2, 3)),
             ),
             PlanningOutput(-5, 1, poses[:1, :1]),
         ],
     )
+
+
+def test_control_targets_roundtrip_through_cpp(cpp_exchange, tmp_path):
+    from t4scene import ControlOutput
+    from t4scene.protobuf import control_output_pb2
+
+    command = ControlOutput(0, 0.15, -2.5, acceleration_mps2=0.0, jerk_mps3=-1.4)
+    source, output = tmp_path / "control.pb", tmp_path / "output.pb"
+    source.write_bytes(command.to_proto().SerializeToString())
+    subprocess.run([cpp_exchange, "--control", str(source), str(output)], check=True)
+    actual = control_output_pb2.ControlOutput.FromString(output.read_bytes())
+    assert ControlOutput.from_proto(actual) == command
+    assert actual.HasField("acceleration_mps2")
+    assert not actual.HasField("steering_tire_rotation_rate_radps")
+
+
+def test_control_batch_roundtrip_through_cpp(cpp_exchange, tmp_path):
+    from t4scene import ControlOutput, ControlOutputMetadata, ControlOutputs
+    from t4scene.protobuf import control_outputs_pb2
+
+    batch = ControlOutputs(
+        ControlOutputMetadata("drive/1", OutputProducer("follower", "r1")),
+        [
+            ControlOutput(0, 0.05, 4.0, acceleration_mps2=0.0),
+            ControlOutput(30_000_000, 0.04, 4.0, steering_tire_rotation_rate_radps=0.0),
+        ],
+    )
+    source, output = tmp_path / "controls.pb", tmp_path / "out.pb"
+    source.write_bytes(batch.to_proto().SerializeToString())
+    subprocess.run([cpp_exchange, "--controls", source, output], check=True)
+    wire = control_outputs_pb2.ControlOutputs.FromString(output.read_bytes())
+    assert ControlOutputs.from_proto(wire) == batch
+
+
+@pytest.mark.parametrize("case", ["missing_meta", "empty_scene", "producer", "duplicate", "target"])
+def test_both_decoders_reject_invalid_controls(cpp_exchange, tmp_path, case):
+    from t4scene import ControlOutput, ControlOutputMetadata, ControlOutputs
+
+    wire = ControlOutputs(ControlOutputMetadata("drive/1"), [ControlOutput(0, 0.0, 4.0)]).to_proto()
+    if case == "missing_meta":
+        wire.ClearField("meta")
+    elif case == "empty_scene":
+        wire.meta.scene_id = ""
+    elif case == "producer":
+        wire.meta.producer.name = ""
+    elif case == "duplicate":
+        wire.outputs.add().CopyFrom(wire.outputs[0])
+    else:
+        wire.outputs[0].velocity_mps = float("inf")
+    with pytest.raises(ValueError):
+        ControlOutputs.from_proto(wire)
+    source = tmp_path / "controls.pb"
+    source.write_bytes(wire.SerializeToString())
+    result = subprocess.run(
+        [cpp_exchange, "--controls", source, tmp_path / "out"], capture_output=True
+    )
+    assert result.returncode == 1
 
 
 def test_plans_roundtrip_through_cpp(cpp_exchange, rich_scene, tmp_path):
@@ -499,6 +559,8 @@ def test_a_plan_made_in_cpp_is_found_by_its_scene_in_python(cpp_exchange, tmp_pa
     assert plan.timestamps_ns().tolist() == [300, 400]
     np.testing.assert_array_equal(plan.poses, [[[1, 0, 0], [2, 0.5, 0.1]]])
     assert plan.scores is None
+    np.testing.assert_array_equal(plan.acceleration_mps2, [[0.0, -0.5]])
+    assert plan.longitudinal_velocity_mps is None and plan.front_wheel_angle_rad is None
 
 
 @pytest.mark.parametrize(
@@ -534,6 +596,8 @@ def test_plan_times_cross_both_codecs_without_overflow(
         "dtype",
         "nan",
         "scores",
+        "motion_shape",
+        "motion_nonfinite",
         "indicator",
         "twice",
     ],
@@ -562,6 +626,10 @@ def test_both_decoders_reject_invalid_module_outputs(cpp_exchange, rich_scene, t
         plan.poses.data = np.full((2, 3, 3), np.nan).tobytes()
     elif case == "indicator":
         plan.turn_indicator = 5
+    elif case == "motion_shape":
+        plan.longitudinal_velocity_mps.shape[:] = [3, 2]
+    elif case == "motion_nonfinite":
+        plan.front_wheel_angle_rad.data = np.full((2, 3), np.inf).tobytes()
     elif case == "scores":
         plan.scores.shape[:] = [1]
         plan.scores.data = np.zeros(1).tobytes()
