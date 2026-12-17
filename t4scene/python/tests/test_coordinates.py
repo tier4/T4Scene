@@ -149,6 +149,42 @@ def test_reanchor_canonicalizes_rigid_rows_without_changing_pose_masks():
     T4Scene.from_proto(local.to_proto()).validate()
 
 
+def test_reanchor_keeps_missing_route_poses_independent_of_known_rows():
+    pose = np.eye(4, dtype=np.float32)
+    pose[:3, 3] = [500_001, 4_500_002, 3]
+    goals = np.ma.array(np.stack([pose, pose]), mask=False)
+    goals[0] = np.ma.masked
+    goals.data[0] = np.inf
+    scene = T4Scene(
+        SceneMetadata("route-poses"),
+        np.array([0, 1]),
+        1,
+        goal_poses_3d=goals,
+        start_poses_3d=goals[::-1],
+    )
+    with np.errstate(invalid="raise"):
+        local = scene.reanchor((500_000.25, 4_500_000.25, np.pi / 2))
+    local.validate()
+    expected = [[0, 1, 0, 1.75], [-1, 0, 0, -0.75], [0, 0, 1, 3], [0, 0, 0, 1]]
+    np.testing.assert_allclose(local.goal_pose_3d, expected, atol=1e-12)
+    np.testing.assert_allclose(local.frame_at(0).start_pose_3d, expected, atol=1e-12)
+    assert local.frame_at(0).goal_pose_3d is None
+    assert local.start_pose_3d is None
+    np.testing.assert_array_equal(goals[1], pose)
+
+
+def test_reanchor_does_not_translate_missing_poses_before_rotation():
+    # Rotating the offset from a placeholder at (0, 0) would overflow.
+    goals = np.ma.array(np.stack([np.eye(4), np.eye(4)]), mask=False)
+    goals[0] = np.ma.masked
+    goals[1, :2, 3] = 1.7e308
+    scene = T4Scene(SceneMetadata("far"), np.array([0, 1]), 1, goal_poses_3d=goals)
+    with np.errstate(over="raise"):
+        local = scene.reanchor((1.7e308, 1.7e308, np.pi / 4))
+    assert local.frame_at(0).goal_pose_3d is None
+    np.testing.assert_array_equal(local.goal_pose_3d[:2, 3], [0, 0])
+
+
 def test_reanchor_preserves_object_footprint_under_autocast():
     torch = pytest.importorskip("torch")
     vertices = torch.tensor(
