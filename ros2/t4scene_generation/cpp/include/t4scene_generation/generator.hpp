@@ -42,6 +42,7 @@ struct SceneWithOutputs {
 
 struct WindowWithRoute {
   T4Scene scene;
+  // The selected ROS message, with its header stamp on the Scene clock.
   autoware_planning_msgs::msg::LaneletRoute::ConstSharedPtr active_route;
 };
 
@@ -123,7 +124,7 @@ public:
       int64_t anchor, SceneMetadata meta = {},
       std::optional<int64_t> received_through = std::nullopt,
       bool include_annotations = true) const;
-  // Also return the original ROS route selected at the recorded current row.
+  // Also return the ROS route selected at the recorded current row.
   WindowWithRoute build_recorded_window_with_route(
       int64_t anchor, SceneMetadata meta = {},
       std::optional<int64_t> received_through = std::nullopt,

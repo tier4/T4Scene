@@ -63,8 +63,8 @@ any messages you ingest afterwards. Opening fails if a shifted measurement
 exceeds the ROS Time range or a receipt exceeds signed 64-bit nanoseconds.
 
 `build_recorded_window()` limits receipt times only in history and current
-rows. Pass `received_through_ns=decision_time_ns` when you know the original
-decision time. Without it, the anchor must match an odometry measurement.
+rows. Pass `received_through_ns=decision_time_ns` when you know the decision
+time on the Scene clock. Without it, the anchor must match an odometry measurement.
 In `sorted` mode the latest receipt at that measurement stamp wins, so the
 fallback can include corrections that were unavailable at the first decision.
 Future rows use the full recording. A cutoff on `build_window()` applies to
@@ -206,10 +206,11 @@ projects footprints and motion into Scene XY.
 ## Replay an online decision
 
 Open the recording with the same configuration as the live node. Pass the
-original odometry anchor and the original decision cutoff to `build_window()`.
-`open_bag()` uses the recorder's receipt timestamps, so matching a live
-decision requires the recording to preserve the original receipt times and
-input order.
+odometry anchor and decision cutoff to `build_window()` on the Scene clock.
+If the anchor and cutoff are still on the bag clock, subtract
+`clock_offset_ns` from each once.
+Matching a live decision requires the recording to preserve receipt times
+and input order.
 
 ```python
 replay = SceneBuilder.open_bag(bag, configs / "online.yaml")

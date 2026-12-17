@@ -150,15 +150,15 @@ Pass start and end nanoseconds after the metadata in `build_range()` for a
 `window_anchors(500'000'000)` requests anchors every 500 ms and matches them
 to odometry measurements. Each window still uses the 100 ms Scene grid.
 
-For decision replay, load the bag with `online.yaml`. Pass the original
-anchor and the inclusive receipt cutoff as the first and third arguments
+For decision replay, load the bag with `online.yaml`. Pass the anchor and
+inclusive receipt cutoff on the Scene clock as the first and third arguments
 to `build_window()`, for example
 `replay->build_window(anchor_ns, {"decision-42"}, received_through_ns)`.
 This cutoff applies to every row. Use `build_window_with_route()` if you also
-need the original ROS route message rather than the selected route in the Scene.
+need the selected ROS route message with its stamp on the Scene clock.
 
 `build_recorded_window()` applies its cutoff only to history and current
-rows. Pass the original decision time as the third argument when it is known.
+rows. Pass the decision time on the Scene clock as the third argument when known.
 Otherwise the anchor must match an odometry measurement exactly. In `sorted`
 mode, if that measurement has multiple receipts, the cutoff is the latest
 receipt, so corrections can be included. This fallback models a decision at
@@ -166,8 +166,8 @@ odometry receipt rather than the first decision at that anchor. Future rows
 are sampled from the full recording. Regenerating a dataset with this cutoff
 can change inputs that previously included late arrivals.
 
-Use `build_recorded_window_with_route()` to also get the original ROS
-`active_route` for the current row. It uses the same input cutoff and still
+Use `build_recorded_window_with_route()` to also get the selected ROS message
+in `active_route` for the current row. It uses the same input cutoff and still
 resamples future rows from the full recording.
 
 ### Inspect recording coverage before sampling

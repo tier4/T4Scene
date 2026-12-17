@@ -185,6 +185,22 @@ def test_recording_check_accepts_a_conflicting_first_track_batch(tmp_path):
     check_recording(bag)
 
 
+def write_sqlite_snapshot(bag, messages, received_ns):
+    writer = rosbag2_py.SequentialWriter()
+    writer.open(
+        rosbag2_py.StorageOptions(uri=str(bag), storage_id="sqlite3"),
+        rosbag2_py.ConverterOptions("", ""),
+    )
+    for topic, ros_type, msg in messages:
+        writer.create_topic(
+            rosbag2_py.TopicMetadata(
+                name=topic, type=ros_type, serialization_format="cdr", **TOPIC_METADATA_ID
+            )
+        )
+        writer.write(topic, serialize_message(msg), received_ns)
+    del writer  # Humble closes the recording on writer destruction.
+
+
 def test_open_bag_uses_profile_dictionary_and_box_expansion(tmp_path):
     profile = {
         "mode": "window",
@@ -204,22 +220,14 @@ def test_open_bag_uses_profile_dictionary_and_box_expansion(tmp_path):
     objects = TrackedObjects(objects=[car])
     objects.header.frame_id = "map"
     bag = tmp_path / "sim"
-    writer = rosbag2_py.SequentialWriter()
-    writer.open(
-        rosbag2_py.StorageOptions(uri=str(bag), storage_id="sqlite3"),
-        rosbag2_py.ConverterOptions("", ""),
+    write_sqlite_snapshot(
+        bag,
+        [
+            ("/sim/tracks", "autoware_perception_msgs/msg/TrackedObjects", objects),
+            ("/sim/odom", "nav_msgs/msg/Odometry", odometry(0)),
+        ],
+        received_ns=0,
     )
-    for topic, ros_type, msg in (
-        ("/sim/tracks", "autoware_perception_msgs/msg/TrackedObjects", objects),
-        ("/sim/odom", "nav_msgs/msg/Odometry", odometry(0)),
-    ):
-        writer.create_topic(
-            rosbag2_py.TopicMetadata(
-                name=topic, type=ros_type, serialization_format="cdr", **TOPIC_METADATA_ID
-            )
-        )
-        writer.write(topic, serialize_message(msg), 0)
-    del writer
 
     builder = SceneBuilder.open_bag(bag, profile, box_expansion=LEGACY_VEHICLE_BOX_EXPANSION)
     scene = builder.build_recorded_window(0, "sim")
@@ -229,6 +237,24 @@ def test_open_bag_uses_profile_dictionary_and_box_expansion(tmp_path):
         SceneBuilder.open_bag(bag, profile, clock_offset_ns=-(2**63))
     with pytest.raises(ValueError, match="outside ROS Time range"):
         SceneBuilder.open_bag(bag, profile, clock_offset_ns=2**62)
+
+
+def test_open_bag_rejects_receipt_overflow_with_valid_measurement(tmp_path):
+    bag = tmp_path / "late_receipt"
+    config = CONFIGS / "window.yaml"
+    topic = SceneBuilder(config).topic("odometry")
+    max_ns = np.iinfo(np.int64).max
+    write_sqlite_snapshot(
+        bag, [(topic, "nav_msgs/msg/Odometry", odometry(0))], received_ns=max_ns - 1
+    )
+
+    builder = SceneBuilder.open_bag(bag, config, clock_offset_ns=-1)
+    before = builder.build_window(1, "before", received_through_ns=max_ns - 1)
+    assert before.ego.odometry_timestamps_ns.mask[before.current_index]
+    at_limit = builder.build_window(1, "at-limit", received_through_ns=max_ns)
+    assert at_limit.current_frame.ego_status.odometry_timestamp_ns == 1
+    with pytest.raises(OverflowError, match="clock offset"):
+        SceneBuilder.open_bag(bag, config, clock_offset_ns=-2)
 
 
 @pytest.mark.parametrize("previous_shape", [Shape.BOUNDING_BOX, Shape.CYLINDER, Shape.POLYGON])
