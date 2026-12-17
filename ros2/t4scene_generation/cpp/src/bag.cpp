@@ -101,6 +101,11 @@ std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
                                        const std::filesystem::path &config,
                                        BoxExpansion expansion) {
   auto builder = std::make_unique<SceneBuilder>(config, std::move(expansion));
+  load_bag(*builder, bag);
+  return builder;
+}
+
+void load_bag(SceneBuilder &builder, const std::filesystem::path &bag) {
   auto uri = bag.string();
   rosbag2_storage::MetadataIo metadata_io;
   auto compression = rosbag2_compression::CompressionMode::NONE;
@@ -149,7 +154,7 @@ std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
   };
   std::map<std::string, Read> readers;
   for (const auto &binding : bindings) {
-    const auto name = builder->topic(binding.component);
+    const auto name = builder.topic(binding.component);
     if (name.empty())
       continue;
     for (const auto &t : reader.get_all_topics_and_types()) {
@@ -162,15 +167,14 @@ std::unique_ptr<SceneBuilder> open_bag(const std::filesystem::path &bag,
       filter.topics.push_back(name);
     }
   }
-  if (!readers.count(builder->topic("odometry")))
+  if (!readers.count(builder.topic("odometry")))
     throw std::invalid_argument("odometry topic missing from bag: " +
-                                builder->topic("odometry"));
+                                builder.topic("odometry"));
   reader.set_filter(filter);
   while (reader.has_next()) {
     auto message = reader.read_next();
-    readers.at(message->topic_name)(*builder, *message);
+    readers.at(message->topic_name)(builder, *message);
   }
-  builder->prepare_recording();
-  return builder;
+  builder.prepare_recording();
 }
 } // namespace t4scene::ros2::generation

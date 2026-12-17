@@ -3,9 +3,9 @@
 A generation profile specifies the output time grid, ROS topics, coordinate
 frames, and how to select observations for each row. To adapt a preset, copy
 its YAML file, edit the fields you need, and pass the path to `SceneBuilder`
-or `open_bag()`. Sources that supply their own messages can also construct
-a [Python builder](../python/README.md) from a complete profile dictionary
-or a [C++ builder](../cpp/README.md) from YAML text with `SceneBuilder::from_yaml()`.
+or `open_bag()`. In [Python](../python/README.md), both accept a complete
+profile dictionary too. In [C++](../cpp/README.md), use
+`SceneBuilder::from_yaml()` to build from YAML text for direct message ingestion.
 
 ## Choose a preset
 

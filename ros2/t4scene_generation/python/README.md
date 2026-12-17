@@ -25,9 +25,10 @@ Run the examples in the sourced ROS environment using the resulting
 
 ## Generate training windows from a bag
 
-Set `bag` to the path of your rosbag2 recording. `open_bag()` loads the
-configured topics once, and the builder reuses those observations for each
-window.
+Set `bag` to the path of your rosbag2 recording. Both `SceneBuilder(config)`
+and `SceneBuilder.open_bag(bag, config)` accept a YAML file path or a complete
+[profile dictionary](../configs/README.md). `open_bag()` loads the configured
+topics once, and the builder reuses those observations for each window.
 
 ```python
 from pathlib import Path

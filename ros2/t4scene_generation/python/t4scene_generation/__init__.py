@@ -74,8 +74,8 @@ class SceneBuilder:
 
     @classmethod
     def open_bag(cls, bag, config, *, box_expansion=None):
-        builder = cls.__new__(cls)
-        builder._builder = _native.Builder.open_bag(bag, config, dict(box_expansion or {}))
+        builder = cls(config, box_expansion=box_expansion)
+        builder._builder.load_bag(bag)
         return builder
 
     def ingest(self, msg, received_ns):

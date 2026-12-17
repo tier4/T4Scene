@@ -184,6 +184,48 @@ def test_recording_check_accepts_a_conflicting_first_track_batch(tmp_path):
     check_recording(bag)
 
 
+def test_open_bag_uses_profile_dictionary_and_box_expansion(tmp_path):
+    profile = {
+        "mode": "window",
+        "grid": {"interval_ns": STEP, "history_steps": 1, "future_steps": 0},
+        "frames": {"scene": "map", "body": "base_link"},
+        "inputs": {"odometry": "/sim/odom", "annotations": "/sim/tracks"},
+        "observations": {"timestamp_order": "sorted", "visibility": "decision_snapshot"},
+        "resampling": {
+            "odometry": {"method": "nearest"},
+            "annotations": {"method": "previous", "max_age_ns": STEP},
+        },
+    }
+    car = TrackedObject(
+        classification=[ObjectClassification(label=ObjectClassification.CAR, probability=1.0)]
+    )
+    car.shape.dimensions.x, car.shape.dimensions.y, car.shape.dimensions.z = 4.0, 2.0, 1.0
+    objects = TrackedObjects(objects=[car])
+    objects.header.frame_id = "map"
+    bag = tmp_path / "sim"
+    writer = rosbag2_py.SequentialWriter()
+    writer.open(
+        rosbag2_py.StorageOptions(uri=str(bag), storage_id="sqlite3"),
+        rosbag2_py.ConverterOptions("", ""),
+    )
+    for topic, ros_type, msg in (
+        ("/sim/tracks", "autoware_perception_msgs/msg/TrackedObjects", objects),
+        ("/sim/odom", "nav_msgs/msg/Odometry", odometry(0)),
+    ):
+        writer.create_topic(
+            rosbag2_py.TopicMetadata(
+                name=topic, type=ros_type, serialization_format="cdr", **TOPIC_METADATA_ID
+            )
+        )
+        writer.write(topic, serialize_message(msg), 0)
+    del writer
+
+    builder = SceneBuilder.open_bag(bag, profile, box_expansion=LEGACY_VEHICLE_BOX_EXPANSION)
+    scene = builder.build_recorded_window(0, "sim")
+    assert scene.timestamps_ns.tolist() == [-STEP, 0]
+    np.testing.assert_allclose(scene.current_frame.annotations.boxes.dimensions[0], [2.36, 4, 1])
+
+
 @pytest.mark.parametrize("previous_shape", [Shape.BOUNDING_BOX, Shape.CYLINDER, Shape.POLYGON])
 def test_duplicate_track_keeps_winning_detection_and_scores(previous_shape):
     builder = SceneBuilder(CONFIGS / "window.yaml")
