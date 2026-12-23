@@ -63,6 +63,19 @@ Describe any migration a caller needs to perform.
    directory and run `sha256sum t4scene*.whl t4scene*.tar.gz > SHA256SUMS`.
    Attach the distributions, C++ archives, and `SHA256SUMS` to the GitHub
    Release. Use the version's changelog entry as the release notes.
-4. Upload the same Python wheel and source distribution to the Python package
-   index used by consumers. Verify that a fresh environment can install the
-   released version by name before updating downstream lockfiles.
+4. Publishing the GitHub Release starts the
+   [PyPI workflow](.github/workflows/publish-pypi.yml), which checks the attached
+   wheel and source distribution against `SHA256SUMS` and uploads those same files.
+   To publish an existing release or retry a failed upload, run the workflow
+   manually from `main` with the release tag. Verify that a fresh environment
+   can install the released version by name before updating downstream lockfiles.
+
+### PyPI setup
+
+The workflow uses [Trusted Publishing](https://docs.pypi.org/trusted-publishers/),
+so the repository stores no PyPI token. Before the first upload:
+
+1. Create a GitHub environment named `pypi` in the repository settings.
+   Required reviewers there make each upload wait for approval.
+2. On PyPI, add a pending publisher for the project `t4scene` with owner `tier4`,
+   repository `T4Scene`, workflow `publish-pypi.yml` and environment `pypi`.
