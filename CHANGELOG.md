@@ -5,6 +5,9 @@ compatibility.
 
 ## Unreleased
 
+- A workflow publishes each GitHub Release's Python wheel and source distribution
+  to PyPI. See [Prepare a release](VERSIONING.md#prepare-a-release).
+
 ## 1.1.0 - 2026-12-17
 
 ### Standalone SDK

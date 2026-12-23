@@ -1,0 +1,69 @@
+name: Publish to PyPI
+
+# Uploads the wheel and source distribution attached to a GitHub Release, so
+# PyPI serves the files CI tested. Nothing is rebuilt here.
+on:
+  release:
+    types: [published]
+  # Publishes an existing release, or finishes an upload that failed.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the GitHub Release to publish, e.g. v1.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-pypi-${{ inputs.tag || github.event.release.tag_name }}
+
+jobs:
+  distributions:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download and check the released Python distributions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::expected a release tag such as v1.1.0, got '$TAG'"
+            exit 1
+          fi
+          wheel="t4scene-${TAG#v}-py3-none-any.whl"
+          sdist="t4scene-${TAG#v}.tar.gz"
+          mkdir dist
+          gh release download "$TAG" --pattern "$wheel" --pattern "$sdist" --dir dist
+          gh release download "$TAG" --pattern SHA256SUMS
+          cd dist
+          # Both files must be present and listed, whatever else the release holds.
+          for file in "$wheel" "$sdist"; do
+            awk -v file="$file" '$2 == file' ../SHA256SUMS | sha256sum --check --strict
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pypi-dist
+          path: dist/
+          if-no-files-found: error
+
+  # Trusted Publishing needs no API token. VERSIONING.md describes the one-time
+  # setup on PyPI and in this repository.
+  publish:
+    needs: distributions
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/t4scene
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pypi-dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true # a re-run uploads only what is missing
